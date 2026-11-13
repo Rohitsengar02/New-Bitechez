@@ -262,20 +262,19 @@ export default function Inventory() {
   const value = rawMaterials.reduce((a, r) => a + r.stock * r.cost, 0)
   const waste = -moves.filter((m) => m.reason === 'wastage' && m.at > Date.now() - 7 * 86400000).reduce((a, m) => a + m.qty * (rawMaterials.find((r) => r.id === m.rmId)?.cost ?? 0), 0)
   return (
-    <Page title="Inventory" subtitle="Raw materials, purchasing and recipes. Every bill deducts ingredients automatically through the stock ledger.">
+    <Page toolbar={<Segmented id="inv-tab" value={tab} onChange={setTab} options={[
+        { value: 'stock', label: <><Boxes size={14} /> Stock</> },
+        { value: 'purchases', label: <><Truck size={14} /> Purchases</> },
+        { value: 'suppliers', label: 'Suppliers' },
+        { value: 'adjust', label: <><ClipboardEdit size={14} /> Adjust & wastage</> },
+        { value: 'recipes', label: <><ChefHat size={14} /> Recipes & costing</> }
+      ]} />} title="Inventory" subtitle="Raw materials, purchasing and recipes. Every bill deducts ingredients automatically through the stock ledger.">
       <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Raw materials" value={rawMaterials.length} icon={<Boxes size={20} />} />
         <StatCard index={1} label="Below minimum" value={low} icon={<PackageX size={20} />} tone="red" />
         <StatCard index={2} label="Stock value" value={value} format={(n) => inr(Math.round(n))} icon={<IndianRupee size={20} />} tone="blue" />
         <StatCard index={3} label="Wastage (7 days)" value={waste} format={(n) => inr(Math.abs(Math.round(n)))} icon={<Trash2 size={20} />} tone="amber" sub={`${pos.filter((p) => p.status === 'ordered').length} POs awaiting delivery`} />
       </div>
-      <Segmented id="inv-tab" className="mb-4" value={tab} onChange={setTab} options={[
-        { value: 'stock', label: <><Boxes size={14} /> Stock</> },
-        { value: 'purchases', label: <><Truck size={14} /> Purchases</> },
-        { value: 'suppliers', label: 'Suppliers' },
-        { value: 'adjust', label: <><ClipboardEdit size={14} /> Adjust & wastage</> },
-        { value: 'recipes', label: <><ChefHat size={14} /> Recipes & costing</> }
-      ]} />
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
           {tab === 'stock' && <StockTab />}

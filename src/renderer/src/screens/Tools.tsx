@@ -76,13 +76,12 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
   }
 ]
 
-const brandColor: Record<string, string> = { swiggy: '#f97316', zomato: '#e11d48', ondc: '#2563eb', whatsapp: '#16a34a', razorpay: '#1d4ed8', pinelabs: '#0f766e', tally: '#4338ca', gbp: '#ea4335' }
 
 const tint: Record<string, string> = {
   brand: 'bg-brand-50 text-brand-600',
   amber: 'bg-saffron-50 text-saffron-600',
-  blue: 'bg-sky-50 text-sky-600',
-  violet: 'bg-violet-50 text-violet-600',
+  blue: 'bg-brand-50 text-brand-600',
+  violet: 'bg-ink-50 text-ink-600',
   gray: 'bg-ink-100 text-ink-600'
 }
 
@@ -155,7 +154,7 @@ export default function Tools() {
           <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
             {ints.map((x, i) => (
               <motion.button key={x.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -2 }} onClick={() => go('settings', 'integrations')} className="card flex items-center gap-3 p-3.5 text-left">
-                <span className="grid size-10 place-items-center rounded-xl text-sm font-extrabold text-white" style={{ background: brandColor[x.id] ?? '#334155' }}>{x.name[0]}</span>
+                <span className="grid size-10 place-items-center rounded-xl bg-brand-900 text-sm font-extrabold text-brand-200">{x.name[0]}</span>
                 <span className="flex-1">
                   <span className="block text-[13.5px] font-bold">{x.name}</span>
                   <span className={cn('text-xs font-semibold', x.enabled ? 'text-brand-600' : 'text-ink-400')}>{x.enabled ? 'Keys saved' : 'Not connected'}</span>

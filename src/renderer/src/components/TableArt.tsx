@@ -7,8 +7,8 @@ import type { TableStatus } from '@/data/seed'
 const palette: Record<TableStatus, { top: string; edge: string; chair: string; chairOn: string; text: string }> = {
   available: { top: '#ecfdf3', edge: '#a7f3c9', chair: '#d1fae0', chairOn: '#34d399', text: '#047a43' },
   occupied: { top: '#fff7e6', edge: '#fcd58a', chair: '#fde8bd', chairOn: '#f59e0b', text: '#9a5b00' },
-  reserved: { top: '#f5f3ff', edge: '#c4b5fd', chair: '#e4defe', chairOn: '#8b5cf6', text: '#5b21b6' },
-  cleaning: { top: '#eff8ff', edge: '#a5d8fb', chair: '#d9eefd', chairOn: '#38bdf8', text: '#0369a1' }
+  reserved: { top: '#eef5f1', edge: '#7fb59a', chair: '#cfe3d8', chairOn: '#0b4d31', text: '#0b4d31' },
+  cleaning: { top: '#f4f6f5', edge: '#d7dedb', chair: '#e9edeb', chairOn: '#8a9893', text: '#4c5955' }
 }
 
 type Seat = { x: number; y: number; r: number }

@@ -8,11 +8,11 @@ import { inr, compactInr, clock, cn } from '@/lib/format'
 
 const channelColors: Record<Channel, string> = {
   'Dine In': '#0fb866',
-  Takeaway: '#38bdf8',
-  Delivery: '#a78bfa',
+  Takeaway: '#f99307',
+  Delivery: '#0b4d31',
   Swiggy: '#fb923c',
   Zomato: '#f43f5e',
-  QR: '#facc15'
+  QR: '#ffb02e'
 }
 
 function ChartTip({ active, payload, label }: { active?: boolean; payload?: { name: string; value: number; color: string }[]; label?: string }) {
@@ -110,7 +110,7 @@ export default function Dashboard() {
               <div className="flex items-center gap-3 text-xs font-semibold">
                 <Badge tone={data.delta >= 0 ? 'green' : 'red'}>{data.delta >= 0 ? '+' : ''}{data.delta}%</Badge>
                 <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-brand-500" />Today</span>
-                <span className="hidden items-center gap-1.5 text-ink-400 sm:flex"><span className="h-0.5 w-3 rounded bg-sky-400" />Yesterday</span>
+                <span className="hidden items-center gap-1.5 text-ink-400 sm:flex"><span className="h-0.5 w-3 rounded bg-brand-400" />Yesterday</span>
               </div>
             }
           >
@@ -129,7 +129,7 @@ export default function Dashboard() {
                 <XAxis dataKey="hour" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} interval="preserveStartEnd" />
                 <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} tickFormatter={compactInr} width={52} />
                 <Tooltip content={<ChartTip />} cursor={{ stroke: '#0fb866', strokeDasharray: '4 4' }} />
-                <Area type="monotone" dataKey="yesterday" stroke="#38bdf8" strokeWidth={2} strokeDasharray="5 5" fill="none" animationDuration={600} />
+                <Area type="monotone" dataKey="yesterday" stroke="#f99307" strokeWidth={2} strokeDasharray="5 5" fill="none" animationDuration={600} />
                 <Area type="monotone" dataKey="today" stroke="#0fb866" strokeWidth={3} fill="url(#gToday)" animationDuration={700} activeDot={{ r: 6, strokeWidth: 3, stroke: '#fff' }} connectNulls={false} />
               </AreaChart>
             </ResponsiveContainer>
@@ -147,7 +147,7 @@ export default function Dashboard() {
                 <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} />
                 <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} />
                 <Tooltip content={<ChartTip />} cursor={{ fill: '#f4f6f5', radius: 8 }} />
-                {range === 'week' && <Bar dataKey="last week" fill="#bae6fd" radius={[6, 6, 6, 6]} animationDuration={500} />}
+                {range === 'week' && <Bar dataKey="last week" fill="#ffeac6" radius={[6, 6, 6, 6]} animationDuration={500} />}
                 <Bar dataKey="this week" radius={[6, 6, 6, 6]} animationDuration={600}>
                   {data.weekly.map((d) => (
                     <Cell key={d.day} fill={d.day === 'Fri' ? '#059652' : '#6ce6a5'} />

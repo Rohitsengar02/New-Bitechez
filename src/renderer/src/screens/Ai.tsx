@@ -14,8 +14,8 @@ const DAY = 86400000
 
 const quad: Record<Quad, { icon: typeof Star; color: string; cls: string; tip: string }> = {
   Star: { icon: Star, color: '#0fb866', cls: 'bg-brand-50 text-brand-700', tip: 'Sells a lot and earns well. Keep it visible and keep the quality steady.' },
-  Plowhorse: { icon: Tractor, color: '#38bdf8', cls: 'bg-sky-50 text-sky-700', tip: 'Popular but thin margin. Try a small price rise or a cheaper garnish.' },
-  Puzzle: { icon: Puzzle, color: '#a78bfa', cls: 'bg-violet-50 text-violet-700', tip: 'Good margin, few orders. Move it up the menu or have captains suggest it.' },
+  Plowhorse: { icon: Tractor, color: '#f99307', cls: 'bg-saffron-50 text-saffron-600', tip: 'Popular but thin margin. Try a small price rise or a cheaper garnish.' },
+  Puzzle: { icon: Puzzle, color: '#0b4d31', cls: 'bg-brand-900 text-brand-200', tip: 'Good margin, few orders. Move it up the menu or have captains suggest it.' },
   Dog: { icon: Dog, color: '#f43f5e', cls: 'bg-rose-50 text-rose-600', tip: 'Low sales and low margin. Rework the recipe or take it off the menu.' }
 }
 
@@ -92,7 +92,11 @@ export default function Ai() {
   const counts = (Object.keys(quad) as Quad[]).map((q) => ({ q, n: data.ranked.filter((i) => i.quad === q).length }))
 
   return (
-    <Page title="AI insights" subtitle="Worked out on this terminal from your own sales, recipes and stock. Nothing is sent anywhere.">
+    <Page toolbar={<Segmented id="ai-tab" value={tab} onChange={setTab} options={[
+        { value: 'menu', label: <><TrendingUp size={14} /> Menu engineering</> },
+        { value: 'stock', label: <><PackageSearch size={14} /> Stock forecast</>, count: data.short.length || undefined },
+        { value: 'alerts', label: <><ShieldAlert size={14} /> Unusual activity</>, count: data.alerts.length || undefined }
+      ]} />} title="AI insights" subtitle="Worked out on this terminal from your own sales, recipes and stock. Nothing is sent anywhere.">
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative mb-5 overflow-hidden rounded-3xl bg-ink-900 p-5 text-white sm:p-6">
         <motion.div aria-hidden className="absolute -top-20 -right-16 size-64 rounded-full bg-brand-500/30 blur-3xl" animate={{ scale: [1, 1.15, 1] }} transition={{ duration: 6, repeat: Infinity }} />
         <div className="relative">
@@ -106,11 +110,6 @@ export default function Ai() {
         </div>
       </motion.div>
 
-      <Segmented id="ai-tab" className="mb-4" value={tab} onChange={setTab} options={[
-        { value: 'menu', label: <><TrendingUp size={14} /> Menu engineering</> },
-        { value: 'stock', label: <><PackageSearch size={14} /> Stock forecast</>, count: data.short.length || undefined },
-        { value: 'alerts', label: <><ShieldAlert size={14} /> Unusual activity</>, count: data.alerts.length || undefined }
-      ]} />
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>

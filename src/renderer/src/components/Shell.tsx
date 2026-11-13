@@ -177,7 +177,7 @@ export function BottomBar() {
   return (
     <>
       <nav className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.6rem,env(safe-area-inset-bottom))] lg:hidden">
-        <div className="mx-auto flex max-w-lg items-center justify-between rounded-[22px] bg-ink-900/95 p-1.5 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-lg items-center justify-between rounded-[22px] bg-brand-900/95 p-1.5 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl">
           {items.map((n) => {
             const active = screen === n.id
             const Icon = n.icon
@@ -330,7 +330,7 @@ export function CommandPalette() {
 
 export function Toasts() {
   const { toasts, dismissToast } = usePos()
-  const icons = { success: <CheckCircle2 size={18} className="text-brand-500" />, info: <Info size={18} className="text-sky-500" />, warn: <AlertTriangle size={18} className="text-saffron-500" /> }
+  const icons = { success: <CheckCircle2 size={18} className="text-brand-500" />, info: <Info size={18} className="text-brand-500" />, warn: <AlertTriangle size={18} className="text-saffron-500" /> }
   return (
     <div className="pointer-events-none fixed inset-x-0 top-[4.5rem] z-[60] flex flex-col items-center gap-2 px-3 lg:top-auto lg:right-5 lg:bottom-5 lg:left-auto lg:items-end">
       <AnimatePresence initial={false}>

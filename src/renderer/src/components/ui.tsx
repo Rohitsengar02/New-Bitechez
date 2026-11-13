@@ -14,7 +14,7 @@ const tones: Record<BtnTone, string> = {
   ghost: 'text-ink-600 hover:bg-ink-100 hover:text-ink-900 disabled:text-ink-300',
   danger: 'bg-rose-50 text-rose-600 ring-1 ring-rose-100 hover:bg-rose-100',
   soft: 'bg-brand-50 text-brand-700 hover:bg-brand-100 disabled:text-brand-300',
-  dark: 'bg-ink-900 text-white hover:bg-ink-800 disabled:bg-ink-300'
+  dark: 'bg-brand-900 text-white hover:bg-brand-800 disabled:bg-ink-300'
 }
 
 export function Button({
@@ -62,8 +62,8 @@ const badgeTones = {
   green: 'bg-brand-50 text-brand-700 ring-brand-100',
   amber: 'bg-saffron-50 text-saffron-600 ring-saffron-100',
   red: 'bg-rose-50 text-rose-600 ring-rose-100',
-  blue: 'bg-sky-50 text-sky-700 ring-sky-100',
-  violet: 'bg-violet-50 text-violet-700 ring-violet-100',
+  blue: 'bg-white text-brand-700 ring-brand-200',
+  violet: 'bg-ink-900 text-white ring-ink-900',
   gray: 'bg-ink-50 text-ink-600 ring-ink-100',
   dark: 'bg-ink-900 text-white ring-ink-900'
 }
@@ -156,20 +156,30 @@ export function StatCard({
   index?: number
   sub?: string
 }) {
-  const ring = { green: 'bg-brand-50 text-brand-600', amber: 'bg-saffron-50 text-saffron-500', blue: 'bg-sky-50 text-sky-600', red: 'bg-rose-50 text-rose-500', violet: 'bg-violet-50 text-violet-600', gray: 'bg-ink-100 text-ink-600' }[tone]
+  // Brand-only palette: basil green, saffron, deep green, ink. Red is kept for real problems only.
+  const t = {
+    green: { icon: 'bg-brand-500 text-white shadow-(--shadow-glow)', blob: 'bg-brand-400/15', bar: 'from-brand-400 to-brand-600' },
+    amber: { icon: 'bg-saffron-400 text-white shadow-[0_8px_20px_-6px_rgb(249_147_7/0.5)]', blob: 'bg-saffron-400/15', bar: 'from-saffron-400 to-saffron-500' },
+    blue: { icon: 'bg-brand-900 text-brand-300', blob: 'bg-brand-800/10', bar: 'from-brand-700 to-brand-900' },
+    violet: { icon: 'bg-brand-50 text-brand-700 ring-1 ring-brand-100', blob: 'bg-brand-200/25', bar: 'from-brand-200 to-brand-400' },
+    red: { icon: 'bg-rose-500 text-white', blob: 'bg-rose-400/12', bar: 'from-rose-400 to-rose-500' },
+    gray: { icon: 'bg-ink-900 text-white', blob: 'bg-ink-400/10', bar: 'from-ink-400 to-ink-700' }
+  }[tone]
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ ...softSpring, delay: index * 0.04 }}
+      transition={{ ...softSpring, delay: index * 0.03 }}
       whileHover={{ y: -2 }}
-      className="card flex items-center gap-3 p-3.5 sm:p-4"
+      className="card relative flex items-center gap-3 overflow-hidden p-3.5 sm:p-4"
     >
-      <div className={cn('grid size-10 shrink-0 place-items-center rounded-xl sm:size-11', ring)}>{icon}</div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-xs font-medium text-ink-500">{label}</div>
-        <div className="flex items-baseline gap-2">
-          <AnimatedNumber value={value} format={format} className="text-xl font-bold tracking-tight sm:text-[22px]" />
+      <span aria-hidden className={cn('pointer-events-none absolute -top-8 -right-8 size-24 rounded-full', t.blob)} />
+      <span aria-hidden className={cn('pointer-events-none absolute right-4 bottom-0 left-4 h-0.5 rounded-full bg-gradient-to-r opacity-70', t.bar)} />
+      <div className={cn('relative grid size-10 shrink-0 place-items-center rounded-xl sm:size-11', t.icon)}>{icon}</div>
+      <div className="relative min-w-0 flex-1">
+        <div className="truncate text-xs font-semibold text-ink-500">{label}</div>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <AnimatedNumber value={value} format={format} className="text-xl font-extrabold tracking-tight sm:text-[22px]" />
           {delta !== undefined && <span className={cn('text-[11px] font-bold', delta >= 0 ? 'text-brand-600' : 'text-rose-500')}>{delta >= 0 ? '▲' : '▼'} {Math.abs(delta)}%</span>}
         </div>
         {sub && <div className="truncate text-[11px] text-ink-400">{sub}</div>}
@@ -277,21 +287,28 @@ export const inputCls = 'h-10 w-full rounded-xl bg-white px-3 text-sm ring-1 rin
 
 export function Avatar({ name, className }: { name: string; className?: string }) {
   const initials = name.split(' ').map((p) => p[0]).slice(0, 2).join('')
-  const hue = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360
+  const styles = ['bg-brand-100 text-brand-800', 'bg-saffron-100 text-saffron-600', 'bg-brand-900 text-brand-200', 'bg-brand-500 text-white']
+  const k = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % styles.length
   return (
-    <span className={cn('grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold', className)} style={{ background: `hsl(${hue} 70% 92%)`, color: `hsl(${hue} 55% 32%)` }}>
+    <span className={cn('grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold', styles[k], className)}>
       {initials}
     </span>
   )
 }
 
 /** Screen wrapper: page header plus padded scroll body. */
-export function Page({ title, actions, children, className }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
-  // No visible page heading: the active tab already says where you are, so the space goes to content.
+export function Page({ title, actions, toolbar, children, className }: { title: string; subtitle?: string; actions?: ReactNode; toolbar?: ReactNode; children: ReactNode; className?: string }) {
+  // No visible page heading: the active tab already says where you are. One toolbar row holds
+  // the page's filters on the left and its actions on the right, so every page lines up the same.
   return (
     <div className={cn('scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-4 sm:pt-4 lg:pb-4', className)}>
       <h1 className="sr-only">{title}</h1>
-      {actions && <div className="mb-3 flex flex-wrap items-center justify-end gap-2">{actions}</div>}
+      {(toolbar || actions) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {toolbar && <div className="flex min-w-0 flex-wrap items-center gap-2">{toolbar}</div>}
+          {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+      )}
       {children}
     </div>
   )

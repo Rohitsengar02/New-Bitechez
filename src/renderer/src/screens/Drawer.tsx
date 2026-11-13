@@ -62,7 +62,7 @@ export default function Drawer() {
       </div>
 
       <div className="mb-5 grid grid-cols-3 gap-2.5">
-        {([['payout', 'Pay out', ArrowUpRight, 'text-rose-500 bg-rose-50'], ['float', 'Add float', ArrowDownLeft, 'text-sky-600 bg-sky-50'], ['no sale', 'No sale', Unlock, 'text-saffron-600 bg-saffron-50']] as const).map(([k, label, Icon, cls], i) => (
+        {([['payout', 'Pay out', ArrowUpRight, 'text-rose-500 bg-rose-50'], ['float', 'Add float', ArrowDownLeft, 'text-brand-600 bg-brand-50'], ['no sale', 'No sale', Unlock, 'text-saffron-600 bg-saffron-50']] as const).map(([k, label, Icon, cls], i) => (
           <motion.button key={k} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }} onClick={() => setAct(k)} className="card flex flex-col items-center gap-2 p-4 text-center sm:flex-row sm:text-left">
             <span className={cn('grid size-11 place-items-center rounded-xl', cls)}><Icon size={20} /></span>
             <span className="text-sm font-bold">{label}</span>

@@ -9,7 +9,6 @@ import { useTab } from '@/lib/useTab'
 import { isDesktop, bridge } from '@/lib/platform'
 
 type Tab = 'outlet' | 'prefs' | 'integrations' | 'data'
-const brandColor: Record<string, string> = { swiggy: '#f97316', zomato: '#e11d48', ondc: '#2563eb', whatsapp: '#16a34a', razorpay: '#1d4ed8', pinelabs: '#0f766e', tally: '#4338ca', gbp: '#ea4335' }
 
 function Row({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return (
@@ -92,13 +91,12 @@ export default function Settings() {
   const set = <K extends keyof OutletSettings>(k: K, v: OutletSettings[K]) => setO({ ...o, [k]: v })
 
   return (
-    <Page title="Settings" subtitle="Outlet details, bill format, preferences, integrations and the local database.">
-      <Segmented id="set-tab" className="mb-4" value={tab} onChange={setTab} options={[
+    <Page toolbar={<Segmented id="set-tab" value={tab} onChange={setTab} options={[
         { value: 'outlet', label: <><Store size={14} /> Outlet & bill</> },
         { value: 'prefs', label: <><SlidersHorizontal size={14} /> Preferences</> },
         { value: 'integrations', label: <><Plug size={14} /> Integrations</>, count: ops.integrations.filter((i) => i.enabled).length || undefined },
         { value: 'data', label: <><Database size={14} /> Data</> }
-      ]} />
+      ]} />} title="Settings" subtitle="Outlet details, bill format, preferences, integrations and the local database.">
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
@@ -200,7 +198,7 @@ export default function Settings() {
                 {ops.integrations.map((x, i) => (
                   <motion.div key={x.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="card flex flex-col gap-3 p-4">
                     <div className="flex items-center gap-3">
-                      <span className="grid size-10 place-items-center rounded-xl text-sm font-extrabold text-white" style={{ background: brandColor[x.id] ?? '#334155' }}>{x.name[0]}</span>
+                      <span className="grid size-10 place-items-center rounded-xl bg-brand-900 text-sm font-extrabold text-brand-200">{x.name[0]}</span>
                       <div className="min-w-0 flex-1">
                         <div className="font-bold">{x.name}</div>
                         <div className="truncate text-xs text-ink-400">{x.desc}</div>

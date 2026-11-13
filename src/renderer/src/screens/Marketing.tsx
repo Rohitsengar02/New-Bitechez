@@ -28,7 +28,13 @@ export default function Marketing() {
   const recipients = customers.filter((c) => seg === 'All' || c.segment === seg)
 
   return (
-    <Page title="Marketing" subtitle="WhatsApp automations, campaigns, gift cards, wallets and coupons. Everything runs from this terminal and is saved locally.">
+    <Page toolbar={<Segmented id="mk-tab" value={tab} onChange={setTab} options={[
+        { value: 'automations', label: <><Zap size={14} /> Automations</> },
+        { value: 'outbox', label: 'Message outbox', count: ops.messages.length },
+        { value: 'campaigns', label: <><Megaphone size={14} /> Campaigns</> },
+        { value: 'cards', label: <><Gift size={14} /> Gift cards & wallets</> },
+        { value: 'coupons', label: <><Ticket size={14} /> Coupons</> }
+      ]} />} title="Marketing" subtitle="WhatsApp automations, campaigns, gift cards, wallets and coupons. Everything runs from this terminal and is saved locally.">
       {!wa.enabled && (
         <div className="mb-4 flex flex-col gap-2 rounded-2xl bg-saffron-50 p-3 text-sm text-saffron-600 ring-1 ring-saffron-100 sm:flex-row sm:items-center">
           <PlugZap size={18} className="shrink-0" />
@@ -42,13 +48,6 @@ export default function Marketing() {
         <StatCard index={2} label="Gift card balance" value={ops.giftCards.reduce((a, x) => a + x.balance, 0)} format={(n) => inr(Math.round(n))} icon={<Gift size={20} />} tone="violet" />
         <StatCard index={3} label="Coupon uses" value={ops.coupons.reduce((a, x) => a + x.uses, 0)} icon={<Ticket size={20} />} tone="amber" />
       </div>
-      <Segmented id="mk-tab" className="mb-4" value={tab} onChange={setTab} options={[
-        { value: 'automations', label: <><Zap size={14} /> Automations</> },
-        { value: 'outbox', label: 'Message outbox', count: ops.messages.length },
-        { value: 'campaigns', label: <><Megaphone size={14} /> Campaigns</> },
-        { value: 'cards', label: <><Gift size={14} /> Gift cards & wallets</> },
-        { value: 'coupons', label: <><Ticket size={14} /> Coupons</> }
-      ]} />
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
@@ -76,7 +75,7 @@ export default function Marketing() {
               {ops.messages.length === 0 && <Empty icon={<MessageCircle size={26} />} title="No messages yet" body="Settle a bill for a known customer, or run a campaign, and the messages appear here." />}
               {ops.messages.slice(0, 80).map((m) => (
                 <div key={m.id} className="flex items-start gap-3 border-t border-ink-50 px-4 py-3 text-[13px] first:border-0">
-                  <span className={cn('mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg', m.status === 'scheduled' ? 'bg-sky-50 text-sky-600' : 'bg-[#e7f8ee] text-[#16a34a]')}>{m.status === 'scheduled' ? <Clock size={15} /> : <CheckCheck size={15} />}</span>
+                  <span className={cn('mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg', m.status === 'scheduled' ? 'bg-brand-50 text-brand-600' : 'bg-[#e7f8ee] text-[#16a34a]')}>{m.status === 'scheduled' ? <Clock size={15} /> : <CheckCheck size={15} />}</span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{m.name}</span><span className="text-xs text-ink-400">{m.to}</span><Badge tone="gray">{m.automation}</Badge></div>
                     <div className="mt-0.5 text-ink-600">{m.text}</div>

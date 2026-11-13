@@ -159,7 +159,7 @@ function TablePicker({ open, onClose }: { open: boolean; onClose: () => void }) 
   const { tables, orders, setDraft } = usePos()
   const [floor, setFloor] = useState(floors[0])
   const list = tableState(tables, orders).filter((t) => t.floor === floor)
-  const color = { available: 'bg-brand-50 text-brand-700 ring-brand-200', occupied: 'bg-saffron-50 text-saffron-600 ring-saffron-100', reserved: 'bg-violet-50 text-violet-700 ring-violet-100', cleaning: 'bg-sky-50 text-sky-700 ring-sky-100' }
+  const color = { available: 'bg-brand-50 text-brand-700 ring-brand-200', occupied: 'bg-saffron-50 text-saffron-600 ring-saffron-100', reserved: 'bg-ink-50 text-ink-700 ring-ink-100', cleaning: 'bg-brand-50 text-brand-700 ring-brand-100' }
   return (
     <Modal open={open} onClose={onClose} title="Select table" wide>
       <Segmented id="tp-floor" value={floor} onChange={setFloor} options={floors.map((f) => ({ value: f, label: f }))} className="mb-4" />

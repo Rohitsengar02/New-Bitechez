@@ -73,6 +73,7 @@ export default function Customers() {
         <Page
           title="Customers & loyalty"
           subtitle="Every guest who shared a phone number, with visits, spend and reward points."
+          toolbar={<><Segmented id="cust-seg" value={seg} onChange={setSeg} options={[{ value: 'all', label: 'All', count: customers.length }, ...(['Loyal', 'Regular', 'New', 'Inactive'] as Segment[]).map((s) => ({ value: s, label: s, count: count(s) }))]} /><div className="relative w-full sm:w-56"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or phone" className={cn(inputCls, 'pl-9')} /></div></>}
           actions={
             <>
               <Button onClick={() => toast({ title: 'Win-back campaign queued', body: `${count('Inactive')} inactive guests will get a WhatsApp offer`, tone: 'success' })}><MessageCircle size={16} /> Win-back campaign</Button>
@@ -80,7 +81,7 @@ export default function Customers() {
             </>
           }
         >
-          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5">
+          <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1">
             <StatCard index={0} label="Total customers" value={customers.length} icon={<Users size={20} />} />
             <StatCard index={1} label="New this month" value={count('New')} icon={<UserPlus size={20} />} tone="blue" />
             <StatCard index={2} label="Repeat" value={count('Regular')} icon={<Repeat size={20} />} tone="amber" />
@@ -88,13 +89,6 @@ export default function Customers() {
             <StatCard index={4} label="Lifetime sales" value={customers.reduce((s, c) => s + c.spend, 0)} format={(n) => compactInr(Math.round(n))} icon={<IndianRupee size={20} />} />
           </div>
 
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Segmented id="cust-seg" value={seg} onChange={setSeg} options={[{ value: 'all', label: 'All', count: customers.length }, ...(['Loyal', 'Regular', 'New', 'Inactive'] as Segment[]).map((s) => ({ value: s, label: s, count: count(s) }))]} />
-            <div className="relative ml-auto w-full sm:w-64">
-              <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or phone" className={cn(inputCls, 'pl-9')} />
-            </div>
-          </div>
 
           <div className="card overflow-hidden">
             <div className="hidden grid-cols-[2fr_1fr_0.7fr_1fr_1fr_0.8fr] gap-3 border-b border-ink-100 px-4 py-2.5 text-[11px] font-bold tracking-wide text-ink-400 uppercase md:grid">

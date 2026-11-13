@@ -60,7 +60,14 @@ export default function Reports() {
   const discounted = paid.filter((o) => o.discountPct > 0)
 
   return (
-    <Page
+    <Page toolbar={<Segmented id="rep-tab" value={tab} onChange={setTab} options={[
+        { value: 'sales', label: <><BarChart3 size={14} /> Sales</> },
+        { value: 'items', label: <><UtensilsCrossed size={14} /> Items</> },
+        { value: 'gst', label: <><Receipt size={14} /> GST</> },
+        { value: 'discounts', label: <><Percent size={14} /> Discounts & voids</> },
+        { value: 'staff', label: <><Users size={14} /> Staff</> },
+        { value: 'outlets', label: <><Building2 size={14} /> Outlets</> }
+      ]} />}
       title="Reports"
       subtitle="Calculated on this terminal from the local database, so they work offline. Export any table to CSV for your accountant."
       actions={<Segmented id="rep-range" value={range} onChange={setRange} options={[{ value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: 'all', label: 'All' }]} />}
@@ -71,14 +78,6 @@ export default function Reports() {
         <StatCard index={2} label="Average bill" value={paid.length ? gross / paid.length : 0} format={(n) => inr(Math.round(n))} icon={<TrendingUp size={20} />} tone="violet" />
         <StatCard index={3} label="GST collected" value={tax} format={(n) => inr(Math.round(n))} icon={<Receipt size={20} />} tone="amber" />
       </div>
-      <Segmented id="rep-tab" className="mb-4" value={tab} onChange={setTab} options={[
-        { value: 'sales', label: <><BarChart3 size={14} /> Sales</> },
-        { value: 'items', label: <><UtensilsCrossed size={14} /> Items</> },
-        { value: 'gst', label: <><Receipt size={14} /> GST</> },
-        { value: 'discounts', label: <><Percent size={14} /> Discounts & voids</> },
-        { value: 'staff', label: <><Users size={14} /> Staff</> },
-        { value: 'outlets', label: <><Building2 size={14} /> Outlets</> }
-      ]} />
 
       <AnimatePresence mode="wait">
         <motion.div key={tab + range} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>

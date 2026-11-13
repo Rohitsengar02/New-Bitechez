@@ -8,11 +8,11 @@ import { useNow } from '@/lib/useNow'
 
 const chMeta: Record<Channel, { color: string; bg: string; icon: typeof Store }> = {
   'Dine In': { color: '#0fb866', bg: 'bg-brand-50', icon: UtensilsCrossed },
-  Takeaway: { color: '#0ea5e9', bg: 'bg-sky-50', icon: ShoppingBag },
-  Delivery: { color: '#8b5cf6', bg: 'bg-violet-50', icon: Bike },
-  Swiggy: { color: '#f97316', bg: 'bg-orange-50', icon: Bike },
+  Takeaway: { color: '#0b4d31', bg: 'bg-brand-50', icon: ShoppingBag },
+  Delivery: { color: '#3b4643', bg: 'bg-ink-100', icon: Bike },
+  Swiggy: { color: '#f97316', bg: 'bg-saffron-50', icon: Bike },
   Zomato: { color: '#e11d48', bg: 'bg-rose-50', icon: Bike },
-  QR: { color: '#ca8a04', bg: 'bg-yellow-50', icon: QrCode }
+  QR: { color: '#ffb02e', bg: 'bg-saffron-50', icon: QrCode }
 }
 
 function stageOf(o: Order, kots: ReturnType<typeof usePos.getState>['kots']) {
@@ -47,6 +47,7 @@ export default function Orders() {
     <Page
       title="Orders"
       subtitle="Dine-in, takeaway, Swiggy, Zomato, QR and website orders in one queue, colour-coded by channel."
+      toolbar={<><Segmented id="ord-view" value={view} onChange={setView} options={[{ value: 'live', label: 'Live', count: live.length }, { value: 'done', label: 'Completed today' }]} /><Segmented id="ord-ch" value={ch} onChange={setCh} options={[{ value: 'all', label: 'All' }, { value: 'online', label: 'Online' }, { value: 'dine', label: 'Dine-in' }, { value: 'take', label: 'Takeaway' }]} /></>}
       actions={
         <>
           <Button onClick={() => injectOnlineOrder(Math.random() > 0.5 ? 'Swiggy' : 'Zomato')}><Plus size={16} /> Simulate online order</Button>
@@ -65,20 +66,12 @@ export default function Orders() {
         <StatCard index={1} label="Online orders" value={online.length} icon={<Bike size={20} />} tone="amber" />
         <StatCard index={2} label="Ready to hand over" value={live.filter((o) => stageOf(o, kots) === 'Ready').length} icon={<CheckCircle2 size={20} />} tone="blue" />
         <div className="card flex items-center gap-3 p-4">
-          <span className="grid size-11 place-items-center rounded-xl bg-violet-50 text-violet-600"><Zap size={20} /></span>
+          <span className="grid size-11 place-items-center rounded-xl bg-saffron-400 text-white"><Zap size={20} /></span>
           <div className="flex-1">
             <div className="text-xs font-medium text-ink-500">Auto-accept + auto-KOT</div>
             <div className="text-sm font-bold">{autoAccept ? 'On' : 'Off'}</div>
           </div>
           <Toggle on={autoAccept} onChange={setAutoAccept} />
-        </div>
-      </div>
-
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Segmented id="ord-view" value={view} onChange={setView} options={[{ value: 'live', label: 'Live', count: live.length }, { value: 'done', label: 'Completed today' }]} />
-        <Segmented id="ord-ch" value={ch} onChange={setCh} options={[{ value: 'all', label: 'All' }, { value: 'online', label: 'Online' }, { value: 'dine', label: 'Dine-in' }, { value: 'take', label: 'Takeaway' }]} />
-        <div className="ml-auto hidden items-center gap-3 text-[11px] font-semibold text-ink-500 md:flex">
-          {(Object.keys(chMeta) as Channel[]).map((c) => <span key={c} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: chMeta[c].color }} />{c}</span>)}
         </div>
       </div>
 

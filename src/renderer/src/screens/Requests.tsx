@@ -9,11 +9,11 @@ import { ago, mins, cn } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
 
 const typeMeta: Record<RequestType, { icon: typeof ConciergeBell; color: string; bg: string }> = {
-  Service: { icon: ConciergeBell, color: 'text-brand-600', bg: 'bg-brand-50' },
-  Refill: { icon: GlassWater, color: 'text-sky-600', bg: 'bg-sky-50' },
-  Bill: { icon: Receipt, color: 'text-saffron-600', bg: 'bg-saffron-50' },
-  Assistance: { icon: LifeBuoy, color: 'text-violet-600', bg: 'bg-violet-50' },
-  Special: { icon: Sparkles, color: 'text-rose-500', bg: 'bg-rose-50' }
+  Service: { icon: ConciergeBell, color: 'text-white', bg: 'bg-brand-500' },
+  Refill: { icon: GlassWater, color: 'text-brand-300', bg: 'bg-brand-900' },
+  Bill: { icon: Receipt, color: 'text-white', bg: 'bg-saffron-400' },
+  Assistance: { icon: LifeBuoy, color: 'text-brand-700', bg: 'bg-brand-50 ring-1 ring-brand-100' },
+  Special: { icon: Sparkles, color: 'text-saffron-600', bg: 'bg-saffron-50 ring-1 ring-saffron-100' }
 }
 
 export default function Requests() {
@@ -35,9 +35,15 @@ export default function Requests() {
     <Page
       title="Table requests"
       subtitle="Requests from QR menus and captain apps, live. Assign one to a captain and track response time."
+      toolbar={<Segmented id="req-status" value={status} onChange={setStatus} options={[
+            { value: 'pending', label: 'Pending', count: requests.filter((r) => r.status === 'pending').length },
+            { value: 'in-progress', label: 'In progress', count: requests.filter((r) => r.status === 'in-progress').length },
+            { value: 'done', label: 'Done', count: requests.filter((r) => r.status === 'done').length },
+            { value: 'all', label: 'All' }
+          ]} />}
       actions={<Button tone="primary" onClick={simulate}><Plus size={16} /> Simulate QR request</Button>}
     >
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
         {(Object.keys(typeMeta) as RequestType[]).map((t, i) => {
           const M = typeMeta[t]
           const n = requests.filter((r) => r.type === t && r.status !== 'done').length
@@ -55,12 +61,6 @@ export default function Requests() {
 
       <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
         <div>
-          <Segmented id="req-status" className="mb-3" value={status} onChange={setStatus} options={[
-            { value: 'pending', label: 'Pending', count: requests.filter((r) => r.status === 'pending').length },
-            { value: 'in-progress', label: 'In progress', count: requests.filter((r) => r.status === 'in-progress').length },
-            { value: 'done', label: 'Done', count: requests.filter((r) => r.status === 'done').length },
-            { value: 'all', label: 'All' }
-          ]} />
           <motion.div layout className="grid gap-2.5 md:grid-cols-2">
             <AnimatePresence mode="popLayout">
               {list.map((r) => {

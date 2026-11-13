@@ -12,8 +12,8 @@ import { TableArt } from '@/components/TableArt'
 const statusStyle: Record<TableStatus, { card: string; dot: string; label: string; tone: 'green' | 'amber' | 'violet' | 'blue' }> = {
   available: { card: 'bg-gradient-to-b from-brand-50/70 to-white', dot: 'bg-brand-500', label: 'Available', tone: 'green' },
   occupied: { card: 'bg-gradient-to-b from-saffron-50 to-white', dot: 'bg-saffron-500', label: 'Occupied', tone: 'amber' },
-  reserved: { card: 'bg-gradient-to-b from-violet-50 to-white', dot: 'bg-violet-500', label: 'Reserved', tone: 'violet' },
-  cleaning: { card: 'bg-gradient-to-b from-sky-50 to-white', dot: 'bg-sky-500', label: 'Cleaning', tone: 'blue' }
+  reserved: { card: 'bg-gradient-to-b from-ink-50 to-white', dot: 'bg-ink-500', label: 'Reserved', tone: 'violet' },
+  cleaning: { card: 'bg-gradient-to-b from-brand-50 to-white', dot: 'bg-brand-500', label: 'Cleaning', tone: 'blue' }
 }
 
 export default function Tables() {
@@ -169,7 +169,7 @@ export default function Tables() {
                         <div className="text-[15px] leading-tight font-extrabold tracking-tight">{t.name}</div>
                         <div className="flex items-center gap-1 truncate text-[11px] text-ink-400">
                           <Users size={11} />
-                          {t.order ? `${t.order.guests}/${t.seats}` : t.seats} · {t.status === 'reserved' ? <span className="truncate font-semibold text-violet-600">{t.reservedFor}</span> : st.label}
+                          {t.order ? `${t.order.guests}/${t.seats}` : t.seats} · {t.status === 'reserved' ? <span className="truncate font-semibold text-ink-600">{t.reservedFor}</span> : st.label}
                         </div>
                       </div>
                       {t.order && (

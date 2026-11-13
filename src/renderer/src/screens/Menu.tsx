@@ -85,6 +85,7 @@ export default function MenuScreen() {
         <Page
           title="Item menu"
           subtitle="The cloud menu is the source of truth. Price and stock changes reach every counter and delivery app."
+          toolbar={<div className="relative w-full sm:w-80"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items or codes" className={cn(inputCls, 'pl-9')} /></div>}
           actions={
             <>
               <Button><Upload size={16} /> <span className="hidden sm:inline">Import</span></Button>
@@ -93,7 +94,7 @@ export default function MenuScreen() {
             </>
           }
         >
-          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5">
+          <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1">
             <StatCard index={0} label="Items" value={menu.length} icon={<UtensilsCrossed size={20} />} />
             <StatCard index={1} label="Categories" value={categories.length} icon={<Shapes size={20} />} tone="blue" />
             <StatCard index={2} label="With variants" value={menu.filter((m) => m.variants).length} icon={<Layers size={20} />} tone="violet" />
@@ -118,12 +119,6 @@ export default function MenuScreen() {
             </div>
 
             <div className="card overflow-hidden">
-              <div className="border-b border-ink-100 p-3">
-                <div className="relative">
-                  <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" />
-                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items or codes" className={cn(inputCls, 'pl-9')} />
-                </div>
-              </div>
               <div className="hidden grid-cols-[2.2fr_0.7fr_0.9fr_1fr_0.7fr] gap-3 px-4 py-2.5 text-[11px] font-bold tracking-wide text-ink-400 uppercase md:grid">
                 <span>Item</span><span>Code</span><span>Price</span><span>Stock</span><span className="text-right">On / off</span>
               </div>
