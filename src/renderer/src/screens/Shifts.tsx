@@ -149,7 +149,7 @@ export default function Shifts() {
             <div className={cn('rounded-xl p-3', Number(counted) - expected === 0 ? 'bg-brand-50 text-brand-700' : 'bg-rose-50 text-rose-600')}><div className="text-xs opacity-70">Difference</div><div className="font-bold tabular">{inr(Number(counted) - expected)}</div></div>
           </motion.div>
         )}
-        <Button tone="dark" className="mt-4 w-full" disabled={!counted} onClick={() => (closeShift(cur!.id), setCounted(''), setCloseModal(false), toast({ title: 'Shift closed', body: 'Report sent to the owner on WhatsApp', tone: 'success' }))}>Close shift</Button>
+        <Button tone="dark" className="mt-4 w-full" disabled={!counted} onClick={async () => { setCloseModal(false); const by = await usePos.getState().requestApproval('shift.close', `Close ${cur!.staff}'s shift · counted ${inr(Number(counted))}, expected ${inr(expected)}`); if (!by) return; usePos.getState().log('Blind count', `${cur!.staff}: counted ${inr(Number(counted))}, expected ${inr(expected)}, diff ${inr(Number(counted) - expected)}`); closeShift(cur!.id); setCounted(''); toast({ title: 'Shift closed', body: 'Report sent to the owner on WhatsApp', tone: 'success' }) }}>Close shift</Button>
       </Modal>
 
       <Modal open={openModal} onClose={() => setOpenModal(false)} title="Open a new shift">

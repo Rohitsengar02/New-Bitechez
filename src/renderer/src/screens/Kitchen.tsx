@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChefHat, Flame, CheckCheck, Timer, Maximize, Minimize, Volume2, VolumeX, Play, Bell, UtensilsCrossed, StickyNote, Soup } from 'lucide-react'
+import { ChefHat, Flame, CheckCheck, Timer, Maximize, Minimize, Volume2, VolumeX, Play, Bell, UtensilsCrossed, StickyNote, Soup, Printer } from 'lucide-react'
 import { usePos, type Kot, type KotStatus, type Station, type Channel } from '@/store/pos'
 import { Badge, Button, Segmented, StatCard, VegDot, softSpring } from '@/components/ui'
 import { mins, cn } from '@/lib/format'
@@ -33,7 +33,7 @@ function beep() {
 }
 
 function KotCard({ k, now, dark }: { k: Kot; now: number; dark: boolean }) {
-  const { advanceKot, toast } = usePos()
+  const { advanceKot, toast, print } = usePos()
   const elapsed = mins(now - k.createdAt)
   const target = 15
   const pct = Math.min(100, (elapsed / target) * 100)
@@ -91,6 +91,9 @@ function KotCard({ k, now, dark }: { k: Kot; now: number; dark: boolean }) {
           <div className="mt-3 flex gap-2">
             <Button size="sm" tone={action.tone} className="flex-1" onClick={() => advanceKot(k.id)}>
               <action.icon size={14} /> {action.label}
+            </Button>
+            <Button size="sm" tone="secondary" onClick={() => print({ kind: 'kot', kotId: k.id })} title="Print KOT">
+              <Printer size={14} />
             </Button>
             {k.status === 'ready' && (
               <Button size="sm" tone="secondary" onClick={() => toast({ title: `Server called for ${k.label}`, body: 'Captain app notified', tone: 'info' })}>

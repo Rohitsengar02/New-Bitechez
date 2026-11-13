@@ -14,6 +14,9 @@ import MenuScreen from '@/screens/Menu'
 import Printers from '@/screens/Printers'
 import Shifts from '@/screens/Shifts'
 import Tools from '@/screens/Tools'
+import Audit from '@/screens/Audit'
+import Staff from '@/screens/Staff'
+import { ApprovalModal, PrintArea } from '@/components/Global'
 
 const screens: Record<ScreenId, ComponentType> = {
   dashboard: Dashboard,
@@ -26,7 +29,9 @@ const screens: Record<ScreenId, ComponentType> = {
   menu: MenuScreen,
   printers: Printers,
   shifts: Shifts,
-  tools: Tools
+  tools: Tools,
+  audit: Audit,
+  staff: Staff
 }
 
 if (typeof window !== 'undefined') (window as unknown as { __go: (s: ScreenId) => void }).__go = (s) => usePos.getState().go(s)
@@ -37,6 +42,8 @@ export default function App() {
   // so switching back is instant and keeps scroll position and cart.
   const [visited, setVisited] = useState<ScreenId[]>([screen])
   useEffect(() => setVisited((v) => (v.includes(screen) ? v : [...v, screen])), [screen])
+
+  useEffect(() => usePos.getState().refreshSync(), [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -84,6 +91,8 @@ export default function App() {
       <CommandPalette />
       <Toasts />
       <PinLock />
+      <ApprovalModal />
+      <PrintArea />
     </div>
   )
 }

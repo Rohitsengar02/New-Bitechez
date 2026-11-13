@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Armchair, Users, Clock, Plus, ArrowRightLeft, Merge, Sparkles, CalendarCheck, CreditCard, QrCode, ChefHat, X, Banknote, Smartphone, CircleDot } from 'lucide-react'
+import { Armchair, Users, Clock, Plus, ArrowRightLeft, Merge, Sparkles, CalendarCheck, CreditCard, QrCode, ChefHat, X, Banknote, Smartphone, CircleDot, Ban, Printer, Trash2 } from 'lucide-react'
 import { usePos, totals, tableState, type PayMode } from '@/store/pos'
 import { floors, type TableStatus } from '@/data/seed'
 import { Page, Segmented, Badge, Button, Modal, Drawer, Empty, VegDot, softSpring, spring } from '@/components/ui'
@@ -27,7 +27,9 @@ function Chairs({ seats, active }: { seats: number; active: boolean }) {
 }
 
 export default function Tables() {
-  const { tables, orders, kots, openTable, settleOrder, setTableStatus, moveTable, mergeTables, requests } = usePos()
+  const { tables, orders, kots, openTable, settleOrder, setTableStatus, moveTable, mergeTables, requests, requestApproval, voidLine, cancelOrder, print } = usePos()
+  const [voidT, setVoidT] = useState<{ key: string; name: string; qty: number; max: number } | 'order' | null>(null)
+  const [reason, setReason] = useState('')
   const [floor, setFloor] = useState(floors[0])
   const [filter, setFilter] = useState<TableStatus | 'all'>('all')
   const [sel, setSel] = useState<string | null>(null)
@@ -63,11 +65,12 @@ export default function Tables() {
             </div>
             <div className="mb-1 text-[11px] font-bold tracking-wide text-ink-400 uppercase">Current order</div>
             {selected.order.lines.map((l) => (
-              <div key={l.key} className="flex items-center gap-2 border-b border-dashed border-ink-100 py-2 text-[13px]">
+              <div key={l.key} className="group flex items-center gap-2 border-b border-dashed border-ink-100 py-2 text-[13px]">
                 <VegDot veg={l.veg} />
                 <span className="flex-1 truncate font-medium">{l.name}</span>
                 <span className="text-ink-400 tabular">×{l.qty}</span>
                 <span className="w-16 text-right font-semibold tabular">{inr(l.unitPrice * l.qty)}</span>
+                <button onClick={() => (setReason(''), setVoidT({ key: l.key, name: l.name, qty: 1, max: l.qty }))} title="Void item" className="grid size-7 place-items-center rounded-lg text-ink-300 transition hover:bg-rose-50 hover:text-rose-500"><Ban size={14} /></button>
               </div>
             ))}
             <div className="mt-3 space-y-1 text-[13px]">
@@ -98,6 +101,8 @@ export default function Tables() {
             <Button tone="primary" onClick={() => setSettle(true)}><CreditCard size={16} /> Settle bill</Button>
             <Button onClick={() => setMoveMode('move')}><ArrowRightLeft size={16} /> Move</Button>
             <Button onClick={() => setMoveMode('merge')}><Merge size={16} /> Merge</Button>
+            <Button onClick={() => print({ kind: 'bill', orderId: selected.order!.id, order: selected.order! })}><Printer size={16} /> Pre-bill</Button>
+            <Button tone="danger" onClick={() => (setReason(''), setVoidT('order'))}><Trash2 size={16} /> Cancel</Button>
           </>
         ) : selected.status === 'cleaning' ? (
           <Button tone="primary" className="col-span-2" onClick={() => setTableStatus(selected.id, 'available')}><Sparkles size={16} /> Mark as ready</Button>
@@ -211,6 +216,40 @@ export default function Tables() {
       ) : (
         <Drawer open={!!selected && !moveMode} onClose={() => setSel(null)}>{detail}</Drawer>
       )}
+
+      <Modal open={!!voidT && !!selected?.order} onClose={() => setVoidT(null)} title={voidT === 'order' ? `Cancel order on ${selected?.name}` : `Void ${voidT?.name ?? ''}`}>
+        {voidT && voidT !== 'order' && voidT.max > 1 && (
+          <div className="mb-3 flex items-center gap-3">
+            <span className="text-sm text-ink-500">Quantity</span>
+            <Button size="sm" onClick={() => setVoidT({ ...voidT, qty: Math.max(1, voidT.qty - 1) })}>−</Button>
+            <span className="w-6 text-center font-bold tabular">{voidT.qty}</span>
+            <Button size="sm" onClick={() => setVoidT({ ...voidT, qty: Math.min(voidT.max, voidT.qty + 1) })}>+</Button>
+          </div>
+        )}
+        <div className="mb-2 text-xs font-semibold text-ink-500">Reason (required, saved in the audit log)</div>
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {['Customer changed mind', 'Wrong item punched', 'Quality issue', 'Long wait', 'Duplicate order'].map((r) => (
+            <button key={r} onClick={() => setReason(r)} className={cn('rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition', reason === r ? 'bg-rose-50 text-rose-600 ring-rose-200' : 'text-ink-600 ring-ink-200 hover:bg-ink-50')}>{r}</button>
+          ))}
+        </div>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Or type a reason" className="h-10 w-full rounded-xl px-3 text-sm ring-1 ring-ink-200 outline-none focus:ring-2 focus:ring-rose-300" />
+        <Button
+          tone="danger"
+          className="mt-4 w-full"
+          disabled={!reason.trim()}
+          onClick={async () => {
+            const o = selected!.order!
+            const v = voidT!
+            setVoidT(null)
+            const by = await requestApproval(v === 'order' ? 'cancel' : 'void', v === 'order' ? `Cancel Table ${selected!.name} order (${inr(totals(o.lines).total)}) · ${reason}` : `Void ${v.qty}× ${v.name} on Table ${selected!.name} · ${reason}`)
+            if (!by) return
+            if (v === 'order') (cancelOrder(o.id, reason, by), setSel(null))
+            else voidLine(o.id, v.key, v.qty, reason, by)
+          }}
+        >
+          <Ban size={16} /> {voidT === 'order' ? 'Cancel order' : 'Void item'}
+        </Button>
+      </Modal>
 
       <Modal open={settle && !!selected?.order} onClose={() => setSettle(false)} title={`Settle Table ${selected?.name ?? ''}`}>
         {selected?.order && (

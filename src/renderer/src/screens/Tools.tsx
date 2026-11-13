@@ -23,7 +23,7 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
     color: 'brand',
     tools: [
       { id: 'shift', name: 'Shift management', desc: 'Open, close, cash in/out', icon: Clock4, screen: 'shifts' },
-      { id: 'staff', name: 'Staff & roles', desc: 'PINs and permissions', icon: UserCog },
+      { id: 'staff', name: 'Staff & roles', desc: 'PINs and permissions', icon: UserCog, screen: 'staff' },
       { id: 'att', name: 'Attendance', desc: 'Clock-in and hours', icon: CalendarCheck },
       { id: 'drawer', name: 'Cash drawer', desc: 'Opens and counts', icon: Wallet, screen: 'shifts' },
       { id: 'z', name: 'Day close Z-report', desc: 'End-of-day summary', icon: FileBarChart, screen: 'shifts' },
@@ -67,7 +67,7 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
     color: 'gray',
     tools: [
       { id: 'outletset', name: 'Outlet settings', desc: 'GSTIN, address, bill format', icon: Store },
-      { id: 'sec', name: 'Security & audit log', desc: 'Who changed what', icon: ShieldCheck },
+      { id: 'sec', name: 'Security & audit log', desc: 'Who changed what', icon: ShieldCheck, screen: 'audit' },
       { id: 'ai', name: 'AI insights', desc: 'Forecasts and anomalies', icon: Sparkles, isNew: true },
       { id: 'pref', name: 'Preferences', desc: 'Theme, language, sounds', icon: Settings }
     ]

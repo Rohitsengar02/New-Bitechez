@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { appStorage, queueSync, chainHash, bridge, pendingSync } from '@/lib/platform'
+import { can, canSee, type Perm } from '@/lib/roles'
 import {
   menu as seedMenu,
   tables as seedTables,
@@ -34,6 +36,8 @@ export type ScreenId =
   | 'tools'
   | 'shifts'
   | 'orders'
+  | 'audit'
+  | 'staff'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
 export type PayMode = 'Cash' | 'UPI' | 'Card'
@@ -78,6 +82,32 @@ export interface Order {
   paidAt?: number
   payMode?: PayMode
   staff: string
+  voids?: { name: string; qty: number; reason: string; by: string; at: number }[]
+  cancelReason?: string
+}
+
+export interface AuditEntry {
+  id: number
+  ts: number
+  staff: string
+  action: string
+  detail: string
+  prev: string
+  hash: string
+}
+
+export interface Approval {
+  perm: Perm
+  reason: string
+  resolve: (approver: string | null) => void
+}
+
+export type PrintJob = { kind: 'bill'; orderId: string; order?: Order } | { kind: 'kot'; kotId: string } | null
+
+/** Indian GST financial year, e.g. 26-27 for Apr 2026 to Mar 2027. */
+export function finYear(d = new Date()) {
+  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1
+  return `${String(y).slice(2)}-${String(y + 1).slice(2)}`
 }
 
 export type KotStatus = 'new' | 'preparing' | 'ready' | 'served'
@@ -245,6 +275,21 @@ interface PosState {
   nextNo: number
   nextKot: number
   storeOnline: boolean
+  terminalId: string
+  billSeq: number
+  audit: AuditEntry[]
+  approval: Approval | null
+  printJob: PrintJob
+  syncPending: number
+
+  log: (action: string, detail: string, staffName?: string) => void
+  requestApproval: (perm: Perm, reason: string) => Promise<string | null>
+  resolveApproval: (approver: string | null) => void
+  voidLine: (orderId: string, key: string, qty: number, reason: string, by: string) => void
+  cancelOrder: (orderId: string, reason: string, by: string) => void
+  print: (job: PrintJob) => void
+  setTerminal: (id: string) => void
+  refreshSync: () => void
 
   go: (s: ScreenId) => void
   setOutlet: (id: string) => void
@@ -326,16 +371,88 @@ export const usePos = create<PosState>()(
   nextNo: history.nextNo,
   nextKot: history.nextKot,
   storeOnline: true,
+  terminalId: 'T1',
+  billSeq: 1,
+  audit: [],
+  approval: null,
+  printJob: null,
+  syncPending: 0,
 
-  go: (screen) => set({ screen, paletteOpen: false }),
+  log: (action, detail, staffName) => {
+    const s = get()
+    const who = staffName ?? staff.find((x) => x.id === s.staffId)!.name
+    const prev = s.audit[s.audit.length - 1]?.hash ?? 'GENESIS'
+    const ts = Date.now()
+    const entry: AuditEntry = { id: (s.audit[s.audit.length - 1]?.id ?? 0) + 1, ts, staff: who, action, detail, prev, hash: chainHash(`${prev}|${ts}|${who}|${action}|${detail}`) }
+    set({ audit: [...s.audit, entry].slice(-1000) })
+    if (bridge) void bridge.audit.append(who, action, detail)
+  },
+  requestApproval: (perm, reason) => {
+    const s = get()
+    const me = staff.find((x) => x.id === s.staffId)!
+    if (can(me.role, perm)) return Promise.resolve(me.name)
+    return new Promise((resolve) => set({ approval: { perm, reason, resolve } }))
+  },
+  resolveApproval: (approver) => {
+    const a = get().approval
+    set({ approval: null })
+    if (a) {
+      if (approver) get().log('Manager approval', `${a.reason} · approved by ${approver}`, approver)
+      a.resolve(approver)
+    }
+  },
+  voidLine: (orderId, key, qty, reason, by) => {
+    const s = get()
+    const o = s.orders.find((x) => x.id === orderId)
+    const l = o?.lines.find((x) => x.key === key)
+    if (!o || !l) return
+    const lines = l.qty - qty <= 0 ? o.lines.filter((x) => x.key !== key) : o.lines.map((x) => (x.key === key ? { ...x, qty: x.qty - qty, sentQty: Math.max(0, x.sentQty - qty) } : x))
+    set({ orders: s.orders.map((x) => (x.id === orderId ? { ...x, lines, voids: [...(x.voids ?? []), { name: l.name, qty, reason, by, at: Date.now() }] } : x)) })
+    get().log('Void item', `${qty}× ${l.name} on ${o.tableId ? 'Table ' + o.tableId : '#' + o.no} · ${reason}`)
+    queueSync('order.void', { orderId, key, qty, reason, by })
+    get().refreshSync()
+    get().toast({ title: `Voided ${qty}× ${l.name}`, body: `Approved by ${by}`, tone: 'warn' })
+  },
+  cancelOrder: (orderId, reason, by) => {
+    const s = get()
+    const o = s.orders.find((x) => x.id === orderId)
+    if (!o) return
+    set({
+      orders: s.orders.map((x) => (x.id === orderId ? { ...x, status: 'cancelled', cancelReason: reason } : x)),
+      kots: s.kots.filter((k) => k.orderId !== orderId || k.status === 'served'),
+      tables: o.tableId ? s.tables.map((t) => (t.id === o.tableId ? { ...t, status: 'cleaning' } : t)) : s.tables
+    })
+    get().log('Cancel order', `${o.tableId ? 'Table ' + o.tableId : '#' + o.no} · ₹${totals(o.lines).total} · ${reason}`)
+    queueSync('order.cancel', { orderId, reason, by })
+    get().refreshSync()
+    get().toast({ title: 'Order cancelled', body: `Approved by ${by}`, tone: 'warn' })
+  },
+  print: (printJob) => set({ printJob }),
+  setTerminal: (terminalId) => {
+    set({ terminalId })
+    get().log('Settings', `Terminal set to ${terminalId}`)
+  },
+  refreshSync: () => void pendingSync().then((n) => set({ syncPending: n })),
+
+  go: (screen) => {
+    const me = staff.find((x) => x.id === get().staffId)!
+    if (!canSee(me.role, screen)) return get().toast({ title: `${me.role}s can't open this screen`, body: 'Ask a manager to switch staff', tone: 'warn' })
+    set({ screen, paletteOpen: false })
+  },
   setOutlet: (outletId) => set({ outletId }),
   setOnline: (online) => {
     set({ online })
-    get().toast(online ? { title: 'Back online', body: 'Queued changes synced to the cloud', tone: 'success' } : { title: 'Working offline', body: 'Billing continues. Changes will sync when the internet is back.', tone: 'warn' })
+    get().refreshSync()
+    get().toast(online ? { title: 'Back online', body: `${get().syncPending} queued changes are safe in the outbox and upload once cloud sync is connected`, tone: 'success' } : { title: 'Working offline', body: 'Billing continues. Changes are queued on this device.', tone: 'warn' })
   },
   setPalette: (paletteOpen) => set({ paletteOpen }),
   lock: () => set({ locked: true }),
-  unlock: (staffId) => set({ locked: false, staffId }),
+  unlock: (staffId) => {
+    const me = staff.find((x) => x.id === staffId)!
+    const screen = canSee(me.role, get().screen) ? get().screen : me.role === 'Chef' ? 'kitchen' : 'pos'
+    set({ locked: false, staffId, screen })
+    get().log('Login', `${me.name} (${me.role}) unlocked the terminal`, me.name)
+  },
   toast: (t) => {
     const id = ++toastId
     set((s) => ({ toasts: [...s.toasts.slice(-3), { ...t, id }] }))
@@ -413,6 +530,9 @@ export const usePos = create<PosState>()(
       items: ls.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : ''), qty: l.qty - l.sentQty, note: l.note, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now(), note: d.note
     }))
     set({ orders, kots: [...s.kots, ...newKots], nextNo, nextKot, draft: emptyDraft(d.channel) })
+    queueSync('order.kot', { orderId: order.id, kots: newKots })
+    get().refreshSync()
+    if (d.discountPct) get().log('Discount', `${d.discountPct}% on ${d.tableId ? 'Table ' + d.tableId : '#' + order.no}`)
     get().toast({ title: `KOT sent to kitchen`, body: `${newKots.length} ticket${newKots.length > 1 ? 's' : ''} · ${d.tableId ? `Table ${d.tableId}` : d.channel}`, tone: 'success' })
   },
 
@@ -437,13 +557,17 @@ export const usePos = create<PosState>()(
     const s = get()
     const o = s.orders.find((x) => x.id === orderId)
     if (!o) return
-    const billNo = `T1-${String(o.no).padStart(6, '0')}`
+    const billNo = `${s.terminalId}/${finYear()}/${String(s.billSeq).padStart(6, '0')}`
     set({
+      billSeq: s.billSeq + 1,
       orders: s.orders.map((x) => (x.id === orderId ? { ...x, status: 'paid', paidAt: Date.now(), payMode: mode, billNo } : x)),
       tables: o.tableId ? s.tables.map((t) => (t.id === o.tableId ? { ...t, status: 'cleaning' } : t)) : s.tables,
       kots: s.kots.map((k) => (k.orderId === orderId && k.status === 'ready' ? { ...k, status: 'served' } : k)),
       draft: s.draft.tableId === o.tableId ? emptyDraft(s.draft.channel) : s.draft
     })
+    queueSync('bill.settled', { orderId, billNo, mode, total: totals(o.lines, o.discountPct).total })
+    get().refreshSync()
+    get().log('Bill settled', `${billNo} · ₹${totals(o.lines, o.discountPct).total} · ${mode}`)
     get().toast({ title: `Paid · ₹${totals(o.lines, o.discountPct).total.toLocaleString('en-IN')}`, body: `Bill ${billNo} via ${mode}${s.online ? '' : ' · will sync when online'}`, tone: 'success' })
   },
 
@@ -491,14 +615,27 @@ export const usePos = create<PosState>()(
   setRequest: (id, status, assignedTo) => set((s) => ({ requests: s.requests.map((r) => (r.id === id ? { ...r, status, assignedTo: assignedTo ?? r.assignedTo } : r)) })),
   addRequest: (r) => set((s) => ({ requests: [{ ...r, id: newId('r'), createdAt: Date.now(), status: 'pending' }, ...s.requests] })),
 
-  updateItem: (id, p) => set((s) => ({ menu: s.menu.map((m) => (m.id === id ? { ...m, ...p } : m)) })),
+  updateItem: (id, p) => {
+    const old = get().menu.find((m) => m.id === id)
+    set((s) => ({ menu: s.menu.map((m) => (m.id === id ? { ...m, ...p } : m)) }))
+    if (old && p.price !== undefined && p.price !== old.price) get().log('Price change', `${old.name}: ₹${old.price} → ₹${p.price}`)
+    if (old && p.available !== undefined && p.available !== old.available) get().log('Availability', `${old.name} turned ${p.available ? 'on' : 'off'}`)
+    queueSync('menu.update', { id, ...p })
+    get().refreshSync()
+  },
   addMenuItem: (item) => set((s) => ({ menu: [...s.menu, item] })),
 
   updatePrinter: (id, p) => set((s) => ({ printers: s.printers.map((x) => (x.id === id ? { ...x, ...p } : x)) })),
 
   openShift: (staffName, role, openingCash) => set((s) => ({ shifts: [{ id: newId('sh'), staff: staffName, role, start: Date.now(), openingCash, cashIn: 0, cashOut: 0, sales: 0, orders: 0 }, ...s.shifts] })),
-  closeShift: (id) => set((s) => ({ shifts: s.shifts.map((x) => (x.id === id ? { ...x, end: Date.now() } : x)) })),
-  cashMove: (id, kind, amount) => set((s) => ({ shifts: s.shifts.map((x) => (x.id === id ? { ...x, cashIn: x.cashIn + (kind === 'in' ? amount : 0), cashOut: x.cashOut + (kind === 'out' ? amount : 0) } : x)) })),
+  closeShift: (id) => {
+    set((s) => ({ shifts: s.shifts.map((x) => (x.id === id ? { ...x, end: Date.now() } : x)) }))
+    get().log('Shift closed', get().shifts.find((x) => x.id === id)?.staff ?? id)
+  },
+  cashMove: (id, kind, amount) => {
+    set((s) => ({ shifts: s.shifts.map((x) => (x.id === id ? { ...x, cashIn: x.cashIn + (kind === 'in' ? amount : 0), cashOut: x.cashOut + (kind === 'out' ? amount : 0) } : x)) }))
+    get().log(kind === 'in' ? 'Cash in' : 'Cash out', `₹${amount}`)
+  },
 
   setStoreOnline: (storeOnline) => set({ storeOnline }),
   injectOnlineOrder: (channel) => {
@@ -523,11 +660,11 @@ export const usePos = create<PosState>()(
       // Saved on this device so a refresh or power cut never loses bills, tables or KOTs.
       name: 'bitechez-pos',
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => appStorage),
       partialize: (s) => ({
         outletId: s.outletId, staffId: s.staffId, menu: s.menu, favourites: s.favourites, tables: s.tables, orders: s.orders, kots: s.kots,
         draft: s.draft, held: s.held, customers: s.customers, requests: s.requests, printers: s.printers, shifts: s.shifts,
-        nextNo: s.nextNo, nextKot: s.nextKot, storeOnline: s.storeOnline
+        nextNo: s.nextNo, nextKot: s.nextKot, storeOnline: s.storeOnline, terminalId: s.terminalId, billSeq: s.billSeq, audit: s.audit
       })
     }
   )

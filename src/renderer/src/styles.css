@@ -94,3 +94,33 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Printing: only the bill / KOT layout goes to the printer. */
+#print-area {
+  display: none;
+}
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 3mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #print-area,
+  #print-area * {
+    visibility: visible;
+  }
+  #print-area {
+    display: block;
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 74mm;
+    color: #000;
+    font: 11px/1.35 ui-monospace, 'Courier New', monospace;
+  }
+  body {
+    overflow: visible;
+    background: #fff;
+  }
+}

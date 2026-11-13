@@ -1,7 +1,21 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 
-// Only whitelisted calls cross into the renderer. The local database API is added on Day 4.
+// Only whitelisted calls cross into the renderer.
 contextBridge.exposeInMainWorld('bitechez', {
   platform: process.platform,
-  isDesktop: true
+  isDesktop: true,
+  db: {
+    get: (key: string) => ipcRenderer.invoke('db:get', key),
+    set: (key: string, value: string) => ipcRenderer.invoke('db:set', key, value),
+    del: (key: string) => ipcRenderer.invoke('db:del', key)
+  },
+  outbox: {
+    add: (kind: string, payload: unknown) => ipcRenderer.invoke('outbox:add', kind, payload),
+    pending: () => ipcRenderer.invoke('outbox:pending')
+  },
+  audit: {
+    append: (staff: string, action: string, detail: string) => ipcRenderer.invoke('audit:append', staff, action, detail),
+    verify: () => ipcRenderer.invoke('audit:verify')
+  },
+  print: () => ipcRenderer.invoke('print:silent')
 })

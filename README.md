@@ -37,4 +37,14 @@ src/preload     Whitelisted bridge to the renderer
 src/renderer    React app: components/, screens/, store/, data/ (demo seed)
 ```
 
-Data currently lives in an in-memory store seeded with demo data. The local encrypted SQLite database and sync outbox replace it next (see build plan).
+## Data, security and offline
+
+- **Desktop:** state is saved in `bitechez.db` (SQLCipher AES-256) in the app's user-data folder. The key is random and protected by the OS keychain (Electron `safeStorage`). WAL mode keeps the file safe through power cuts.
+- **Web / phone:** the same state is saved in the browser's storage, so a refresh keeps the cart, tables, bills and KOTs.
+- **Outbox:** every KOT, bill, void, cancel and menu change is queued for cloud sync. The queue count shows in the header. (The cloud API is a later phase; nothing is lost while it isn't connected.)
+- **Audit trail:** logins, discounts, approvals, voids, cancels, price changes, cash moves, prints and bills are logged with who and when, each entry hash-chained to the previous one (SHA-256 in SQLite on desktop). See More tools → Security & audit log.
+- **Roles:** Owner, Manager, Cashier, Captain, Chef. Discounts above 10%, voids, cancels, menu edits and shift close need a manager PIN if the logged-in role can't do them.
+- **Bill numbers:** per terminal and GST financial year, e.g. `T1/26-27/000123`, so two counters billing offline never clash. Set the terminal in More tools → Staff & roles.
+- **Printing:** 80 mm bill (tax invoice with CGST/SGST) and KOT layouts. Desktop prints silently to the default printer; the browser shows the print dialog.
+
+The native SQLite driver is rebuilt for Electron automatically after `npm install` (skipped on Vercel).

@@ -12,7 +12,8 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
   const [d, setD] = useState(item)
   useEffect(() => setD(item), [item])
   const isNew = !menu.some((m) => m.id === item.id)
-  const save = () => {
+  const save = async () => {
+    if (!(await usePos.getState().requestApproval('menu.edit', `${isNew ? 'Add' : 'Edit'} ${d.name || 'item'} at ${inr(d.price)}`))) return
     if (isNew) addMenuItem(d)
     else updateItem(d.id, d)
     toast({ title: isNew ? 'Item added' : 'Item saved', body: 'Synced to all terminals and online channels', tone: 'success' })

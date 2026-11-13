@@ -6,6 +6,7 @@ import { usePos } from '@/store/pos'
 import { outlets, staff } from '@/data/seed'
 import { cn } from '@/lib/format'
 import { spring, softSpring, IconButton, Avatar } from './ui'
+import { canSee } from '@/lib/roles'
 
 export function Logo({ compact }: { compact?: boolean }) {
   return (
@@ -75,7 +76,7 @@ function OutletSwitcher() {
 }
 
 function SyncChip() {
-  const { online, setOnline } = usePos()
+  const { online, setOnline, syncPending } = usePos()
   return (
     <motion.button
       layout
@@ -88,7 +89,8 @@ function SyncChip() {
         <span className={cn('relative inline-flex size-2 rounded-full', online ? 'bg-brand-500' : 'bg-saffron-500')} />
       </span>
       <span className="hidden sm:inline">{online ? <Wifi size={14} /> : <WifiOff size={14} />}</span>
-      <span className="hidden sm:inline">{online ? 'Synced' : 'Offline · billing on'}</span>
+      <span className="hidden sm:inline">{online ? 'Online' : 'Offline · billing on'}</span>
+      {syncPending > 0 && <span className="tabular hidden rounded-full bg-white/80 px-1.5 text-[10px] md:inline" title="Changes queued for cloud sync">{syncPending} queued</span>}
     </motion.button>
   )
 }
@@ -139,14 +141,15 @@ export function Header() {
 }
 
 export function NavTabs() {
-  const { screen, go, requests, kots } = usePos()
+  const { screen, go, requests, kots, staffId } = usePos()
+  const role = staff.find((s) => s.id === staffId)!.role
   const counts: Partial<Record<string, number>> = {
     requests: requests.filter((r) => r.status === 'pending').length,
     kitchen: kots.filter((k) => k.status === 'new').length
   }
   return (
     <nav className="no-scrollbar hidden h-14 shrink-0 items-center gap-1 overflow-x-auto border-b border-ink-100 bg-white px-5 lg:flex">
-      {nav.map((n) => {
+      {nav.filter((n) => !n.hidden && canSee(role, n.id)).map((n) => {
         const active = n.id === screen
         const Icon = n.icon
         return (
@@ -164,10 +167,12 @@ export function NavTabs() {
 
 /** Phone and tablet navigation: a floating bottom bar with a "More" sheet. */
 export function BottomBar() {
-  const { screen, go, kots } = usePos()
+  const { screen, go, kots, staffId } = usePos()
+  const role = staff.find((s) => s.id === staffId)!.role
   const [more, setMore] = useState(false)
-  const inMore = !bottomBar.includes(screen)
-  const items = nav.filter((n) => bottomBar.includes(n.id))
+  const visible = nav.filter((n) => canSee(role, n.id))
+  const items = visible.filter((n) => bottomBar.includes(n.id))
+  const inMore = !items.some((n) => n.id === screen)
   const newKots = kots.filter((k) => k.status === 'new').length
   return (
     <>
@@ -206,7 +211,7 @@ export function BottomBar() {
               <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-ink-200" />
               <div className="mb-3 px-1 text-sm font-bold text-ink-500">All screens</div>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {nav.map((n, i) => {
+                {visible.map((n, i) => {
                   const Icon = n.icon
                   const active = screen === n.id
                   return (
@@ -253,8 +258,9 @@ export function CommandPalette() {
     const s = q.trim().toLowerCase()
     type R = { id: string; group: string; label: string; hint?: string; icon: React.ReactNode; run: () => void }
     const out: R[] = []
+    const role = staff.find((x) => x.id === usePos.getState().staffId)!.role
     for (const n of nav)
-      if (!s || n.label.toLowerCase().includes(s) || n.desc.toLowerCase().includes(s)) {
+      if (canSee(role, n.id) && (!s || n.label.toLowerCase().includes(s) || n.desc.toLowerCase().includes(s))) {
         const Icon = n.icon
         out.push({ id: n.id, group: 'Screens', label: n.label, hint: n.key, icon: <Icon size={16} />, run: () => go(n.id) })
       }

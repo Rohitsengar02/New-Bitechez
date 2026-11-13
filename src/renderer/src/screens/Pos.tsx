@@ -209,7 +209,7 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
               <div className="mt-4 text-2xl font-extrabold tabular">{inr(totals(done.lines, done.discountPct).total)}</div>
               <div className="text-sm text-ink-500">Paid by {done.payMode} · Bill {done.billNo}</div>
               <div className="mt-5 flex gap-2">
-                <Button tone="secondary" onClick={() => window.print()}><Printer size={16} /> Print bill</Button>
+                <Button tone="secondary" onClick={() => usePos.getState().print({ kind: 'bill', orderId: done.id })}><Printer size={16} /> Print bill</Button>
                 <Button tone="primary" onClick={onClose}>New order</Button>
               </div>
             </div>
@@ -324,6 +324,20 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
   const allLines = [...(existing?.lines ?? []), ...draft.lines]
   const t = totals(allLines, draft.discountPct)
   const nothing = !draft.lines.length && !existing
+  const printPreBill = () =>
+    usePos.getState().print({
+      kind: 'bill',
+      orderId: existing?.id ?? 'draft',
+      order: { id: existing?.id ?? 'draft', no: existing?.no ?? 0, channel: draft.channel, tableId: draft.tableId, guests: draft.guests, lines: allLines, status: 'open', discountPct: draft.discountPct, createdAt: Date.now(), staff: '' }
+    })
+  const applyOffer = async (p: number) => {
+    setOffer(false)
+    if (p > 10) {
+      const by = await usePos.getState().requestApproval('discount.large', `${p}% discount on ${draft.tableId ? 'Table ' + draft.tableId : 'this order'} (₹${Math.round(t.subtotal * p / 100)} off)`)
+      if (!by) return
+    }
+    setDraft({ discountPct: p })
+  }
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -435,8 +449,8 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
           </Button>
         </div>
         <div className="mt-2 grid grid-cols-2 gap-2">
-          <Button tone="ghost" size="sm" disabled={nothing} onClick={() => window.print()}><FileText size={14} /> Bill PDF</Button>
-          <Button tone="ghost" size="sm" disabled={nothing} onClick={() => window.print()}><FileText size={14} /> GST Invoice</Button>
+          <Button tone="ghost" size="sm" disabled={nothing} onClick={printPreBill}><FileText size={14} /> Pre-bill</Button>
+          <Button tone="ghost" size="sm" disabled={nothing} onClick={printPreBill}><FileText size={14} /> GST Invoice</Button>
         </div>
       </div>
 
@@ -456,9 +470,9 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
       <Modal open={offer} onClose={() => setOffer(false)} title="Apply offer">
         <div className="grid grid-cols-3 gap-2">
           {[0, 5, 10, 15, 20, 25].map((p) => (
-            <button key={p} onClick={() => (setDraft({ discountPct: p }), setOffer(false))} className={cn('rounded-2xl p-4 text-center ring-1 transition', draft.discountPct === p ? 'bg-saffron-50 ring-2 ring-saffron-400' : 'ring-ink-200 hover:ring-ink-300')}>
+            <button key={p} onClick={() => applyOffer(p)} className={cn('rounded-2xl p-4 text-center ring-1 transition', draft.discountPct === p ? 'bg-saffron-50 ring-2 ring-saffron-400' : 'ring-ink-200 hover:ring-ink-300')}>
               <div className="text-xl font-extrabold">{p ? `${p}%` : 'None'}</div>
-              <div className="text-[11px] text-ink-400">{p >= 15 ? 'Needs manager' : p ? 'Discount' : 'Remove'}</div>
+              <div className="text-[11px] text-ink-400">{p > 10 ? 'Needs manager' : p ? 'Discount' : 'Remove'}</div>
             </button>
           ))}
         </div>

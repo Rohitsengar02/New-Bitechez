@@ -1,13 +1,16 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
+import { openDb, kvGet, kvSet, kvDel, outboxAdd, outboxPending, auditAppend, auditVerify } from './db'
+
+let win: BrowserWindow | null = null
 
 // Warm window: create hidden, show on ready-to-show so staff never see a white flash.
 function createWindow(): void {
-  const win = new BrowserWindow({
+  win = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 1180,
-    minHeight: 720,
+    minWidth: 1024,
+    minHeight: 680,
     show: false,
     backgroundColor: '#f4f6f5',
     title: 'BiteChez POS',
@@ -20,9 +23,9 @@ function createWindow(): void {
     }
   })
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => win?.show())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    if (url.startsWith('https://')) shell.openExternal(url)
     return { action: 'deny' }
   })
 
@@ -30,7 +33,30 @@ function createWindow(): void {
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
+// Only these calls cross from the UI to the database. Arguments are type-checked here.
+const str = (v: unknown, max = 5_000_000) => {
+  if (typeof v !== 'string' || v.length > max) throw new Error('bad argument')
+  return v
+}
+
+function registerIpc() {
+  ipcMain.handle('db:get', (_e, key) => kvGet(str(key, 200)))
+  ipcMain.handle('db:set', (_e, key, value) => kvSet(str(key, 200), str(value)))
+  ipcMain.handle('db:del', (_e, key) => kvDel(str(key, 200)))
+  ipcMain.handle('outbox:add', (_e, kind, payload) => outboxAdd(str(kind, 60), payload))
+  ipcMain.handle('outbox:pending', () => outboxPending())
+  ipcMain.handle('audit:append', (_e, staff, action, detail) => auditAppend(str(staff, 120), str(action, 120), str(detail, 2000)))
+  ipcMain.handle('audit:verify', () => auditVerify())
+  ipcMain.handle('print:silent', async () => {
+    // Prints the current page (the renderer swaps in the bill/KOT layout first) without a dialog.
+    if (!win) return false
+    return new Promise<boolean>((resolve) => win!.webContents.print({ silent: true, printBackground: false }, (ok) => resolve(ok)))
+  })
+}
+
 app.whenReady().then(() => {
+  openDb()
+  registerIpc()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -1,0 +1,75 @@
+import type { StateStorage } from 'zustand/middleware'
+
+// Bridge exposed by the Electron preload. Absent when the UI runs in a browser (web / Vercel / phone),
+// in which case the same calls fall back to the browser's own storage.
+interface Bridge {
+  isDesktop: true
+  platform: string
+  db: { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void>; del(k: string): Promise<void> }
+  outbox: { add(kind: string, payload: unknown): Promise<void>; pending(): Promise<number> }
+  audit: { append(staff: string, action: string, detail: string): Promise<{ ts: number; hash: string }>; verify(): Promise<number | null> }
+  print(): Promise<boolean>
+}
+
+export const bridge: Bridge | undefined = (window as unknown as { bitechez?: Bridge }).bitechez
+export const isDesktop = !!bridge
+
+const safe = <T>(fn: () => T, fallback: T): T => {
+  try {
+    return fn()
+  } catch {
+    return fallback
+  }
+}
+
+/** Storage for the app state: encrypted SQLite on desktop, localStorage in the browser. */
+export const appStorage: StateStorage = bridge
+  ? { getItem: (k) => bridge.db.get(k), setItem: (k, v) => bridge.db.set(k, v), removeItem: (k) => bridge.db.del(k) }
+  : {
+      getItem: (k) => safe(() => localStorage.getItem(k), null),
+      setItem: (k, v) => safe(() => localStorage.setItem(k, v), undefined),
+      removeItem: (k) => safe(() => localStorage.removeItem(k), undefined)
+    }
+
+/** Queue a change for cloud sync. Nothing is lost when offline; the sync worker drains it later. */
+export function queueSync(kind: string, payload: unknown) {
+  if (bridge) void bridge.outbox.add(kind, payload)
+  else
+    safe(() => {
+      const q = JSON.parse(localStorage.getItem('bitechez-outbox') ?? '[]') as unknown[]
+      q.push({ kind, payload, at: Date.now() })
+      localStorage.setItem('bitechez-outbox', JSON.stringify(q.slice(-2000)))
+    }, undefined)
+}
+
+export async function pendingSync(): Promise<number> {
+  if (bridge) return bridge.outbox.pending()
+  return safe(() => (JSON.parse(localStorage.getItem('bitechez-outbox') ?? '[]') as unknown[]).length, 0)
+}
+
+export function clearSyncQueue() {
+  if (!bridge) safe(() => localStorage.removeItem('bitechez-outbox'), undefined)
+}
+
+/** Small, fast, non-cryptographic hash for the in-app chain view. The desktop app also keeps a SHA-256 chain in SQLite. */
+export function chainHash(input: string) {
+  let h1 = 0xdeadbeef ^ input.length
+  let h2 = 0x41c6ce57 ^ input.length
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0')
+}
+
+/** Print the current print-area. Silent on desktop, browser dialog on web. */
+export async function printNow() {
+  if (bridge) {
+    const ok = await bridge.print()
+    if (ok) return
+  }
+  window.print()
+}
