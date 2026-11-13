@@ -14,6 +14,11 @@ npm run dist:win   # Windows installer (electron-builder)
 
 Demo staff PIN: **1234** (click your name in the header to lock and switch staff).
 
+## Deploy the web version on Vercel
+
+`vercel.json` is included. Import this repo at vercel.com/new and click Deploy; no settings to change.
+It skips the Electron binary download, builds the renderer with `npm run web:build`, and serves `out/web`.
+
 ## Screens
 
 Dashboard · POS billing · Tables · Kitchen OS · Orders (unified queue) · Table requests · Customers & loyalty · Item menu · Printers · Shifts · More tools.
