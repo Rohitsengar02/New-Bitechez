@@ -7,12 +7,12 @@ import { inr, ago, cn } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
 
 const chMeta: Record<Channel, { color: string; bg: string; icon: typeof Store }> = {
-  'Dine In': { color: '#0e7f4b', bg: 'bg-brand-50', icon: UtensilsCrossed },
-  Takeaway: { color: '#0a4029', bg: 'bg-brand-50', icon: ShoppingBag },
-  Delivery: { color: '#6f6f68', bg: 'bg-ink-100', icon: Bike },
-  Swiggy: { color: '#3c3c37', bg: 'bg-ink-100', icon: Bike },
-  Zomato: { color: '#191917', bg: 'bg-ink-100', icon: Bike },
-  QR: { color: '#3fae74', bg: 'bg-brand-50', icon: QrCode }
+  'Dine In': { color: '#0fb866', bg: 'bg-brand-50', icon: UtensilsCrossed },
+  Takeaway: { color: '#0b4d31', bg: 'bg-brand-50', icon: ShoppingBag },
+  Delivery: { color: '#3b4643', bg: 'bg-ink-100', icon: Bike },
+  Swiggy: { color: '#f97316', bg: 'bg-saffron-50', icon: Bike },
+  Zomato: { color: '#e11d48', bg: 'bg-rose-50', icon: Bike },
+  QR: { color: '#ffb02e', bg: 'bg-saffron-50', icon: QrCode }
 }
 
 function stageOf(o: Order, kots: ReturnType<typeof usePos.getState>['kots']) {
@@ -54,7 +54,7 @@ export default function Orders() {
           <motion.button
             whileTap={{ scale: 0.96 }}
             onClick={() => (setStoreOnline(!storeOnline), toast({ title: storeOnline ? 'Store paused on all apps' : 'Store is live on all apps', body: 'Swiggy, Zomato, ONDC and website', tone: storeOnline ? 'warn' : 'success' }))}
-            className={cn('flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-medium text-white transition-colors', storeOnline ? 'bg-brand-600' : 'bg-rose-500')}
+            className={cn('flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-bold text-white transition-colors', storeOnline ? 'bg-brand-500 shadow-(--shadow-glow)' : 'bg-rose-500')}
           >
             <Power size={16} /> {storeOnline ? 'Store online' : 'Store paused'}
           </motion.button>
@@ -66,10 +66,10 @@ export default function Orders() {
         <StatCard index={1} label="Online orders" value={online.length} icon={<Bike size={20} />} tone="amber" />
         <StatCard index={2} label="Ready to hand over" value={live.filter((o) => stageOf(o, kots) === 'Ready').length} icon={<CheckCircle2 size={20} />} tone="blue" />
         <div className="card flex items-center gap-3 p-4">
-          <span className="grid size-11 place-items-center rounded-xl bg-brand-50 text-brand-700"><Zap size={20} /></span>
+          <span className="grid size-11 place-items-center rounded-xl bg-saffron-400 text-white"><Zap size={20} /></span>
           <div className="flex-1">
             <div className="text-xs font-medium text-ink-500">Auto-accept + auto-KOT</div>
-            <div className="text-sm font-medium">{autoAccept ? 'On' : 'Off'}</div>
+            <div className="text-sm font-bold">{autoAccept ? 'On' : 'Off'}</div>
           </div>
           <Toggle on={autoAccept} onChange={setAutoAccept} />
         </div>
@@ -88,16 +88,16 @@ export default function Orders() {
                   <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl', M.bg)} style={{ color: M.color }}><M.icon size={20} /></span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium">{o.tableId ? `Table ${o.tableId}` : `#${o.no}`}</span>
-                      <span className="text-xs font-medium" style={{ color: M.color }}>{o.channel}</span>
+                      <span className="font-extrabold">{o.tableId ? `Table ${o.tableId}` : `#${o.no}`}</span>
+                      <span className="text-xs font-semibold" style={{ color: M.color }}>{o.channel}</span>
                       <Badge tone={stage === 'Ready' ? 'green' : stage === 'Preparing' ? 'amber' : stage === 'Completed' ? 'gray' : stage === 'Served' ? 'violet' : 'blue'} className="ml-auto">{stage}</Badge>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-500"><Clock size={11} />{ago(o.createdAt)}{o.customer && ` · ${o.customer}`}{o.billNo && ` · ${o.billNo}`}</div>
+                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-400"><Clock size={11} />{ago(o.createdAt)}{o.customer && ` · ${o.customer}`}{o.billNo && ` · ${o.billNo}`}</div>
                   </div>
                 </div>
                 <div className="mt-3 line-clamp-2 text-[13px] text-ink-600">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}</div>
                 <div className="mt-3 flex items-center justify-between border-t border-ink-100 pt-3">
-                  <span className="text-lg font-medium tabular">{inr(t.total)}</span>
+                  <span className="text-lg font-extrabold tabular">{inr(t.total)}</span>
                   {o.status === 'open' && (
                     <div className="flex gap-2">
                       {['Swiggy', 'Zomato', 'Delivery'].includes(o.channel) && stage === 'Ready' && <Button size="sm" tone="soft" onClick={() => toast({ title: 'Rider handover sent', body: `${o.channel} notified for #${o.no}`, tone: 'success' })}><Bike size={13} /> Handover</Button>}

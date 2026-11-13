@@ -15,7 +15,6 @@
     "postinstall": "node scripts/postinstall.cjs"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.72.0",

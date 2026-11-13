@@ -6,7 +6,6 @@ import { categories, type MenuItem, type CategoryId } from '@/data/seed'
 import { Page, StatCard, Badge, Button, Toggle, VegDot, Drawer, Field, inputCls, Segmented } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
 import { useMedia } from '@/lib/useNow'
-import { ItemMark, CatIcon } from '@/components/ItemMark'
 
 function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
   const { updateItem, addMenuItem, menu, toast } = usePos()
@@ -23,9 +22,9 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-ink-100 p-4">
-        <ItemMark item={d} size="md" className="!size-12" />
-        <div className="flex-1"><div className="font-medium">{isNew ? 'New item' : 'Edit item'}</div><div className="text-xs text-ink-500">Code {d.code || '—'}</div></div>
-        <button onClick={onClose} className="grid size-8 place-items-center rounded-lg text-ink-500 hover:bg-ink-100"><X size={17} /></button>
+        <span className="grid size-12 place-items-center rounded-2xl text-2xl" style={{ background: `hsl(${d.hue} 90% 92%)` }}>{d.emoji}</span>
+        <div className="flex-1"><div className="font-bold">{isNew ? 'New item' : 'Edit item'}</div><div className="text-xs text-ink-400">Code {d.code || '—'}</div></div>
+        <button onClick={onClose} className="grid size-8 place-items-center rounded-lg text-ink-400 hover:bg-ink-100"><X size={17} /></button>
       </div>
       <div className="scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         <Field label="Item name"><input className={inputCls} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></Field>
@@ -33,6 +32,7 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
           <Field label="Price (₹)"><input className={inputCls} inputMode="numeric" value={d.price} onChange={(e) => setD({ ...d, price: Number(e.target.value.replace(/\D/g, '')) })} /></Field>
           <Field label="Short code"><input className={cn(inputCls, 'uppercase')} value={d.code} onChange={(e) => setD({ ...d, code: e.target.value.toUpperCase().slice(0, 4) })} /></Field>
           <Field label="Stock"><input className={inputCls} inputMode="numeric" value={d.stock} onChange={(e) => setD({ ...d, stock: Number(e.target.value.replace(/\D/g, '')) })} /></Field>
+          <Field label="Emoji / icon"><input className={inputCls} value={d.emoji} onChange={(e) => setD({ ...d, emoji: e.target.value })} /></Field>
         </div>
         <Field label="Category">
           <select className={inputCls} value={d.category} onChange={(e) => setD({ ...d, category: e.target.value as CategoryId })}>
@@ -40,16 +40,16 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
           </select>
         </Field>
         <div>
-          <span className="mb-1 block text-xs font-medium text-ink-500">Type</span>
+          <span className="mb-1 block text-xs font-semibold text-ink-500">Type</span>
           <Segmented id="veg" value={d.veg ? 'veg' : 'non'} onChange={(v) => setD({ ...d, veg: v === 'veg' })} options={[{ value: 'veg', label: <><VegDot veg /> Veg</> }, { value: 'non', label: <><VegDot veg={false} /> Non-veg</> }]} />
         </div>
         <div className="space-y-2 rounded-xl bg-white p-3 ring-1 ring-ink-100">
-          <div className="flex items-center justify-between text-sm font-medium">Available for billing <Toggle on={d.available} onChange={(v) => setD({ ...d, available: v })} /></div>
-          <div className="flex items-center justify-between text-sm font-medium"><span className="flex items-center gap-1.5"><Globe size={14} className="text-ink-500" /> Swiggy, Zomato, ONDC</span><Toggle on={d.available} onChange={(v) => setD({ ...d, available: v })} /></div>
+          <div className="flex items-center justify-between text-sm font-semibold">Available for billing <Toggle on={d.available} onChange={(v) => setD({ ...d, available: v })} /></div>
+          <div className="flex items-center justify-between text-sm font-semibold"><span className="flex items-center gap-1.5"><Globe size={14} className="text-ink-400" /> Swiggy, Zomato, ONDC</span><Toggle on={d.available} onChange={(v) => setD({ ...d, available: v })} /></div>
         </div>
         {d.variants && (
           <div>
-            <span className="mb-1 block text-xs font-medium text-ink-500">Variants</span>
+            <span className="mb-1 block text-xs font-semibold text-ink-500">Variants</span>
             <div className="space-y-1.5">
               {d.variants.map((v, i) => (
                 <div key={v.id} className="flex items-center gap-2">
@@ -85,7 +85,7 @@ export default function MenuScreen() {
         <Page
           title="Item menu"
           subtitle="The cloud menu is the source of truth. Price and stock changes reach every counter and delivery app."
-          toolbar={<div className="relative w-full sm:w-80"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-500" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items or codes" className={cn(inputCls, 'pl-9')} /></div>}
+          toolbar={<div className="relative w-full sm:w-80"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items or codes" className={cn(inputCls, 'pl-9')} /></div>}
           actions={
             <>
               <Button><Upload size={16} /> <span className="hidden sm:inline">Import</span></Button>
@@ -108,39 +108,39 @@ export default function MenuScreen() {
                 const active = cat === c.id
                 const n = c.id === 'all' ? menu.length : menu.filter((m) => m.category === c.id).length
                 return (
-                  <button key={c.id} onClick={() => setCat(c.id)} className={cn('relative flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-medium', active ? 'text-brand-800' : 'text-ink-600 hover:bg-ink-50')}>
+                  <button key={c.id} onClick={() => setCat(c.id)} className={cn('relative flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-semibold', active ? 'text-brand-800' : 'text-ink-600 hover:bg-ink-50')}>
                     {active && <motion.span layoutId="menu-cat" className="absolute inset-0 rounded-xl bg-brand-50 ring-1 ring-brand-100" />}
-                    <CatIcon id={c.id} className="relative text-ink-500" />
+                    <span className="relative">{c.emoji}</span>
                     <span className="relative flex-1 whitespace-nowrap">{c.name}</span>
-                    <span className="relative text-xs text-ink-400 tabular">{n}</span>
+                    <span className="relative text-xs text-ink-300 tabular">{n}</span>
                   </button>
                 )
               })}
             </div>
 
             <div className="card overflow-hidden">
-              <div className="hidden grid-cols-[2.2fr_0.7fr_0.9fr_1fr_0.7fr] gap-3 px-4 py-2.5 text-[11px] font-medium text-ink-500 md:grid">
+              <div className="hidden grid-cols-[2.2fr_0.7fr_0.9fr_1fr_0.7fr] gap-3 px-4 py-2.5 text-[11px] font-bold tracking-wide text-ink-400 uppercase md:grid">
                 <span>Item</span><span>Code</span><span>Price</span><span>Stock</span><span className="text-right">On / off</span>
               </div>
               <AnimatePresence initial={false}>
                 {list.map((m) => (
                   <motion.div layout key={m.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setEdit(m)} className={cn('grid cursor-pointer grid-cols-[1fr_auto] items-center gap-3 border-t border-ink-50 px-4 py-2.5 text-[13px] transition-colors hover:bg-ink-50 md:grid-cols-[2.2fr_0.7fr_0.9fr_1fr_0.7fr]', !m.available && 'opacity-60', edit?.id === m.id && 'bg-brand-50/60')}>
                     <span className="flex min-w-0 items-center gap-3">
-                      <ItemMark item={m} />
+                      <span className="grid size-10 shrink-0 place-items-center rounded-xl text-xl" style={{ background: `hsl(${m.hue} 90% 94%)` }}>{m.emoji}</span>
                       <span className="min-w-0">
-                        <span className="flex items-center gap-1.5 truncate font-medium"><VegDot veg={m.veg} />{m.name}</span>
+                        <span className="flex items-center gap-1.5 truncate font-semibold"><VegDot veg={m.veg} />{m.name}</span>
                         <span className="flex gap-1.5 pt-0.5">
                           {m.tag && <Badge tone="green" className="!text-[10px]">{m.tag}</Badge>}
                           {m.variants && <Badge tone="violet" className="!text-[10px]">{m.variants.length} variants</Badge>}
-                          <span className="text-[11px] font-medium text-brand-700 md:hidden">{inr(m.price)}</span>
+                          <span className="text-[11px] font-bold text-brand-700 md:hidden">{inr(m.price)}</span>
                         </span>
                       </span>
                     </span>
-                    <span className="hidden font-mono text-xs font-medium text-ink-500 md:block">{m.code}</span>
-                    <span className="hidden font-medium tabular md:block">{inr(m.price)}</span>
+                    <span className="hidden font-mono text-xs font-bold text-ink-500 md:block">{m.code}</span>
+                    <span className="hidden font-bold tabular md:block">{inr(m.price)}</span>
                     <span className="hidden items-center gap-2 md:flex">
-                      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-ink-100"><span className={cn('block h-full rounded-full', m.stock <= 6 ? 'bg-rose-400' : m.stock < 30 ? 'bg-saffron-400' : 'bg-brand-600')} style={{ width: `${Math.min(100, m.stock)}%` }} /></span>
-                      <span className={cn('text-xs font-medium tabular', m.stock <= 6 && 'text-rose-500')}>{m.stock}</span>
+                      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-ink-100"><span className={cn('block h-full rounded-full', m.stock <= 6 ? 'bg-rose-400' : m.stock < 30 ? 'bg-saffron-400' : 'bg-brand-500')} style={{ width: `${Math.min(100, m.stock)}%` }} /></span>
+                      <span className={cn('text-xs font-bold tabular', m.stock <= 6 && 'text-rose-500')}>{m.stock}</span>
                     </span>
                     <span className="flex justify-end" onClick={(e) => e.stopPropagation()}><Toggle on={m.available} onChange={(v) => updateItem(m.id, { available: v })} label="Available" /></span>
                   </motion.div>

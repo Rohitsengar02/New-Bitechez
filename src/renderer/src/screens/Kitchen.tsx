@@ -7,9 +7,9 @@ import { mins, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
 
 const cols: { id: KotStatus; label: string; color: string; head: string }[] = [
-  { id: 'new', label: 'New', color: 'bg-ink-800', head: 'text-ink-800' },
+  { id: 'new', label: 'New', color: 'bg-rose-500', head: 'text-rose-600' },
   { id: 'preparing', label: 'Preparing', color: 'bg-saffron-500', head: 'text-saffron-600' },
-  { id: 'ready', label: 'Ready', color: 'bg-brand-600', head: 'text-brand-700' },
+  { id: 'ready', label: 'Ready', color: 'bg-brand-500', head: 'text-brand-700' },
   { id: 'served', label: 'Served', color: 'bg-ink-400', head: 'text-ink-500' }
 ]
 
@@ -50,23 +50,23 @@ function KotCard({ k, now, dark }: { k: Kot; now: number; dark: boolean }) {
       transition={softSpring}
       className={cn('overflow-hidden rounded-2xl ring-1', dark ? 'bg-ink-800 text-white ring-white/10' : 'bg-white shadow-(--shadow-card) ring-ink-100', overdue && 'ring-2 ring-rose-400')}
     >
-      {overdue && <motion.div animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 1.2, repeat: Infinity }} className="bg-rose-500 py-0.5 text-center text-[10px] font-medium text-white">OVERDUE · {elapsed - target}m LATE</motion.div>}
+      {overdue && <motion.div animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 1.2, repeat: Infinity }} className="bg-rose-500 py-0.5 text-center text-[10px] font-bold tracking-wider text-white">OVERDUE · {elapsed - target}m LATE</motion.div>}
       <div className="p-3">
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="text-[15px] font-medium">{k.label}</span>
+              <span className="text-[15px] font-extrabold">{k.label}</span>
             </div>
-            <div className={cn('text-[11px]', dark ? 'text-ink-400' : 'text-ink-500')}><span className="font-mono">KOT {k.no}</span> · {k.station}</div>
+            <div className={cn('text-[11px]', dark ? 'text-ink-300' : 'text-ink-400')}>KOT #{k.no} · {k.station}</div>
           </div>
           <div className="text-right">
             <Badge tone={chTone[k.channel]}>{k.channel}</Badge>
-            <div className={cn('mt-1 flex items-center justify-end gap-1 text-xs font-medium tabular', overdue ? 'text-rose-500' : dark ? 'text-ink-200' : 'text-ink-600')}><Timer size={12} />{elapsed}m</div>
+            <div className={cn('mt-1 flex items-center justify-end gap-1 text-xs font-bold tabular', overdue ? 'text-rose-500' : dark ? 'text-ink-200' : 'text-ink-600')}><Timer size={12} />{elapsed}m</div>
           </div>
         </div>
         {k.status !== 'served' && (
           <div className={cn('mt-2 h-1 overflow-hidden rounded-full', dark ? 'bg-white/10' : 'bg-ink-100')}>
-            <motion.div animate={{ width: `${k.status === 'ready' ? 100 : pct}%` }} transition={{ duration: 0.6 }} className={cn('h-full rounded-full', k.status === 'ready' ? 'bg-brand-600' : overdue ? 'bg-rose-500' : 'bg-saffron-400')} />
+            <motion.div animate={{ width: `${k.status === 'ready' ? 100 : pct}%` }} transition={{ duration: 0.6 }} className={cn('h-full rounded-full', k.status === 'ready' ? 'bg-brand-500' : overdue ? 'bg-rose-500' : 'bg-saffron-400')} />
           </div>
         )}
         <div className="mt-2.5 space-y-1">
@@ -74,9 +74,9 @@ function KotCard({ k, now, dark }: { k: Kot; now: number; dark: boolean }) {
             const struck = done.includes(i) || k.status === 'ready' || k.status === 'served'
             return (
               <button key={i} onClick={() => setDone(done.includes(i) ? done.filter((x) => x !== i) : [...done, i])} className="flex w-full items-center gap-2 text-left text-[13.5px]">
-                <span className={cn('grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs font-medium tabular', dark ? 'bg-white/10' : 'bg-ink-100')}>{it.qty}</span>
+                <span className={cn('grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs font-extrabold tabular', dark ? 'bg-white/10' : 'bg-ink-100')}>{it.qty}</span>
                 <VegDot veg={it.veg} />
-                <span className={cn('flex-1 font-medium transition', struck && 'text-ink-500 line-through')}>{it.name}</span>
+                <span className={cn('flex-1 font-semibold transition', struck && 'text-ink-400 line-through')}>{it.name}</span>
               </button>
             )
           })}
@@ -161,15 +161,15 @@ export default function Kitchen() {
               {desktop && (
                 <div className="mb-2 flex items-center gap-2 px-1.5 pt-1">
                   <span className={cn('size-2.5 rounded-full', c.color)} />
-                  <span className={cn('text-sm font-medium', full ? 'text-white' : c.head)}>{c.label}</span>
-                  <motion.span key={list.length} initial={{ scale: 1.4 }} animate={{ scale: 1 }} className={cn('ml-auto grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-medium tabular', full ? 'bg-white/10 text-white' : 'bg-white text-ink-700')}>{list.length}</motion.span>
+                  <span className={cn('text-sm font-bold', full ? 'text-white' : c.head)}>{c.label}</span>
+                  <motion.span key={list.length} initial={{ scale: 1.4 }} animate={{ scale: 1 }} className={cn('ml-auto grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold tabular', full ? 'bg-white/10 text-white' : 'bg-white text-ink-700')}>{list.length}</motion.span>
                 </div>
               )}
               <div className={cn('flex flex-col gap-2', !desktop && 'sm:grid sm:grid-cols-2')}>
                 <AnimatePresence mode="popLayout">
                   {list.map((k) => <KotCard key={k.id} k={k} now={now} dark={full} />)}
                 </AnimatePresence>
-                {list.length === 0 && <div className={cn('py-8 text-center text-xs', full ? 'text-ink-500' : 'text-ink-500')}>Nothing here</div>}
+                {list.length === 0 && <div className={cn('py-8 text-center text-xs', full ? 'text-ink-400' : 'text-ink-400')}>Nothing here</div>}
               </div>
             </div>
           )
@@ -183,7 +183,7 @@ export default function Kitchen() {
       <div className="scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-4 sm:pt-4 lg:pb-4">
         <h1 className="sr-only">Kitchen OS</h1>
         <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <StatCard index={0} label="New KOTs" value={kots.filter((k) => k.status === 'new').length} icon={<Soup size={20} />} />
+          <StatCard index={0} label="New KOTs" value={kots.filter((k) => k.status === 'new').length} icon={<Soup size={20} />} tone="red" />
           <StatCard index={1} label="Preparing" value={kots.filter((k) => k.status === 'preparing').length} icon={<Flame size={20} />} tone="amber" />
           <StatCard index={2} label="Ready to serve" value={kots.filter((k) => k.status === 'ready').length} icon={<CheckCheck size={20} />} tone="green" />
           <StatCard index={3} label="Avg prep time" value={avgPrep} format={(n) => `${Math.round(n)} min`} icon={<Timer size={20} />} tone="blue" sub={`${servedToday.length} served this session`} />

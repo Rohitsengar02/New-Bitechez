@@ -22,24 +22,24 @@ function StockTab() {
   return (
     <>
       <div className="mb-3 flex gap-2">
-        <div className="relative flex-1 sm:max-w-xs"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-500" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search materials" className={cn(inputCls, 'pl-9')} /></div>
+        <div className="relative flex-1 sm:max-w-xs"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search materials" className={cn(inputCls, 'pl-9')} /></div>
         <Button tone="primary" onClick={() => setEdit({ id: `rm_${Date.now()}`, name: '', unit: 'kg', stock: 0, min: 1, cost: 0 })}><Plus size={16} /> Material</Button>
       </div>
       <div className="card overflow-hidden">
-        <div className="hidden grid-cols-[2fr_1.4fr_1fr_1fr_1fr] gap-3 px-4 py-2.5 text-[11px] font-medium text-ink-500 md:grid"><span>Material</span><span>Stock</span><span>Used 24h</span><span>Cost / unit</span><span className="text-right">Value</span></div>
+        <div className="hidden grid-cols-[2fr_1.4fr_1fr_1fr_1fr] gap-3 px-4 py-2.5 text-[11px] font-bold tracking-wide text-ink-400 uppercase md:grid"><span>Material</span><span>Stock</span><span>Used 24h</span><span>Cost / unit</span><span className="text-right">Value</span></div>
         {list.map((r, i) => {
           const low = r.stock < r.min
           return (
             <motion.button key={r.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.015 }} onClick={() => setEdit(r)} className="grid w-full grid-cols-[1fr_auto] items-center gap-3 border-t border-ink-50 px-4 py-2.5 text-left text-[13px] hover:bg-ink-50 md:grid-cols-[2fr_1.4fr_1fr_1fr_1fr]">
-              <span><span className="font-medium">{r.name}</span><span className="block text-[11px] text-ink-500">{suppliers.find((s) => s.id === r.supplierId)?.name ?? 'No supplier'}</span></span>
+              <span><span className="font-semibold">{r.name}</span><span className="block text-[11px] text-ink-400">{suppliers.find((s) => s.id === r.supplierId)?.name ?? 'No supplier'}</span></span>
               <span className="flex items-center gap-2">
-                <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-ink-100 md:block"><motion.span initial={{ width: 0 }} animate={{ width: `${Math.min(100, (r.stock / (r.min * 3)) * 100)}%` }} className={cn('block h-full rounded-full', low ? 'bg-rose-400' : 'bg-brand-600')} /></span>
-                <span className={cn('font-medium tabular', low && 'text-rose-500')}>{fmt(r.stock, r.unit)}</span>
+                <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-ink-100 md:block"><motion.span initial={{ width: 0 }} animate={{ width: `${Math.min(100, (r.stock / (r.min * 3)) * 100)}%` }} className={cn('block h-full rounded-full', low ? 'bg-rose-400' : 'bg-brand-500')} /></span>
+                <span className={cn('font-bold tabular', low && 'text-rose-500')}>{fmt(r.stock, r.unit)}</span>
                 {low && <Badge tone="red">Low</Badge>}
               </span>
               <span className="hidden text-ink-500 tabular md:block">{fmt(used(r.id), r.unit)}</span>
               <span className="hidden tabular md:block">{inr(r.cost)}/{r.unit}</span>
-              <span className="hidden text-right font-medium tabular md:block">{inr(Math.round(r.stock * r.cost))}</span>
+              <span className="hidden text-right font-semibold tabular md:block">{inr(Math.round(r.stock * r.cost))}</span>
             </motion.button>
           )
         })}
@@ -54,7 +54,7 @@ function StockTab() {
               <Field label="Cost / unit ₹"><input className={inputCls} inputMode="decimal" value={edit.cost} onChange={(e) => setEdit({ ...edit, cost: Number(e.target.value) || 0 })} /></Field>
             </div>
             <Field label="Supplier"><select className={inputCls} value={edit.supplierId ?? ''} onChange={(e) => setEdit({ ...edit, supplierId: e.target.value || undefined })}><option value="">None</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-            <p className="text-xs text-ink-500">Stock changes only through purchases, sales and adjustments, so the ledger always adds up.</p>
+            <p className="text-xs text-ink-400">Stock changes only through purchases, sales and adjustments, so the ledger always adds up.</p>
             <Button tone="primary" className="w-full" disabled={!edit.name} onClick={() => (upsertRm(edit), setEdit(null))}>Save</Button>
           </div>
         )}
@@ -82,14 +82,14 @@ function PurchasesTab() {
           return (
             <motion.div key={p.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} className="card p-4">
               <div className="flex items-start justify-between">
-                <div><div className="font-medium">PO #{p.no}</div><div className="text-xs text-ink-500">{suppliers.find((s) => s.id === p.supplierId)?.name} · {ago(p.at)}</div></div>
+                <div><div className="font-bold">PO #{p.no}</div><div className="text-xs text-ink-400">{suppliers.find((s) => s.id === p.supplierId)?.name} · {ago(p.at)}</div></div>
                 <Badge tone={p.status === 'received' ? 'green' : p.status === 'ordered' ? 'amber' : 'gray'} dot>{p.status}</Badge>
               </div>
               <div className="mt-3 space-y-1 text-[13px]">
                 {p.lines.map((l) => { const r = rawMaterials.find((x) => x.id === l.rmId); return <div key={l.rmId} className="flex justify-between"><span>{r?.name}</span><span className="text-ink-500 tabular">{l.qty} {r?.unit} × {inr(l.rate)}</span></div> })}
               </div>
               <div className="mt-3 flex items-center justify-between border-t border-ink-100 pt-3">
-                <span className="font-medium tabular">{inr(total)}</span>
+                <span className="font-extrabold tabular">{inr(total)}</span>
                 {p.status === 'ordered' && <Button size="sm" tone="primary" onClick={() => (setPoStatus(p.id, 'received', me()), toast({ title: `PO #${p.no} received`, body: 'Stock added to inventory', tone: 'success' }))}><PackageCheck size={14} /> Mark received</Button>}
               </div>
             </motion.div>
@@ -106,12 +106,12 @@ function PurchasesTab() {
             <select className={inputCls} value={l.rmId} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, rmId: e.target.value } : x)))}>{rawMaterials.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
             <input className={inputCls} inputMode="decimal" value={l.qty} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) || 0 } : x)))} />
             <input className={inputCls} inputMode="decimal" value={l.rate} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, rate: Number(e.target.value) || 0 } : x)))} />
-            <button onClick={() => setLines(lines.filter((_, j) => j !== i))} className="grid size-10 place-items-center rounded-xl text-ink-500 hover:bg-rose-50 hover:text-rose-500"><Trash2 size={16} /></button>
+            <button onClick={() => setLines(lines.filter((_, j) => j !== i))} className="grid size-10 place-items-center rounded-xl text-ink-400 hover:bg-rose-50 hover:text-rose-500"><Trash2 size={16} /></button>
           </div>
         ))}
         <Button size="sm" onClick={() => setLines([...lines, { rmId: rawMaterials[0].id, qty: 1, rate: rawMaterials[0].cost }])}><Plus size={14} /> Add line</Button>
         <div className="mt-4 flex items-center justify-between">
-          <span className="font-medium">{inr(lines.reduce((a, l) => a + l.qty * l.rate, 0))}</span>
+          <span className="font-extrabold">{inr(lines.reduce((a, l) => a + l.qty * l.rate, 0))}</span>
           <Button tone="primary" disabled={!lines.length} onClick={() => (createPo(sup, lines), setOpen(false), toast({ title: 'Purchase order created', tone: 'success' }))}>Place order</Button>
         </div>
       </Modal>
@@ -129,10 +129,10 @@ function SuppliersTab() {
         {suppliers.map((s, i) => (
           <motion.button key={s.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} onClick={() => setEdit(s)} className="card p-4 text-left">
             <span className="grid size-10 place-items-center rounded-xl bg-saffron-50 text-saffron-600"><Truck size={19} /></span>
-            <div className="mt-2 font-medium">{s.name}</div>
-            <div className="text-xs text-ink-500">{s.category}</div>
+            <div className="mt-2 font-bold">{s.name}</div>
+            <div className="text-xs text-ink-400">{s.category}</div>
             <div className="mt-1 flex items-center gap-1 text-xs text-ink-500"><Phone size={11} />{s.phone}</div>
-            <div className="mt-3 flex items-center justify-between border-t border-ink-100 pt-2 text-xs"><span className="text-ink-500">{rawMaterials.filter((r) => r.supplierId === s.id).length} items</span><span className={cn('font-medium', s.balance > 0 ? 'text-rose-500' : 'text-brand-600')}>Payable {inr(s.balance)}</span></div>
+            <div className="mt-3 flex items-center justify-between border-t border-ink-100 pt-2 text-xs"><span className="text-ink-400">{rawMaterials.filter((r) => r.supplierId === s.id).length} items</span><span className={cn('font-bold', s.balance > 0 ? 'text-rose-500' : 'text-brand-600')}>Payable {inr(s.balance)}</span></div>
           </motion.button>
         ))}
       </div>
@@ -188,9 +188,9 @@ function AdjustTab() {
           return (
             <div key={m.id} className="flex items-center gap-3 border-t border-ink-50 px-4 py-2.5 text-[13px]">
               <span className={cn('grid size-8 place-items-center rounded-lg', m.qty > 0 ? 'bg-brand-50 text-brand-600' : 'bg-rose-50 text-rose-500')}>{m.qty > 0 ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}</span>
-              <span className="min-w-0 flex-1"><span className="font-medium">{x?.name}</span><span className="block truncate text-[11px] text-ink-500">{m.note ?? m.reason} · {m.by} · {ago(m.at)}</span></span>
+              <span className="min-w-0 flex-1"><span className="font-semibold">{x?.name}</span><span className="block truncate text-[11px] text-ink-400">{m.note ?? m.reason} · {m.by} · {ago(m.at)}</span></span>
               <Badge tone={m.reason === 'sale' ? 'blue' : m.reason === 'purchase' ? 'green' : m.reason === 'wastage' ? 'red' : 'amber'}>{m.reason}</Badge>
-              <span className={cn('w-20 text-right font-medium tabular', m.qty > 0 ? 'text-brand-600' : 'text-rose-500')}>{m.qty > 0 ? '+' : ''}{fmt(m.qty, x?.unit ?? '')}</span>
+              <span className={cn('w-20 text-right font-bold tabular', m.qty > 0 ? 'text-brand-600' : 'text-rose-500')}>{m.qty > 0 ? '+' : ''}{fmt(m.qty, x?.unit ?? '')}</span>
             </div>
           )
         })}
@@ -209,12 +209,12 @@ function RecipesTab() {
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
       <div className="card overflow-hidden">
-        <div className="hidden grid-cols-[2fr_1fr_1fr_1fr] gap-3 px-4 py-2.5 text-[11px] font-medium text-ink-500 sm:grid"><span>Dish</span><span>Price</span><span>Plate cost</span><span className="text-right">Food cost %</span></div>
+        <div className="hidden grid-cols-[2fr_1fr_1fr_1fr] gap-3 px-4 py-2.5 text-[11px] font-bold tracking-wide text-ink-400 uppercase sm:grid"><span>Dish</span><span>Price</span><span>Plate cost</span><span className="text-right">Food cost %</span></div>
         {rows.map(({ m, cost }) => {
           const pct = m.price ? (cost / m.price) * 100 : 0
           return (
             <button key={m.id} onClick={() => setSel(m.id)} className={cn('grid w-full grid-cols-[1fr_auto] items-center gap-3 border-t border-ink-50 px-4 py-2.5 text-left text-[13px] hover:bg-ink-50 sm:grid-cols-[2fr_1fr_1fr_1fr]', sel === m.id && 'bg-brand-50/60')}>
-              <span className="flex items-center gap-2 font-medium"><VegDot veg={m.veg} />{m.name}</span>
+              <span className="flex items-center gap-2 font-semibold"><span>{m.emoji}</span><VegDot veg={m.veg} />{m.name}</span>
               <span className="hidden tabular sm:block">{inr(m.price)}</span>
               <span className="hidden tabular sm:block">{cost ? inr(Math.round(cost)) : '—'}</span>
               <span className="text-right"><Badge tone={!cost ? 'gray' : pct < 28 ? 'green' : pct < 35 ? 'amber' : 'red'}>{cost ? `${pct.toFixed(0)}%` : 'No recipe'}</Badge></span>
@@ -224,7 +224,7 @@ function RecipesTab() {
       </div>
       {item && (
         <div className="card h-fit p-4">
-          <SectionTitle icon={<ChefHat size={18} />}>{item.name}</SectionTitle>
+          <SectionTitle icon={<ChefHat size={18} />}>{item.emoji} {item.name}</SectionTitle>
           <p className="mb-3 text-xs text-ink-500">Each sale deducts these raw materials from stock automatically.</p>
           <AnimatePresence initial={false}>
             {lines.map((l, i) => {
@@ -232,8 +232,8 @@ function RecipesTab() {
               return (
                 <motion.div key={i} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mb-2 grid grid-cols-[2fr_1fr_auto] items-center gap-2 overflow-hidden">
                   <select className={inputCls} value={l.rmId} onChange={(e) => setRecipe(item.id, lines.map((x, j) => (j === i ? { ...x, rmId: e.target.value } : x)))}>{rawMaterials.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-                  <div className="relative"><input className={cn(inputCls, 'pr-9')} inputMode="decimal" value={l.qty} onChange={(e) => setRecipe(item.id, lines.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) || 0 } : x)))} /><span className="absolute top-1/2 right-3 -translate-y-1/2 text-xs text-ink-500">{r?.unit}</span></div>
-                  <button onClick={() => setRecipe(item.id, lines.filter((_, j) => j !== i))} className="grid size-10 place-items-center rounded-xl text-ink-500 hover:bg-rose-50 hover:text-rose-500"><Trash2 size={16} /></button>
+                  <div className="relative"><input className={cn(inputCls, 'pr-9')} inputMode="decimal" value={l.qty} onChange={(e) => setRecipe(item.id, lines.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) || 0 } : x)))} /><span className="absolute top-1/2 right-3 -translate-y-1/2 text-xs text-ink-400">{r?.unit}</span></div>
+                  <button onClick={() => setRecipe(item.id, lines.filter((_, j) => j !== i))} className="grid size-10 place-items-center rounded-xl text-ink-400 hover:bg-rose-50 hover:text-rose-500"><Trash2 size={16} /></button>
                 </motion.div>
               )
             })}
@@ -243,9 +243,9 @@ function RecipesTab() {
             const cost = plateCost(item.id, recipes, rawMaterials)
             return (
               <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-ink-50 p-2.5"><div className="text-[11px] text-ink-500">Plate cost</div><div className="font-medium tabular">{inr(Math.round(cost))}</div></div>
-                <div className="rounded-xl bg-ink-50 p-2.5"><div className="text-[11px] text-ink-500">Price</div><div className="font-medium tabular">{inr(item.price)}</div></div>
-                <div className="rounded-xl bg-brand-50 p-2.5 text-brand-700"><div className="text-[11px] opacity-70">Margin</div><div className="font-medium tabular">{inr(Math.round(item.price - cost))}</div></div>
+                <div className="rounded-xl bg-ink-50 p-2.5"><div className="text-[11px] text-ink-400">Plate cost</div><div className="font-bold tabular">{inr(Math.round(cost))}</div></div>
+                <div className="rounded-xl bg-ink-50 p-2.5"><div className="text-[11px] text-ink-400">Price</div><div className="font-bold tabular">{inr(item.price)}</div></div>
+                <div className="rounded-xl bg-brand-50 p-2.5 text-brand-700"><div className="text-[11px] opacity-70">Margin</div><div className="font-bold tabular">{inr(Math.round(item.price - cost))}</div></div>
               </div>
             )
           })()}

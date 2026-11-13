@@ -62,13 +62,14 @@ export default function Attendance() {
           <motion.div key={s.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} className="card flex items-center gap-3 p-4">
             <div className="relative">
               <Avatar name={s.name} />
-              <span className={cn('absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full ring-2 ring-white', open ? 'bg-brand-600' : 'bg-ink-300')}>
+              <span className={cn('absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full ring-2 ring-white', open ? 'bg-brand-500' : 'bg-ink-300')}>
+                {open && <span className="absolute inset-0 animate-ping rounded-full bg-brand-400 opacity-60" />}
               </span>
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 font-medium">{s.name}<Badge tone="gray">{s.role}</Badge></div>
+              <div className="flex items-center gap-2 font-bold">{s.name}<Badge tone="gray">{s.role}</Badge></div>
               <div className="text-xs text-ink-500">
-                {open ? <>In since {clock(open.in)} · <span className="font-medium text-brand-600">{hrs(worked)}</span></> : first ? <>Off · {hrs(worked)} today</> : 'Not clocked in today'}
+                {open ? <>In since {clock(open.in)} · <span className="font-semibold text-brand-600">{hrs(worked)}</span></> : first ? <>Off · {hrs(worked)} today</> : 'Not clocked in today'}
               </div>
             </div>
             <Button size="sm" tone={open ? 'secondary' : 'primary'} onClick={() => toggle(s.id, s.name, !!open)}>
@@ -83,24 +84,24 @@ export default function Attendance() {
         <div className="scroll-thin overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm">
             <thead>
-              <tr className="text-left text-xs text-ink-500">
-                <th className="py-2 font-medium">Staff</th>
-                {week.days.map((d) => <th key={d.key} className="py-2 text-center font-medium">{d.label}</th>)}
-                <th className="py-2 text-right font-medium">Total</th>
+              <tr className="text-left text-xs text-ink-400">
+                <th className="py-2 font-semibold">Staff</th>
+                {week.days.map((d) => <th key={d.key} className="py-2 text-center font-semibold">{d.label}</th>)}
+                <th className="py-2 text-right font-semibold">Total</th>
               </tr>
             </thead>
             <tbody>
               {week.grid.map(({ s, hours }) => (
                 <tr key={s.id} className="border-t border-ink-100">
-                  <td className="py-2.5 font-medium">{s.name}</td>
+                  <td className="py-2.5 font-semibold">{s.name}</td>
                   {hours.map((h, i) => (
                     <td key={i} className="py-2.5 text-center">
-                      <span className={cn('inline-grid h-7 min-w-11 place-items-center rounded-lg px-1.5 text-xs font-medium tabular', h === 0 ? 'text-ink-400' : h >= 8 ? 'bg-brand-600 text-white' : h >= 4 ? 'bg-brand-100 text-brand-700' : 'bg-brand-50 text-brand-600')}>
+                      <span className={cn('inline-grid h-7 min-w-11 place-items-center rounded-lg px-1.5 text-xs font-bold tabular', h === 0 ? 'text-ink-300' : h >= 8 ? 'bg-brand-500 text-white' : h >= 4 ? 'bg-brand-100 text-brand-700' : 'bg-brand-50 text-brand-600')}>
                         {h === 0 ? '–' : h.toFixed(1)}
                       </span>
                     </td>
                   ))}
-                  <td className="py-2.5 text-right font-medium tabular">{hours.reduce((a, b) => a + b, 0).toFixed(1)}h</td>
+                  <td className="py-2.5 text-right font-bold tabular">{hours.reduce((a, b) => a + b, 0).toFixed(1)}h</td>
                 </tr>
               ))}
             </tbody>

@@ -63,9 +63,9 @@ export default function Drawer() {
 
       <div className="mb-5 grid grid-cols-3 gap-2.5">
         {([['payout', 'Pay out', ArrowUpRight, 'text-rose-500 bg-rose-50'], ['float', 'Add float', ArrowDownLeft, 'text-brand-600 bg-brand-50'], ['no sale', 'No sale', Unlock, 'text-saffron-600 bg-saffron-50']] as const).map(([k, label, Icon, cls], i) => (
-          <motion.button key={k} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} whileTap={{ scale: 0.97 }} onClick={() => setAct(k)} className="card flex flex-col items-center gap-2 p-4 text-center sm:flex-row sm:text-left">
+          <motion.button key={k} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }} onClick={() => setAct(k)} className="card flex flex-col items-center gap-2 p-4 text-center sm:flex-row sm:text-left">
             <span className={cn('grid size-11 place-items-center rounded-xl', cls)}><Icon size={20} /></span>
-            <span className="text-sm font-medium">{label}</span>
+            <span className="text-sm font-bold">{label}</span>
           </motion.button>
         ))}
       </div>
@@ -79,10 +79,10 @@ export default function Drawer() {
             <AnimatePresence initial={false}>
               {[...today].reverse().map((d) => (
                 <motion.li key={d.id} layout initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} className="flex items-center gap-3 py-2.5">
-                  <span className="w-16 shrink-0 text-xs text-ink-500 tabular">{clock(d.at)}</span>
+                  <span className="w-16 shrink-0 text-xs text-ink-400 tabular">{clock(d.at)}</span>
                   <Badge tone={tone[d.kind]}>{d.kind}</Badge>
-                  <span className="min-w-0 flex-1 truncate text-sm text-ink-600">{d.note ?? ''} <span className="text-ink-500">· {d.by}</span></span>
-                  <span className={cn('font-medium tabular', sign[d.kind] > 0 ? 'text-brand-600' : sign[d.kind] < 0 ? 'text-rose-500' : 'text-ink-400')}>
+                  <span className="min-w-0 flex-1 truncate text-sm text-ink-600">{d.note ?? ''} <span className="text-ink-400">· {d.by}</span></span>
+                  <span className={cn('font-bold tabular', sign[d.kind] > 0 ? 'text-brand-600' : sign[d.kind] < 0 ? 'text-rose-500' : 'text-ink-300')}>
                     {sign[d.kind] === 0 ? '–' : `${sign[d.kind] > 0 ? '+' : '−'}${inr(d.amount)}`}
                   </span>
                 </motion.li>
@@ -101,7 +101,7 @@ export default function Drawer() {
         <div className="space-y-3">
           {act !== 'no sale' && (
             <Field label="Amount (₹)">
-              <input autoFocus inputMode="numeric" value={amt} onChange={(e) => setAmt(e.target.value.replace(/\D/g, ''))} className={cn(inputCls, 'h-12 text-lg font-medium')} placeholder="0" />
+              <input autoFocus inputMode="numeric" value={amt} onChange={(e) => setAmt(e.target.value.replace(/\D/g, ''))} className={cn(inputCls, 'h-12 text-lg font-bold')} placeholder="0" />
             </Field>
           )}
           <Field label={act === 'no sale' ? 'Reason' : 'Note'}>
@@ -115,15 +115,15 @@ export default function Drawer() {
         <div className="grid grid-cols-3 gap-2">
           {notes.map((n) => (
             <label key={n} className="rounded-xl bg-ink-50 p-2">
-              <span className="block text-xs font-medium text-ink-500">₹{n} ×</span>
-              <input inputMode="numeric" value={qty[n] ?? ''} onChange={(e) => setQty({ ...qty, [n]: e.target.value.replace(/\D/g, '') })} className="mt-1 h-9 w-full rounded-lg bg-white px-2 text-sm font-medium ring-1 ring-ink-200 outline-none focus:ring-2 focus:ring-brand-400" placeholder="0" />
+              <span className="block text-xs font-bold text-ink-500">₹{n} ×</span>
+              <input inputMode="numeric" value={qty[n] ?? ''} onChange={(e) => setQty({ ...qty, [n]: e.target.value.replace(/\D/g, '') })} className="mt-1 h-9 w-full rounded-lg bg-white px-2 text-sm font-bold ring-1 ring-ink-200 outline-none focus:ring-2 focus:ring-brand-400" placeholder="0" />
             </label>
           ))}
         </div>
         <div className="mt-4 space-y-1.5 rounded-xl bg-ink-50 p-3 text-sm">
-          <div className="flex justify-between"><span className="text-ink-500">Counted</span><span className="font-medium tabular">{inr(counted)}</span></div>
-          <div className="flex justify-between"><span className="text-ink-500">Expected</span><span className="font-medium tabular">{inr(expected)}</span></div>
-          <div className={cn('flex justify-between border-t border-ink-200 pt-1.5 font-medium', counted - expected === 0 ? 'text-brand-600' : 'text-rose-500')}>
+          <div className="flex justify-between"><span className="text-ink-500">Counted</span><span className="font-bold tabular">{inr(counted)}</span></div>
+          <div className="flex justify-between"><span className="text-ink-500">Expected</span><span className="font-bold tabular">{inr(expected)}</span></div>
+          <div className={cn('flex justify-between border-t border-ink-200 pt-1.5 font-bold', counted - expected === 0 ? 'text-brand-600' : 'text-rose-500')}>
             <span>Difference</span><span className="tabular">{counted - expected >= 0 ? '+' : '−'}{inr(Math.abs(counted - expected))}</span>
           </div>
         </div>

@@ -9,7 +9,7 @@ import { ago, mins, cn } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
 
 const typeMeta: Record<RequestType, { icon: typeof ConciergeBell; color: string; bg: string }> = {
-  Service: { icon: ConciergeBell, color: 'text-white', bg: 'bg-brand-600' },
+  Service: { icon: ConciergeBell, color: 'text-white', bg: 'bg-brand-500' },
   Refill: { icon: GlassWater, color: 'text-brand-300', bg: 'bg-brand-900' },
   Bill: { icon: Receipt, color: 'text-white', bg: 'bg-saffron-400' },
   Assistance: { icon: LifeBuoy, color: 'text-brand-700', bg: 'bg-brand-50 ring-1 ring-brand-100' },
@@ -52,7 +52,7 @@ export default function Requests() {
               <span className={cn('grid size-10 place-items-center rounded-xl', M.bg, M.color)}><M.icon size={19} /></span>
               <div>
                 <div className="text-xs font-medium text-ink-500">{t}</div>
-                <div className="text-xl font-medium tabular">{n}</div>
+                <div className="text-xl font-extrabold tabular">{n}</div>
               </div>
             </motion.div>
           )
@@ -72,14 +72,14 @@ export default function Requests() {
                       <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl', M.bg, M.color)}><M.icon size={20} /></span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-medium">Table {r.table}</span>
+                          <span className="font-extrabold">Table {r.table}</span>
                           <Badge tone="gray">{r.type}</Badge>
-                          <span className="ml-auto flex items-center gap-1 text-[11px] text-ink-500">{r.source === 'QR' ? <QrCode size={12} /> : <Smartphone size={12} />}{r.source}</span>
+                          <span className="ml-auto flex items-center gap-1 text-[11px] text-ink-400">{r.source === 'QR' ? <QrCode size={12} /> : <Smartphone size={12} />}{r.source}</span>
                         </div>
                         <div className="mt-0.5 text-[13px] text-ink-600">{r.note}</div>
                         <div className="mt-1.5 flex items-center gap-2 text-[11px]">
-                          <span className={cn('flex items-center gap-1 font-medium tabular', r.status === 'pending' && waited >= 5 ? 'text-rose-500' : 'text-ink-500')}><Timer size={11} />{ago(r.createdAt)}</span>
-                          {r.assignedTo && <span className="flex items-center gap-1 font-medium text-ink-500">· <Avatar name={r.assignedTo} className="size-5 text-[8px]" /> {r.assignedTo}</span>}
+                          <span className={cn('flex items-center gap-1 font-bold tabular', r.status === 'pending' && waited >= 5 ? 'text-rose-500' : 'text-ink-400')}><Timer size={11} />{ago(r.createdAt)}</span>
+                          {r.assignedTo && <span className="flex items-center gap-1 font-semibold text-ink-500">· <Avatar name={r.assignedTo} className="size-5 text-[8px]" /> {r.assignedTo}</span>}
                         </div>
                       </div>
                     </div>
@@ -112,14 +112,14 @@ export default function Requests() {
             <div key={s.name} className="flex items-center gap-3 border-t border-ink-100 py-2.5 first:border-0">
               <Avatar name={s.name} />
               <div className="flex-1">
-                <div className="text-[13px] font-medium">{s.name}</div>
+                <div className="text-[13px] font-semibold">{s.name}</div>
                 <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-100">
-                  <motion.div initial={{ width: 0 }} animate={{ width: `${100 - s.avg * 12}%` }} transition={{ delay: 0.2 + i * 0.1, duration: 0.8 }} className={cn('h-full rounded-full', s.avg < 3 ? 'bg-brand-600' : s.avg < 4 ? 'bg-saffron-400' : 'bg-rose-400')} />
+                  <motion.div initial={{ width: 0 }} animate={{ width: `${100 - s.avg * 12}%` }} transition={{ delay: 0.2 + i * 0.1, duration: 0.8 }} className={cn('h-full rounded-full', s.avg < 3 ? 'bg-brand-500' : s.avg < 4 ? 'bg-saffron-400' : 'bg-rose-400')} />
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-sm font-medium tabular">{s.avg}m</div>
-                <div className="text-[10px] text-ink-500">{s.n} req</div>
+                <div className="text-sm font-bold tabular">{s.avg}m</div>
+                <div className="text-[10px] text-ink-400">{s.n} req</div>
               </div>
             </div>
           ))}

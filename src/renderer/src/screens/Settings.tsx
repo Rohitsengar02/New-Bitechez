@@ -14,8 +14,8 @@ function Row({ title, desc, children }: { title: string; desc?: string; children
   return (
     <div className="flex items-center gap-3 py-3">
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">{title}</div>
-        {desc && <div className="text-xs text-ink-500">{desc}</div>}
+        <div className="text-sm font-semibold">{title}</div>
+        {desc && <div className="text-xs text-ink-400">{desc}</div>}
       </div>
       {children}
     </div>
@@ -129,10 +129,10 @@ export default function Settings() {
                 </div>
               </div>
               <div>
-                <div className="mb-2 text-xs font-medium text-ink-500">BILL PREVIEW</div>
+                <div className="mb-2 text-xs font-bold text-ink-400">BILL PREVIEW</div>
                 <motion.div layout className="rounded-2xl bg-white p-5 font-mono text-[11.5px] leading-relaxed text-ink-800 shadow-(--shadow-card) ring-1 ring-ink-100">
                   <div className="text-center">
-                    <div className="text-base font-medium">{o.name || 'Outlet name'}</div>
+                    <div className="text-base font-extrabold">{o.name || 'Outlet name'}</div>
                     <div>{o.address}</div>
                     <div>Ph {o.phone}</div>
                     <div>GSTIN {o.gstin}</div>
@@ -151,7 +151,7 @@ export default function Settings() {
                         <div className="flex justify-between"><span>CGST {o.gstRate / 2}%</span><span>{(g / 2).toFixed(2)}</span></div>
                         <div className="flex justify-between"><span>SGST {o.gstRate / 2}%</span><span>{(g / 2).toFixed(2)}</span></div>
                         {o.roundOff && <div className="flex justify-between"><span>Round off</span><span>{(tot - raw).toFixed(2)}</span></div>}
-                        <div className="mt-1 flex justify-between text-sm font-medium"><span>TOTAL</span><span>₹{tot.toFixed(2)}</span></div>
+                        <div className="mt-1 flex justify-between text-sm font-extrabold"><span>TOTAL</span><span>₹{tot.toFixed(2)}</span></div>
                       </>
                     )
                   })()}
@@ -182,11 +182,11 @@ export default function Settings() {
                 <Field label="Terminal ID (used in bill numbers)">
                   <div className="flex gap-2">
                     {['T1', 'T2', 'T3', 'T4'].map((t) => (
-                      <button key={t} onClick={() => pos.setTerminal(t)} className={cn('h-10 flex-1 rounded-xl text-sm font-medium ring-1 transition', pos.terminalId === t ? 'bg-brand-600 text-white ring-brand-500' : 'bg-white ring-ink-200 hover:bg-ink-50')}>{t}</button>
+                      <button key={t} onClick={() => pos.setTerminal(t)} className={cn('h-10 flex-1 rounded-xl text-sm font-bold ring-1 transition', pos.terminalId === t ? 'bg-brand-500 text-white ring-brand-500' : 'bg-white ring-ink-200 hover:bg-ink-50')}>{t}</button>
                     ))}
                   </div>
                 </Field>
-                <p className="mt-3 text-xs text-ink-500">Each counter gets its own ID so two counters billing offline never produce the same bill number. Next bill: <span className="font-mono font-medium">{pos.terminalId}/…/{String(pos.billSeq + 1).padStart(6, '0')}</span></p>
+                <p className="mt-3 text-xs text-ink-500">Each counter gets its own ID so two counters billing offline never produce the same bill number. Next bill: <span className="font-mono font-bold">{pos.terminalId}/…/{String(pos.billSeq + 1).padStart(6, '0')}</span></p>
               </div>
             </div>
           )}
@@ -198,15 +198,15 @@ export default function Settings() {
                 {ops.integrations.map((x, i) => (
                   <motion.div key={x.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="card flex flex-col gap-3 p-4">
                     <div className="flex items-center gap-3">
-                      <span className="grid size-10 place-items-center rounded-xl bg-brand-900 text-sm font-medium text-brand-200">{x.name[0]}</span>
+                      <span className="grid size-10 place-items-center rounded-xl bg-brand-900 text-sm font-extrabold text-brand-200">{x.name[0]}</span>
                       <div className="min-w-0 flex-1">
-                        <div className="font-medium">{x.name}</div>
-                        <div className="truncate text-xs text-ink-500">{x.desc}</div>
+                        <div className="font-bold">{x.name}</div>
+                        <div className="truncate text-xs text-ink-400">{x.desc}</div>
                       </div>
                       {x.enabled ? <Badge tone="green" dot>Keys saved</Badge> : <Badge tone="gray">Not connected</Badge>}
                     </div>
                     <div className="flex items-center justify-between rounded-xl bg-ink-50 px-3 py-2 text-xs">
-                      <span className="text-ink-500">Needs: <span className="font-medium text-ink-700">{x.needs}</span></span>
+                      <span className="text-ink-500">Needs: <span className="font-semibold text-ink-700">{x.needs}</span></span>
                       <Button size="sm" tone={x.enabled ? 'secondary' : 'soft'} onClick={() => (setInt(x), setCfg(x.config ?? ''))}>{x.enabled ? 'Edit' : 'Set up'}</Button>
                     </div>
                   </motion.div>
@@ -220,10 +220,10 @@ export default function Settings() {
               <div className="card p-4">
                 <SectionTitle icon={<ShieldCheck size={16} />}>Local database</SectionTitle>
                 <div className="space-y-2 text-sm">
-                  <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-600" /> Orders, bills, KOTs, menu, tables, customers</div>
-                  <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-600" /> Stock, recipes, suppliers, purchase orders</div>
-                  <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-600" /> Attendance, cash drawer, settings, campaigns, gift cards</div>
-                  <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-600" /> Tamper-evident audit log</div>
+                  <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-500" /> Orders, bills, KOTs, menu, tables, customers</div>
+                  <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-500" /> Stock, recipes, suppliers, purchase orders</div>
+                  <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-500" /> Attendance, cash drawer, settings, campaigns, gift cards</div>
+                  <div className="flex items-center gap-2"><CheckCircle2 size={16} className="text-brand-500" /> Tamper-evident audit log</div>
                 </div>
                 <div className={cn('mt-4 flex items-start gap-2 rounded-xl p-3 text-xs', isDesktop ? 'bg-brand-50 text-brand-700' : 'bg-saffron-50 text-saffron-600')}>
                   <Lock size={15} className="mt-0.5 shrink-0" />
@@ -231,7 +231,7 @@ export default function Settings() {
                     ? 'Stored in an encrypted SQLite file on this PC. The key is locked to your Windows account.'
                     : "You're on the web version. Data is kept in this browser only and is not encrypted, so don't enter real API keys here."}
                 </div>
-                <div className="mt-3 text-xs text-ink-500">Changes waiting to sync: <span className="font-medium text-ink-800">{pos.syncPending}</span></div>
+                <div className="mt-3 text-xs text-ink-500">Changes waiting to sync: <span className="font-bold text-ink-800">{pos.syncPending}</span></div>
               </div>
               <div className="card p-4">
                 <SectionTitle icon={<Database size={16} />}>Backup & restore</SectionTitle>
@@ -252,7 +252,7 @@ export default function Settings() {
           <div className="space-y-3">
             <p className="text-sm text-ink-600">{int.desc}.</p>
             <Field label={int.needs}><input autoFocus value={cfg} onChange={(e) => setCfg(e.target.value)} className={cn(inputCls, 'font-mono')} placeholder="Paste from the provider dashboard" /></Field>
-            <p className="text-xs text-ink-500">Leave it empty and save to switch this integration off.</p>
+            <p className="text-xs text-ink-400">Leave it empty and save to switch this integration off.</p>
           </div>
         )}
       </Modal>

@@ -26,8 +26,8 @@ export default function Staff() {
               <motion.div key={s.id} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }} className="flex items-center gap-3 border-t border-ink-50 py-2.5 first:border-0">
                 <Avatar name={s.name} />
                 <div className="flex-1">
-                  <div className="text-[13.5px] font-medium">{s.name}{s.id === staffId && <span className="ml-2 text-[11px] font-medium text-brand-600">· logged in</span>}</div>
-                  <div className="text-[11px] text-ink-500">PIN set · {(() => { const r = roleScreens[s.role]; return r === 'all' ? 'all screens' : `${r.length} screens` })()}</div>
+                  <div className="text-[13.5px] font-semibold">{s.name}{s.id === staffId && <span className="ml-2 text-[11px] font-bold text-brand-600">· logged in</span>}</div>
+                  <div className="text-[11px] text-ink-400">PIN set · {(() => { const r = roleScreens[s.role]; return r === 'all' ? 'all screens' : `${r.length} screens` })()}</div>
                 </div>
                 <Badge tone={roleTone[s.role]}>{s.role}</Badge>
               </motion.div>
@@ -41,8 +41,8 @@ export default function Staff() {
             <div className="mt-3 flex items-center gap-3 rounded-xl bg-ink-900 p-3 text-white">
               <Receipt size={18} className="text-brand-400" />
               <div>
-                <div className="text-[11px] text-ink-400">Next bill number</div>
-                <div className="font-mono text-base font-medium">{terminalId}/{finYear()}/{String(billSeq).padStart(6, '0')}</div>
+                <div className="text-[11px] text-ink-300">Next bill number</div>
+                <div className="font-mono text-base font-bold">{terminalId}/{finYear()}/{String(billSeq).padStart(6, '0')}</div>
               </div>
             </div>
           </div>
@@ -53,7 +53,7 @@ export default function Staff() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-[13px]">
               <thead>
-                <tr className="text-[11px] font-medium text-ink-500">
+                <tr className="text-[11px] font-bold tracking-wide text-ink-400 uppercase">
                   <th className="px-4 py-2 text-left">Action</th>
                   {roles.map((r) => <th key={r} className="px-2 py-2 text-center">{r}</th>)}
                 </tr>
@@ -64,7 +64,7 @@ export default function Staff() {
                     <td className="px-4 py-2.5 font-medium">{permLabel[p]}</td>
                     {roles.map((r) => (
                       <td key={r} className="px-2 py-2.5 text-center">
-                        <span className={cn('inline-grid size-6 place-items-center rounded-full', rolePerms[r].includes(p) ? 'bg-brand-50 text-brand-600' : 'bg-ink-50 text-ink-400')}>
+                        <span className={cn('inline-grid size-6 place-items-center rounded-full', rolePerms[r].includes(p) ? 'bg-brand-50 text-brand-600' : 'bg-ink-50 text-ink-300')}>
                           {rolePerms[r].includes(p) ? <Check size={14} strokeWidth={3} /> : <X size={12} />}
                         </span>
                       </td>
