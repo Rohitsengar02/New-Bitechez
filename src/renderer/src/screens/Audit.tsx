@@ -36,21 +36,21 @@ export default function Audit() {
     <Page
       title="Security & audit log"
       subtitle="Every bill, void, discount, price change, cash movement and login, with who and when. Each entry is chained to the one before, so edits are detectable."
-      toolbar={<><Segmented id="aud-kind" value={kind} onChange={setKind} options={[{ value: 'all', label: 'All' }, { value: 'risk', label: 'Voids & discounts' }, { value: 'money', label: 'Bills & cash' }]} /><div className="relative w-full sm:w-64"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search staff, action, bill…" className={cn(inputCls, 'pl-9')} /></div></>}
+      toolbar={<><Segmented id="aud-kind" value={kind} onChange={setKind} options={[{ value: 'all', label: 'All' }, { value: 'risk', label: 'Voids & discounts' }, { value: 'money', label: 'Bills & cash' }]} /><div className="relative w-full sm:w-64"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-500" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search staff, action, bill…" className={cn(inputCls, 'pl-9')} /></div></>}
       actions={<Button tone="primary" onClick={verify}><ShieldCheck size={16} /> Verify chain</Button>}
     >
       <div className="mb-4 grid gap-3 md:grid-cols-3">
         <div className={cn('card flex items-center gap-3 p-4', broken !== null && 'ring-2 ring-rose-300')}>
           <span className={cn('grid size-11 place-items-center rounded-xl', broken === null ? 'bg-brand-50 text-brand-600' : 'bg-rose-50 text-rose-500')}>{broken === null ? <Link2 size={20} /> : <ShieldAlert size={20} />}</span>
-          <div><div className="text-xs text-ink-500">Hash chain</div><div className="font-bold">{broken === null ? `Intact · ${audit.length} entries` : `Broken at #${broken}`}</div></div>
+          <div><div className="text-xs text-ink-500">Hash chain</div><div className="font-medium">{broken === null ? `Intact · ${audit.length} entries` : `Broken at #${broken}`}</div></div>
         </div>
         <div className="card flex items-center gap-3 p-4">
           <span className="grid size-11 place-items-center rounded-xl bg-ink-50 text-ink-600">{isDesktop ? <Lock size={20} /> : <Database size={20} />}</span>
-          <div><div className="text-xs text-ink-500">Stored on this device</div><div className="font-bold">{isDesktop ? 'Encrypted SQLite (AES-256)' : 'Browser storage (web preview)'}</div></div>
+          <div><div className="text-xs text-ink-500">Stored on this device</div><div className="font-medium">{isDesktop ? 'Encrypted SQLite (AES-256)' : 'Browser storage (web preview)'}</div></div>
         </div>
         <div className="card flex items-center gap-3 p-4">
           <span className="grid size-11 place-items-center rounded-xl bg-brand-50 text-brand-600"><CloudUpload size={20} /></span>
-          <div><div className="text-xs text-ink-500">Sync outbox</div><div className="font-bold">{syncPending} changes queued</div></div>
+          <div><div className="text-xs text-ink-500">Sync outbox</div><div className="font-medium">{syncPending} changes queued</div></div>
         </div>
       </div>
 
@@ -62,13 +62,13 @@ export default function Audit() {
             <Avatar name={e.staff} className="size-8 text-[10px]" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">{e.staff}</span>
+                <span className="font-medium">{e.staff}</span>
                 <Badge tone={tone(e.action)}>{e.action}</Badge>
-                <span className="text-[11px] text-ink-400">{new Date(e.ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, {clock(e.ts)}</span>
+                <span className="text-[11px] text-ink-500">{new Date(e.ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, {clock(e.ts)}</span>
               </div>
               <div className="mt-0.5 text-ink-600">{e.detail}</div>
             </div>
-            <code className="hidden shrink-0 rounded-md bg-ink-50 px-1.5 py-0.5 text-[10px] text-ink-400 ring-1 ring-ink-100 sm:block">#{e.id} · {e.hash.slice(0, 8)}</code>
+            <code className="hidden shrink-0 rounded-md bg-ink-50 px-1.5 py-0.5 text-[10px] text-ink-500 ring-1 ring-ink-100 sm:block">#{e.id} · {e.hash.slice(0, 8)}</code>
           </motion.div>
         ))}
       </div>

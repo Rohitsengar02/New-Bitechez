@@ -6,6 +6,7 @@ import { sendQr, fetchStatus, onStatus, servedByCounter, fetchMenuFromCounter, t
 import { VegDot, Badge, Button, spring, softSpring, inputCls } from '@/components/ui'
 import { Logo } from '@/components/Shell'
 import { inr, cn } from '@/lib/format'
+import { CatIcon } from '@/components/ItemMark'
 
 interface CartLine {
   key: string
@@ -45,21 +46,21 @@ function Tracker({ order, stage }: { order: Placed; stage: QrStage | null }) {
   return (
     <div className="rounded-3xl bg-white p-4 shadow-(--shadow-card) ring-1 ring-ink-100">
       <div className="mb-3 flex items-center justify-between">
-        <div className="text-sm font-bold">Order #{order.ref.slice(-4).toUpperCase()}</div>
-        <span className="flex items-center gap-1 text-[11px] text-ink-400"><Clock size={11} />{new Date(order.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span>
+        <div className="text-sm font-medium">Order #{order.ref.slice(-4).toUpperCase()}</div>
+        <span className="flex items-center gap-1 text-[11px] text-ink-500"><Clock size={11} />{new Date(order.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span>
       </div>
       <div className="relative flex justify-between">
         <div className="absolute top-4 right-4 left-4 h-1 rounded-full bg-ink-100" />
-        <motion.div className="absolute top-4 left-4 h-1 rounded-full bg-brand-500" initial={{ width: 0 }} animate={{ width: `calc(${(idx / 3) * 100}% - ${idx === 3 ? 32 : 0}px)` }} transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }} />
+        <motion.div className="absolute top-4 left-4 h-1 rounded-full bg-brand-600" initial={{ width: 0 }} animate={{ width: `calc(${(idx / 3) * 100}% - ${idx === 3 ? 32 : 0}px)` }} transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }} />
         {stages.map((s, i) => {
           const done = i <= idx
           const Icon = s.icon
           return (
             <div key={s.id} className="relative flex w-16 flex-col items-center gap-1.5 text-center">
-              <motion.span animate={{ scale: i === idx ? [1, 1.15, 1] : 1 }} transition={{ duration: 1.4, repeat: i === idx && idx < 3 ? Infinity : 0 }} className={cn('grid size-9 place-items-center rounded-full ring-4 ring-white', done ? 'bg-brand-500 text-white' : 'bg-ink-100 text-ink-400')}>
+              <motion.span animate={{ scale: i === idx ? [1, 1.15, 1] : 1 }} transition={{ duration: 1.4, repeat: i === idx && idx < 3 ? Infinity : 0 }} className={cn('grid size-9 place-items-center rounded-full ring-4 ring-white', done ? 'bg-brand-600 text-white' : 'bg-ink-100 text-ink-500')}>
                 <Icon size={16} />
               </motion.span>
-              <span className={cn('text-[10.5px] leading-tight font-semibold', done ? 'text-ink-800' : 'text-ink-400')}>{s.label}</span>
+              <span className={cn('text-[10.5px] leading-tight font-medium', done ? 'text-ink-800' : 'text-ink-500')}>{s.label}</span>
             </div>
           )
         })}
@@ -160,7 +161,7 @@ export default function QrApp({ table }: { table: string }) {
     setCart([])
     setSheet(false)
     scroller.current?.scrollTo({ top: 0, behavior: 'smooth' })
-    flash('Order sent to the kitchen 🎉')
+    flash('Order sent to the kitchen')
   }
 
   const request = async (kind: 'Service' | 'Bill' | 'Refill', note: string) => {
@@ -174,14 +175,14 @@ export default function QrApp({ table }: { table: string }) {
     <div ref={scroller} className="scroll-thin h-dvh overflow-y-auto bg-ink-50">
       <div className="mx-auto max-w-xl pb-40">
         {/* hero */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-brand-500 via-brand-600 to-brand-800 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-14 text-white">
+        <div className="relative overflow-hidden bg-brand-800 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-14 text-white">
           <motion.div animate={{ rotate: 360 }} transition={{ duration: 60, repeat: Infinity, ease: 'linear' }} className="absolute -top-24 -right-24 size-72 rounded-full border-[40px] border-white/5" />
           <div className="absolute -bottom-16 -left-10 size-48 rounded-full bg-saffron-400/20 blur-2xl" />
           <div className="relative flex items-center justify-between">
             <div className="rounded-2xl bg-white/95 px-2.5 py-1.5"><Logo /></div>
-            <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={spring} className="rounded-full bg-white/15 px-3 py-1.5 text-sm font-bold ring-1 ring-white/25 backdrop-blur">Table {table}</motion.span>
+            <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={spring} className="rounded-full bg-white/15 px-3 py-1.5 text-sm font-medium ring-1 ring-white/25 backdrop-blur">Table {table}</motion.span>
           </div>
-          <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="relative mt-6 text-[26px] leading-tight font-extrabold">Hungry? Order right<br />from your table.</motion.h1>
+          <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="relative mt-6 text-[26px] leading-tight font-medium">Hungry? Order right<br />from your table.</motion.h1>
           <p className="relative mt-1 text-sm text-white/80">No app, no waiting. Your food goes straight to our kitchen.</p>
         </div>
 
@@ -195,7 +196,7 @@ export default function QrApp({ table }: { table: string }) {
             ] as const).map(([l, I, fn], i) => (
               <motion.button key={l} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...softSpring, delay: 0.15 + i * 0.05 }} whileTap={{ scale: 0.94 }} onClick={fn} className="flex flex-col items-center gap-1.5 rounded-2xl bg-white p-3 shadow-(--shadow-lift) ring-1 ring-ink-100">
                 <span className="grid size-9 place-items-center rounded-xl bg-brand-50 text-brand-600"><I size={18} /></span>
-                <span className="text-xs font-bold">{l}</span>
+                <span className="text-xs font-medium">{l}</span>
               </motion.button>
             ))}
           </div>
@@ -210,8 +211,8 @@ export default function QrApp({ table }: { table: string }) {
           </AnimatePresence>
 
           {allServed && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="rounded-3xl bg-gradient-to-br from-saffron-50 to-white p-4 text-center ring-1 ring-saffron-100">
-              <div className="text-sm font-bold">How was your meal?</div>
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="rounded-3xl bg-white p-4 text-center ring-1 ring-saffron-100">
+              <div className="text-sm font-medium">How was your meal?</div>
               <div className="mt-2 flex justify-center gap-1.5">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <motion.button key={n} whileTap={{ scale: 0.8 }} onClick={() => (setRated(n), sendQr({ type: 'feedback', table, ref: placed[0].ref, stars: n, at: Date.now() }), flash('Thank you for the rating!'))}>
@@ -226,18 +227,18 @@ export default function QrApp({ table }: { table: string }) {
           <div className="sticky top-0 z-10 -mx-4 space-y-2 bg-ink-50/90 px-4 pt-2 pb-2 backdrop-blur-xl">
             <div className="flex gap-2">
               <div className="relative flex-1">
-                <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" />
+                <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-500" />
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the menu" className={cn(inputCls, 'h-11 pl-9')} />
               </div>
-              <button onClick={() => setVeg(!veg)} className={cn('flex h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-bold ring-1 transition', veg ? 'bg-brand-500 text-white ring-brand-500' : 'bg-white text-ink-600 ring-ink-200')}>
+              <button onClick={() => setVeg(!veg)} className={cn('flex h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-medium ring-1 transition', veg ? 'bg-brand-600 text-white ring-brand-500' : 'bg-white text-ink-600 ring-ink-200')}>
                 <VegDot veg className={veg ? 'border-white [&>span]:bg-white' : ''} /> Veg
               </button>
             </div>
             <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4">
-              {[{ id: 'all' as const, name: 'All', emoji: '✨' }, ...categories].map((c) => (
-                <button key={c.id} onClick={() => setCat(c.id)} className={cn('relative flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold ring-1', cat === c.id ? 'text-white ring-ink-900' : 'bg-white text-ink-600 ring-ink-200')}>
+              {[{ id: 'all' as const, name: 'All' }, ...categories].map((c) => (
+                <button key={c.id} onClick={() => setCat(c.id)} className={cn('relative flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium ring-1', cat === c.id ? 'text-white ring-ink-900' : 'bg-white text-ink-600 ring-ink-200')}>
                   {cat === c.id && <motion.span layoutId="qr-cat" transition={spring} className="absolute inset-0 rounded-full bg-ink-900" />}
-                  <span className="relative">{c.emoji}</span>
+                  <CatIcon id={c.id} size={14} className="relative" />
                   <span className="relative">{c.name}</span>
                 </button>
               ))}
@@ -252,24 +253,24 @@ export default function QrApp({ table }: { table: string }) {
                 return (
                   <motion.div layout key={m.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ ...softSpring, delay: Math.min(i * 0.025, 0.25) }} className="flex gap-3 rounded-3xl bg-white p-3 shadow-(--shadow-card) ring-1 ring-ink-100">
                     <div className="min-w-0 flex-1 py-0.5">
-                      <div className="flex items-center gap-1.5"><VegDot veg={m.veg} />{m.tag && <Badge tone={m.tag === 'Bestseller' ? 'amber' : 'green'} className="!text-[10px]">{m.tag === 'Bestseller' ? '★ Bestseller' : m.tag}</Badge>}</div>
-                      <div className="mt-1 text-[15px] leading-snug font-bold">{m.name}</div>
-                      <div className="mt-0.5 text-sm font-bold text-ink-700">{inr(m.price)}{m.variants && <span className="ml-1 text-[11px] font-medium text-ink-400">onwards</span>}</div>
-                      <div className="mt-1 line-clamp-2 text-xs text-ink-400">{m.prepMins} min · {categories.find((c) => c.id === m.category)?.name}{m.variants ? ` · ${m.variants.map((v) => v.name).join(' / ')}` : ''}</div>
+                      <div className="flex items-center gap-1.5"><VegDot veg={m.veg} />{m.tag && <Badge tone={m.tag === 'Bestseller' ? 'amber' : 'green'} className="!text-[10px]">{m.tag === 'Bestseller' ? 'Bestseller' : m.tag}</Badge>}</div>
+                      <div className="mt-1 text-[15px] leading-snug font-medium">{m.name}</div>
+                      <div className="mt-0.5 text-sm font-medium text-ink-700">{inr(m.price)}{m.variants && <span className="ml-1 text-[11px] font-medium text-ink-500">onwards</span>}</div>
+                      <div className="mt-1 line-clamp-2 text-xs text-ink-500">{m.prepMins} min · {categories.find((c) => c.id === m.category)?.name}{m.variants ? ` · ${m.variants.map((v) => v.name).join(' / ')}` : ''}</div>
                     </div>
                     <div className="relative w-28 shrink-0">
-                      <div className="grid aspect-square place-items-center rounded-2xl text-5xl" style={{ background: `radial-gradient(circle at 50% 60%, hsl(${m.hue} 95% 88%), hsl(${m.hue} 80% 95%))` }}>{m.emoji}</div>
+                      <div className="grid aspect-square place-items-center rounded-2xl bg-ink-50 font-mono text-2xl font-medium text-ink-700 ring-1 ring-ink-900/6">{m.code}</div>
                       <div className="absolute inset-x-2 -bottom-2">
                         <AnimatePresence mode="wait" initial={false}>
                           {n === 0 ? (
-                            <motion.button key="add" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} whileTap={{ scale: 0.9 }} onClick={() => (m.variants ? setPick(m) : add(m))} className="h-9 w-full rounded-xl bg-white text-sm font-extrabold text-brand-600 shadow-(--shadow-lift) ring-1 ring-brand-200">
+                            <motion.button key="add" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} whileTap={{ scale: 0.9 }} onClick={() => (m.variants ? setPick(m) : add(m))} className="h-9 w-full rounded-xl bg-white text-sm font-medium text-brand-600 shadow-(--shadow-lift) ring-1 ring-brand-200">
                               ADD
                             </motion.button>
                           ) : (
-                            <motion.div key="qty" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} className="flex h-9 items-center justify-between rounded-xl bg-brand-500 px-1 text-white shadow-(--shadow-glow)">
+                            <motion.div key="qty" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} className="flex h-9 items-center justify-between rounded-xl bg-brand-600 px-1 text-white">
                               <button onClick={() => dec(m.id)} className="grid size-7 place-items-center"><Minus size={15} /></button>
                               <AnimatePresence mode="popLayout" initial={false}>
-                                <motion.span key={n} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }} className="text-sm font-extrabold tabular">{n}</motion.span>
+                                <motion.span key={n} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }} className="text-sm font-medium tabular">{n}</motion.span>
                               </AnimatePresence>
                               <button onClick={() => (m.variants ? setPick(m) : add(m))} className="grid size-7 place-items-center"><Plus size={15} /></button>
                             </motion.div>
@@ -282,20 +283,20 @@ export default function QrApp({ table }: { table: string }) {
               })}
             </AnimatePresence>
           </div>
-          <p className="pt-6 text-center text-[11px] text-ink-400">Prices exclude 5% GST · Powered by BiteChez</p>
+          <p className="pt-6 text-center text-[11px] text-ink-500">Prices exclude 5% GST · Powered by BiteChez</p>
         </div>
       </div>
 
       {/* cart bar */}
       <AnimatePresence>
         {count > 0 && !sheet && (
-          <motion.button initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 120 }} transition={softSpring} onClick={() => setSheet(true)} className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-xl items-center gap-3 rounded-2xl bg-brand-600 px-4 py-3.5 text-white shadow-(--shadow-glow)">
+          <motion.button initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 120 }} transition={softSpring} onClick={() => setSheet(true)} className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-xl items-center gap-3 rounded-2xl bg-brand-600 px-4 py-3.5 text-white">
             <span className="grid size-10 place-items-center rounded-xl bg-white/20"><ShoppingBag size={19} /></span>
             <span className="flex-1 text-left">
               <span className="block text-xs opacity-80">{count} item{count > 1 ? 's' : ''} added</span>
-              <span className="block text-lg font-extrabold tabular">{inr(subtotal)}</span>
+              <span className="block text-lg font-medium tabular">{inr(subtotal)}</span>
             </span>
-            <span className="flex items-center gap-1 font-bold">View order <ChevronUp size={17} /></span>
+            <span className="flex items-center gap-1 font-medium">View order <ChevronUp size={17} /></span>
           </motion.button>
         )}
       </AnimatePresence>
@@ -308,21 +309,21 @@ export default function QrApp({ table }: { table: string }) {
             <motion.div drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.5 }} onDragEnd={(_, i) => i.offset.y > 100 && setSheet(false)} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={softSpring} className="relative max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-ink-200" />
               <div className="mb-3 flex items-center justify-between">
-                <div className="text-lg font-extrabold">Your order · Table {table}</div>
-                <button onClick={() => setSheet(false)} className="grid size-8 place-items-center rounded-lg text-ink-400"><X size={18} /></button>
+                <div className="text-lg font-medium">Your order · Table {table}</div>
+                <button onClick={() => setSheet(false)} className="grid size-8 place-items-center rounded-lg text-ink-500"><X size={18} /></button>
               </div>
               <AnimatePresence initial={false}>
                 {cart.map((c) => (
                   <motion.div key={c.key} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
                     <div className="flex items-center gap-3 py-2.5">
                       <VegDot veg={c.item.veg} />
-                      <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{c.item.name}</div>{c.variant && <div className="text-[11px] text-ink-400">{c.variant}</div>}</div>
+                      <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{c.item.name}</div>{c.variant && <div className="text-[11px] text-ink-500">{c.variant}</div>}</div>
                       <div className="flex items-center gap-1 rounded-lg ring-1 ring-brand-200">
                         <button className="grid size-7 place-items-center text-brand-600" onClick={() => setCart((x) => (c.qty > 1 ? x.map((y) => (y === c ? { ...y, qty: y.qty - 1 } : y)) : x.filter((y) => y !== c)))}><Minus size={14} /></button>
-                        <span className="w-5 text-center text-sm font-bold tabular">{c.qty}</span>
+                        <span className="w-5 text-center text-sm font-medium tabular">{c.qty}</span>
                         <button className="grid size-7 place-items-center text-brand-600" onClick={() => setCart((x) => x.map((y) => (y === c ? { ...y, qty: y.qty + 1 } : y)))}><Plus size={14} /></button>
                       </div>
-                      <span className="w-16 text-right text-sm font-bold tabular">{inr(c.qty * c.price)}</span>
+                      <span className="w-16 text-right text-sm font-medium tabular">{inr(c.qty * c.price)}</span>
                     </div>
                   </motion.div>
                 ))}
@@ -334,9 +335,9 @@ export default function QrApp({ table }: { table: string }) {
               <div className="mt-3 space-y-1 rounded-2xl bg-ink-50 p-3 text-sm">
                 <div className="flex justify-between text-ink-500"><span>Item total</span><span className="tabular">{inr(subtotal)}</span></div>
                 <div className="flex justify-between text-ink-500"><span>GST 5%</span><span className="tabular">{inr(gst)}</span></div>
-                <div className="flex justify-between text-base font-extrabold"><span>To pay</span><span className="tabular">{inr(subtotal + gst)}</span></div>
+                <div className="flex justify-between text-base font-medium"><span>To pay</span><span className="tabular">{inr(subtotal + gst)}</span></div>
               </div>
-              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-400"><Sparkles size={12} className="text-saffron-500" /> Pay at the end, by UPI or at the counter.</p>
+              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-500"><Sparkles size={12} className="text-saffron-600" /> Pay at the end, by UPI or at the counter.</p>
               <Button tone="primary" size="lg" className="mt-3 w-full" onClick={placeOrder} disabled={sending || !cart.length}>
                 {sending ? 'Sending…' : `Place order · ${inr(subtotal + gst)}`}
               </Button>
@@ -351,12 +352,12 @@ export default function QrApp({ table }: { table: string }) {
           <div className="fixed inset-0 z-40 flex items-end justify-center">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setPick(null)} className="absolute inset-0 bg-ink-900/50" />
             <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={softSpring} className="relative w-full max-w-xl rounded-t-[28px] bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <div className="mb-3 flex items-center gap-3"><span className="text-3xl">{pick.emoji}</span><div className="text-lg font-extrabold">{pick.name}</div></div>
+              <div className="mb-3 flex items-center gap-3"><div className="text-lg font-medium">{pick.name}</div></div>
               <div className="space-y-2">
                 {pick.variants!.map((v) => (
                   <motion.button key={v.id} whileTap={{ scale: 0.97 }} onClick={() => (add(pick, v), setPick(null))} className="flex w-full items-center justify-between rounded-2xl p-3.5 ring-1 ring-ink-200 hover:bg-brand-50 hover:ring-brand-300">
-                    <span className="font-semibold">{v.name}</span>
-                    <span className="flex items-center gap-2 font-bold text-brand-700">{inr(v.price)} <Plus size={16} /></span>
+                    <span className="font-medium">{v.name}</span>
+                    <span className="flex items-center gap-2 font-medium text-brand-700">{inr(v.price)} <Plus size={16} /></span>
                   </motion.button>
                 ))}
               </div>
@@ -367,7 +368,7 @@ export default function QrApp({ table }: { table: string }) {
 
       <AnimatePresence>
         {toast && (
-          <motion.div initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -40, opacity: 0 }} transition={spring} className="fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-50 mx-auto max-w-sm rounded-2xl bg-ink-900 px-4 py-3 text-center text-sm font-semibold text-white shadow-2xl">
+          <motion.div initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -40, opacity: 0 }} transition={spring} className="fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-50 mx-auto max-w-sm rounded-2xl bg-ink-900 px-4 py-3 text-center text-sm font-medium text-white shadow-2xl">
             {toast}
           </motion.div>
         )}

@@ -21,7 +21,7 @@ function csv(name: string, rows: (string | number)[][]) {
 }
 
 const Tip = ({ active, payload, label }: { active?: boolean; payload?: { value: number }[]; label?: string }) =>
-  active && payload?.length ? <div className="rounded-xl bg-ink-900 px-3 py-2 text-xs text-white shadow-xl"><div className="text-ink-300">{label}</div><div className="font-bold">{inr(payload[0].value)}</div></div> : null
+  active && payload?.length ? <div className="rounded-xl bg-ink-900 px-3 py-2 text-xs text-white shadow-xl"><div className="text-ink-400">{label}</div><div className="font-medium">{inr(payload[0].value)}</div></div> : null
 
 export default function Reports() {
   const [tab, setTab] = useTab<Tab>('reports', 'sales')
@@ -106,10 +106,10 @@ export default function Reports() {
                 <div className="flex items-center justify-between p-4 pb-2"><SectionTitle>Items sold</SectionTitle><Button size="sm" onClick={() => csv('items', [['Item', 'Qty', 'Revenue'], ...items.map((x) => [x.item.name, x.qty, x.rev])])}><Download size={13} /> CSV</Button></div>
                 {items.map((x, i) => (
                   <div key={x.item.id} className="flex items-center gap-3 border-t border-ink-50 px-4 py-2.5 text-[13px]">
-                    <span className="w-5 text-xs font-bold text-ink-300">{i + 1}</span><span className="text-lg">{x.item.emoji}</span>
-                    <span className="flex-1 font-semibold">{x.item.name}</span>
+                    <span className="w-5 text-xs font-medium text-ink-400">{i + 1}</span>
+                    <span className="flex-1 font-medium">{x.item.name}</span>
                     <span className="w-16 text-right text-ink-500 tabular">{x.qty} sold</span>
-                    <span className="w-20 text-right font-bold tabular">{inr(x.rev)}</span>
+                    <span className="w-20 text-right font-medium tabular">{inr(x.rev)}</span>
                   </div>
                 ))}
                 {!items.length && <Empty icon={<UtensilsCrossed size={24} />} title="No sales in this range" />}
@@ -118,7 +118,7 @@ export default function Reports() {
                 <SectionTitle>By category</SectionTitle>
                 {categories.map((c) => {
                   const v = items.filter((x) => x.item.category === c.id).reduce((a, x) => a + x.rev, 0)
-                  return <Row key={c.id} label={`${c.emoji} ${c.name}`} value={v} total={items.reduce((a, x) => a + x.rev, 0)} />
+                  return <Row key={c.id} label={c.name} value={v} total={items.reduce((a, x) => a + x.rev, 0)} />
                 })}
               </div>
             </div>
@@ -129,23 +129,23 @@ export default function Reports() {
               <div className="flex items-center justify-between p-4 pb-2"><SectionTitle icon={<Receipt size={18} />}>GSTR-1 ready summary (B2C, 5%)</SectionTitle><Button size="sm" onClick={() => csv('gst', [['Bill', 'Date', 'Taxable', 'CGST', 'SGST', 'Total'], ...paid.map((o) => { const t = totals(o.lines, o.discountPct); return [o.billNo ?? '', new Date(o.paidAt!).toLocaleDateString('en-IN'), t.subtotal - t.discount, (t.gst / 2).toFixed(2), (t.gst / 2).toFixed(2), t.total] })])}><Download size={13} /> Export bills</Button></div>
               <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
                 {[['Taxable value', gross - tax], ['CGST 2.5%', tax / 2], ['SGST 2.5%', tax / 2], ['Invoice value', gross]].map(([l, v]) => (
-                  <div key={l as string} className="rounded-2xl bg-ink-50 p-3"><div className="text-xs text-ink-400">{l}</div><div className="text-lg font-extrabold tabular">{inr(Math.round(v as number))}</div></div>
+                  <div key={l as string} className="rounded-2xl bg-ink-50 p-3"><div className="text-xs text-ink-500">{l}</div><div className="text-lg font-medium tabular">{inr(Math.round(v as number))}</div></div>
                 ))}
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-[13px]"><thead className="text-[11px] font-bold tracking-wide text-ink-400 uppercase"><tr>{['Bill', 'Time', 'Taxable', 'CGST', 'SGST', 'Total'].map((h) => <th key={h} className="px-4 py-2 text-left">{h}</th>)}</tr></thead>
-                  <tbody>{paid.slice(-40).reverse().map((o) => { const t = totals(o.lines, o.discountPct); return <tr key={o.id} className="border-t border-ink-50"><td className="px-4 py-2 font-semibold">{o.billNo}</td><td className="px-4 py-2 text-ink-500">{clock(o.paidAt!)}</td><td className="px-4 py-2 tabular">{inr(t.subtotal - t.discount, 2)}</td><td className="px-4 py-2 tabular">{inr(t.gst / 2, 2)}</td><td className="px-4 py-2 tabular">{inr(t.gst / 2, 2)}</td><td className="px-4 py-2 font-bold tabular">{inr(t.total)}</td></tr> })}</tbody>
+                <table className="w-full min-w-[560px] text-[13px]"><thead className="text-[11px] font-medium text-ink-500"><tr>{['Bill', 'Time', 'Taxable', 'CGST', 'SGST', 'Total'].map((h) => <th key={h} className="px-4 py-2 text-left">{h}</th>)}</tr></thead>
+                  <tbody>{paid.slice(-40).reverse().map((o) => { const t = totals(o.lines, o.discountPct); return <tr key={o.id} className="border-t border-ink-50"><td className="px-4 py-2 font-medium">{o.billNo}</td><td className="px-4 py-2 text-ink-500">{clock(o.paidAt!)}</td><td className="px-4 py-2 tabular">{inr(t.subtotal - t.discount, 2)}</td><td className="px-4 py-2 tabular">{inr(t.gst / 2, 2)}</td><td className="px-4 py-2 tabular">{inr(t.gst / 2, 2)}</td><td className="px-4 py-2 font-medium tabular">{inr(t.total)}</td></tr> })}</tbody>
                 </table>
               </div>
-              <p className="p-4 text-xs text-ink-400">B2B bills that need an e-invoice IRN are queued until the terminal is online, then registered with the GST portal.</p>
+              <p className="p-4 text-xs text-ink-500">B2B bills that need an e-invoice IRN are queued until the terminal is online, then registered with the GST portal.</p>
             </div>
           )}
 
           {tab === 'discounts' && (
             <div className="grid gap-4 xl:grid-cols-3">
-              <div className="card p-4"><SectionTitle icon={<Percent size={18} />}>Discounts</SectionTitle><div className="mb-2 text-2xl font-extrabold tabular">{inr(disc)}</div>{discounted.map((o) => <div key={o.id} className="flex justify-between border-t border-ink-50 py-2 text-[13px]"><span>{o.billNo} · {o.discountPct}%</span><span className="font-semibold tabular">-{inr(totals(o.lines, o.discountPct).discount)}</span></div>)}{!discounted.length && <p className="text-sm text-ink-400">No discounts given.</p>}</div>
-              <div className="card p-4"><SectionTitle>Voided items</SectionTitle>{voids.map((v, i) => <div key={i} className="border-t border-ink-50 py-2 text-[13px]"><div className="flex justify-between"><span className="font-semibold">{v.qty}× {v.name}</span><span className="text-xs text-ink-400">{v.where}</span></div><div className="text-xs text-ink-500">{v.reason} · approved by {v.by}</div></div>)}{!voids.length && <p className="text-sm text-ink-400">No voids.</p>}</div>
-              <div className="card p-4"><SectionTitle>Cancelled orders</SectionTitle>{cancels.map((o) => <div key={o.id} className="border-t border-ink-50 py-2 text-[13px]"><div className="flex justify-between"><span className="font-semibold">{o.tableId ? `Table ${o.tableId}` : `#${o.no}`}</span><span className="tabular">{inr(totals(o.lines).total)}</span></div><div className="text-xs text-ink-500">{o.cancelReason}</div></div>)}{!cancels.length && <p className="text-sm text-ink-400">No cancellations.</p>}<p className="mt-3 text-xs text-ink-400">{audit.filter((a) => a.action === 'Manager approval').length} manager approvals in the audit log.</p></div>
+              <div className="card p-4"><SectionTitle icon={<Percent size={18} />}>Discounts</SectionTitle><div className="mb-2 text-2xl font-medium tabular">{inr(disc)}</div>{discounted.map((o) => <div key={o.id} className="flex justify-between border-t border-ink-50 py-2 text-[13px]"><span>{o.billNo} · {o.discountPct}%</span><span className="font-medium tabular">-{inr(totals(o.lines, o.discountPct).discount)}</span></div>)}{!discounted.length && <p className="text-sm text-ink-500">No discounts given.</p>}</div>
+              <div className="card p-4"><SectionTitle>Voided items</SectionTitle>{voids.map((v, i) => <div key={i} className="border-t border-ink-50 py-2 text-[13px]"><div className="flex justify-between"><span className="font-medium">{v.qty}× {v.name}</span><span className="text-xs text-ink-500">{v.where}</span></div><div className="text-xs text-ink-500">{v.reason} · approved by {v.by}</div></div>)}{!voids.length && <p className="text-sm text-ink-500">No voids.</p>}</div>
+              <div className="card p-4"><SectionTitle>Cancelled orders</SectionTitle>{cancels.map((o) => <div key={o.id} className="border-t border-ink-50 py-2 text-[13px]"><div className="flex justify-between"><span className="font-medium">{o.tableId ? `Table ${o.tableId}` : `#${o.no}`}</span><span className="tabular">{inr(totals(o.lines).total)}</span></div><div className="text-xs text-ink-500">{o.cancelReason}</div></div>)}{!cancels.length && <p className="text-sm text-ink-500">No cancellations.</p>}<p className="mt-3 text-xs text-ink-500">{audit.filter((a) => a.action === 'Manager approval').length} manager approvals in the audit log.</p></div>
             </div>
           )}
 
@@ -154,8 +154,8 @@ export default function Reports() {
               <div className="p-4 pb-2"><SectionTitle icon={<Users size={18} />}>Sales by staff</SectionTitle></div>
               {staffRows.map((r) => (
                 <div key={r.s} className="flex items-center gap-3 border-t border-ink-50 px-4 py-3 text-[13px]">
-                  <Avatar name={r.s} /><span className="flex-1 font-semibold">{r.s}</span>
-                  <span className="text-ink-500">{r.n} bills</span><span className="w-24 text-right font-bold tabular">{inr(r.v)}</span>
+                  <Avatar name={r.s} /><span className="flex-1 font-medium">{r.s}</span>
+                  <span className="text-ink-500">{r.n} bills</span><span className="w-24 text-right font-medium tabular">{inr(r.v)}</span>
                 </div>
               ))}
             </div>
@@ -169,10 +169,10 @@ export default function Reports() {
                   const v = i === 0 ? gross : Math.round(gross * [0, 0.82, 0.57][i])
                   return (
                     <motion.div key={o.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }} className={cn('card p-4', i === 0 && 'ring-2 ring-brand-300')}>
-                      <div className="flex items-center justify-between"><div className="font-bold">{o.name}</div>{i === 0 ? <Badge tone="green" dot>Live</Badge> : <Badge>Sample</Badge>}</div>
-                      <div className="text-xs text-ink-400">{o.area}</div>
-                      <div className="mt-3 text-2xl font-extrabold tabular">{inr(v)}</div>
-                      <div className="mt-2 h-2 overflow-hidden rounded-full bg-ink-100"><motion.div initial={{ width: 0 }} animate={{ width: `${(v / Math.max(gross, 1)) * 100}%` }} transition={{ duration: 0.8 }} className="h-full rounded-full bg-brand-500" /></div>
+                      <div className="flex items-center justify-between"><div className="font-medium">{o.name}</div>{i === 0 ? <Badge tone="green" dot>Live</Badge> : <Badge>Sample</Badge>}</div>
+                      <div className="text-xs text-ink-500">{o.area}</div>
+                      <div className="mt-3 text-2xl font-medium tabular">{inr(v)}</div>
+                      <div className="mt-2 h-2 overflow-hidden rounded-full bg-ink-100"><motion.div initial={{ width: 0 }} animate={{ width: `${(v / Math.max(gross, 1)) * 100}%` }} transition={{ duration: 0.8 }} className="h-full rounded-full bg-brand-600" /></div>
                     </motion.div>
                   )
                 })}
@@ -189,8 +189,8 @@ function Row({ label, sub, value, total }: { label: string; sub?: string; value:
   const pct = total ? (value / total) * 100 : 0
   return (
     <div className="py-1.5 text-[13px]">
-      <div className="mb-1 flex justify-between"><span className="font-semibold">{label}{sub && <span className="ml-1.5 text-[11px] font-normal text-ink-400">{sub}</span>}</span><span className="font-bold tabular">{inr(value)}</span></div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-ink-100"><motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.7 }} className="h-full rounded-full bg-brand-500" /></div>
+      <div className="mb-1 flex justify-between"><span className="font-medium">{label}{sub && <span className="ml-1.5 text-[11px] font-normal text-ink-500">{sub}</span>}</span><span className="font-medium tabular">{inr(value)}</span></div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-ink-100"><motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.7 }} className="h-full rounded-full bg-brand-600" /></div>
     </div>
   )
 }

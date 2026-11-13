@@ -9,9 +9,9 @@ export const softSpring = { type: 'spring', stiffness: 300, damping: 30 } as con
 type BtnTone = 'primary' | 'secondary' | 'ghost' | 'danger' | 'soft' | 'dark'
 
 const tones: Record<BtnTone, string> = {
-  primary: 'bg-brand-500 text-white hover:bg-brand-600 shadow-(--shadow-glow) disabled:bg-brand-200 disabled:shadow-none',
-  secondary: 'bg-white text-ink-800 ring-1 ring-ink-200 hover:bg-ink-50 hover:ring-ink-300 disabled:text-ink-300',
-  ghost: 'text-ink-600 hover:bg-ink-100 hover:text-ink-900 disabled:text-ink-300',
+  primary: 'bg-brand-600 text-white hover:bg-brand-700 disabled:bg-brand-200 disabled:shadow-none',
+  secondary: 'bg-white text-ink-800 ring-1 ring-ink-900/10 hover:bg-ink-50 disabled:text-ink-400',
+  ghost: 'text-ink-600 hover:bg-ink-100 hover:text-ink-900 disabled:text-ink-400',
   danger: 'bg-rose-50 text-rose-600 ring-1 ring-rose-100 hover:bg-rose-100',
   soft: 'bg-brand-50 text-brand-700 hover:bg-brand-100 disabled:text-brand-300',
   dark: 'bg-brand-900 text-white hover:bg-brand-800 disabled:bg-ink-300'
@@ -29,7 +29,7 @@ export function Button({
       whileTap={rest.disabled ? undefined : { scale: 0.96 }}
       transition={spring}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-xl font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center gap-2 rounded-[10px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed',
         size === 'sm' && 'h-8 px-3 text-xs',
         size === 'md' && 'h-10 px-4 text-sm',
         size === 'lg' && 'h-12 px-5 text-[15px]',
@@ -71,7 +71,7 @@ export type BadgeTone = keyof typeof badgeTones
 
 export function Badge({ tone = 'gray', children, className, dot }: { tone?: BadgeTone; children: ReactNode; className?: string; dot?: boolean }) {
   return (
-    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset whitespace-nowrap', badgeTones[tone], className)}>
+    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset whitespace-nowrap', badgeTones[tone], className)}>
       {dot && <span className="size-1.5 rounded-full bg-current" />}
       {children}
     </span>
@@ -123,9 +123,9 @@ export function Segmented<T extends string>({
           <button
             key={o.value}
             onClick={() => onChange(o.value)}
-            className={cn('relative shrink-0 rounded-lg font-semibold transition-colors', size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-[13px]', active ? 'text-ink-900' : 'text-ink-500 hover:text-ink-800')}
+            className={cn('relative shrink-0 rounded-lg font-medium transition-colors', size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-[13px]', active ? 'text-ink-900' : 'text-ink-500 hover:text-ink-800')}
           >
-            {active && <motion.span layoutId={`seg-${id}`} transition={spring} className="absolute inset-0 rounded-lg bg-white shadow-sm ring-1 ring-ink-100" />}
+            {active && <motion.span layoutId={`seg-${id}`} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }} className="absolute inset-0 rounded-lg bg-white shadow-(--shadow-card) ring-1 ring-ink-900/8" />}
             <span className="relative flex items-center gap-1.5">
               {o.label}
               {o.count !== undefined && <span className={cn('tabular rounded-md px-1.5 text-[11px]', active ? 'bg-brand-50 text-brand-700' : 'bg-ink-200/70 text-ink-500')}>{o.count}</span>}
@@ -156,34 +156,25 @@ export function StatCard({
   index?: number
   sub?: string
 }) {
-  // Brand-only palette: basil green, saffron, deep green, ink. Red is kept for real problems only.
-  const t = {
-    green: { icon: 'bg-brand-500 text-white shadow-(--shadow-glow)', blob: 'bg-brand-400/15', bar: 'from-brand-400 to-brand-600' },
-    amber: { icon: 'bg-saffron-400 text-white shadow-[0_8px_20px_-6px_rgb(249_147_7/0.5)]', blob: 'bg-saffron-400/15', bar: 'from-saffron-400 to-saffron-500' },
-    blue: { icon: 'bg-brand-900 text-brand-300', blob: 'bg-brand-800/10', bar: 'from-brand-700 to-brand-900' },
-    violet: { icon: 'bg-brand-50 text-brand-700 ring-1 ring-brand-100', blob: 'bg-brand-200/25', bar: 'from-brand-200 to-brand-400' },
-    red: { icon: 'bg-rose-500 text-white', blob: 'bg-rose-400/12', bar: 'from-rose-400 to-rose-500' },
-    gray: { icon: 'bg-ink-900 text-white', blob: 'bg-ink-400/10', bar: 'from-ink-400 to-ink-700' }
-  }[tone]
+  // A stat is a label, a figure and its change. The icon is small and takes the text colour,
+  // except where the tone means something: saffron = needs attention, red = a problem.
+  const ic = { green: 'text-brand-600', amber: 'text-saffron-600', red: 'text-rose-600', blue: 'text-ink-500', violet: 'text-ink-500', gray: 'text-ink-500' }[tone]
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ ...softSpring, delay: index * 0.03 }}
-      whileHover={{ y: -2 }}
-      className="card relative flex items-center gap-3 overflow-hidden p-3.5 sm:p-4"
+      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1], delay: Math.min(index, 5) * 0.04 }}
+      className="card flex min-w-0 flex-col gap-1 p-4"
     >
-      <span aria-hidden className={cn('pointer-events-none absolute -top-8 -right-8 size-24 rounded-full', t.blob)} />
-      <span aria-hidden className={cn('pointer-events-none absolute right-4 bottom-0 left-4 h-0.5 rounded-full bg-gradient-to-r opacity-70', t.bar)} />
-      <div className={cn('relative grid size-10 shrink-0 place-items-center rounded-xl sm:size-11', t.icon)}>{icon}</div>
-      <div className="relative min-w-0 flex-1">
-        <div className="truncate text-xs font-semibold text-ink-500">{label}</div>
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <AnimatedNumber value={value} format={format} className="text-xl font-extrabold tracking-tight sm:text-[22px]" />
-          {delta !== undefined && <span className={cn('text-[11px] font-bold', delta >= 0 ? 'text-brand-600' : 'text-rose-500')}>{delta >= 0 ? '▲' : '▼'} {Math.abs(delta)}%</span>}
-        </div>
-        {sub && <div className="truncate text-[11px] text-ink-400">{sub}</div>}
+      <div className="flex items-center gap-2 text-[13px] text-ink-600">
+        <span className={cn('grid size-4 shrink-0 place-items-center [&>svg]:size-4', ic)}>{icon}</span>
+        <span className="truncate">{label}</span>
       </div>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <AnimatedNumber value={value} format={format} className="text-[26px] leading-8 font-medium text-ink-900" />
+        {delta !== undefined && <span className={cn('text-xs font-medium tabular', delta >= 0 ? 'text-brand-700' : 'text-rose-600')}>{delta >= 0 ? '+' : '−'}{Math.abs(delta)}% vs yesterday</span>}
+      </div>
+      {sub && <div className="truncate text-xs text-ink-500">{sub}</div>}
     </motion.div>
   )
 }
@@ -211,7 +202,7 @@ export function Modal({ open, onClose, title, children, wide, footer }: { open: 
           >
             <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-ink-200 sm:hidden" />
             <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
-              <div className="text-base font-bold">{title}</div>
+              <div className="text-base font-medium">{title}</div>
               <IconButton label="Close" onClick={onClose} className="size-8">
                 <X size={18} />
               </IconButton>
@@ -244,11 +235,11 @@ export function Drawer({ open, onClose, children }: { open: boolean; onClose: ()
 export function Empty({ icon, title, body, action }: { icon: ReactNode; title: string; body?: string; action?: ReactNode }) {
   return (
     <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-      <motion.div animate={{ y: [0, -5, 0] }} transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }} className="grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-500">
+      <motion.div animate={{ y: [0, -5, 0] }} transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }} className="grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-600">
         {icon}
       </motion.div>
-      <div className="mt-1 font-bold text-ink-800">{title}</div>
-      {body && <div className="max-w-60 text-xs text-ink-400">{body}</div>}
+      <div className="mt-1 font-medium text-ink-800">{title}</div>
+      {body && <div className="max-w-60 text-xs text-ink-500">{body}</div>}
       {action}
     </motion.div>
   )
@@ -257,8 +248,8 @@ export function Empty({ icon, title, body, action }: { icon: ReactNode; title: s
 export function SectionTitle({ icon, children, right }: { icon?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-2 text-[15px] font-bold text-ink-900">
-        {icon && <span className="text-brand-500">{icon}</span>}
+      <div className="flex items-center gap-2 text-[15px] font-medium text-ink-900">
+        {icon && <span className="text-ink-500 [&>svg]:size-4">{icon}</span>}
         {children}
       </div>
       {right}
@@ -268,7 +259,7 @@ export function SectionTitle({ icon, children, right }: { icon?: ReactNode; chil
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
-    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors', on ? 'bg-brand-500' : 'bg-ink-200')}>
+    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors', on ? 'bg-brand-600' : 'bg-ink-200')}>
       <motion.span layout transition={spring} className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow', on ? 'right-0.5' : 'left-0.5')} />
     </button>
   )
@@ -277,20 +268,20 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-semibold text-ink-500">{label}</span>
+      <span className="mb-1 block text-xs font-medium text-ink-500">{label}</span>
       {children}
     </label>
   )
 }
 
-export const inputCls = 'h-10 w-full rounded-xl bg-white px-3 text-sm ring-1 ring-ink-200 outline-none transition placeholder:text-ink-300 focus:ring-2 focus:ring-brand-400'
+export const inputCls = 'h-10 w-full rounded-xl bg-white px-3 text-sm ring-1 ring-ink-200 outline-none transition placeholder:text-ink-400 focus:ring-2 focus:ring-brand-400'
 
 export function Avatar({ name, className }: { name: string; className?: string }) {
   const initials = name.split(' ').map((p) => p[0]).slice(0, 2).join('')
-  const styles = ['bg-brand-100 text-brand-800', 'bg-saffron-100 text-saffron-600', 'bg-brand-900 text-brand-200', 'bg-brand-500 text-white']
+  const styles = ['bg-brand-100 text-brand-800', 'bg-ink-100 text-ink-700', 'bg-brand-900 text-brand-200', 'bg-brand-600 text-white']
   const k = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % styles.length
   return (
-    <span className={cn('grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold', styles[k], className)}>
+    <span className={cn('grid size-9 shrink-0 place-items-center rounded-full text-xs font-medium', styles[k], className)}>
       {initials}
     </span>
   )

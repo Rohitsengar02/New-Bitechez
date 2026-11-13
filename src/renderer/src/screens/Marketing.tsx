@@ -58,13 +58,13 @@ export default function Marketing() {
                   <div className="flex items-start gap-3">
                     <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#e7f8ee] text-[#16a34a]"><MessageCircle size={19} /></span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 font-bold">{a.name}<Badge tone={a.type === 'Utility' ? 'blue' : 'violet'}>{a.type}</Badge></div>
-                      <div className="text-xs text-ink-400">When: {a.trigger} · ~₹{RATE[a.type]}/msg</div>
+                      <div className="flex items-center gap-2 font-medium">{a.name}<Badge tone={a.type === 'Utility' ? 'blue' : 'violet'}>{a.type}</Badge></div>
+                      <div className="text-xs text-ink-500">When: {a.trigger} · ~₹{RATE[a.type]}/msg</div>
                     </div>
                     <Toggle on={a.enabled} onChange={() => ops.toggleAutomation(a.id)} label={a.name} />
                   </div>
                   <div className="mt-3 rounded-xl rounded-tl-sm bg-[#dcf8c6] p-3 text-[13px] text-ink-800">{fillTemplate(a.template, { name: 'Aarav', bill: 'T1/26-27/000123', amount: 1240, table: 'T4', status: 'ready', item: 'Paneer', stock: '2 kg', min: '5 kg', orders: 48, time: '8:30 PM' })}</div>
-                  <div className="mt-3 flex items-center justify-between text-xs"><span className="text-ink-400">{a.sent} prepared</span><Button size="sm" tone="ghost" onClick={() => setTpl(a)}><Pencil size={13} /> Edit message</Button></div>
+                  <div className="mt-3 flex items-center justify-between text-xs"><span className="text-ink-500">{a.sent} prepared</span><Button size="sm" tone="ghost" onClick={() => setTpl(a)}><Pencil size={13} /> Edit message</Button></div>
                 </motion.div>
               ))}
             </div>
@@ -77,10 +77,10 @@ export default function Marketing() {
                 <div key={m.id} className="flex items-start gap-3 border-t border-ink-50 px-4 py-3 text-[13px] first:border-0">
                   <span className={cn('mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg', m.status === 'scheduled' ? 'bg-brand-50 text-brand-600' : 'bg-[#e7f8ee] text-[#16a34a]')}>{m.status === 'scheduled' ? <Clock size={15} /> : <CheckCheck size={15} />}</span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{m.name}</span><span className="text-xs text-ink-400">{m.to}</span><Badge tone="gray">{m.automation}</Badge></div>
+                    <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{m.name}</span><span className="text-xs text-ink-500">{m.to}</span><Badge tone="gray">{m.automation}</Badge></div>
                     <div className="mt-0.5 text-ink-600">{m.text}</div>
                   </div>
-                  <div className="text-right text-[11px] text-ink-400"><Badge tone={m.status === 'scheduled' ? 'blue' : 'amber'}>{m.status === 'scheduled' ? `at ${new Date(m.sendAt!).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : 'waiting for API'}</Badge><div className="mt-1">{ago(m.at)}</div></div>
+                  <div className="text-right text-[11px] text-ink-500"><Badge tone={m.status === 'scheduled' ? 'blue' : 'amber'}>{m.status === 'scheduled' ? `at ${new Date(m.sendAt!).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : 'waiting for API'}</Badge><div className="mt-1">{ago(m.at)}</div></div>
                 </div>
               ))}
             </div>
@@ -106,8 +106,8 @@ export default function Marketing() {
                 {ops.campaigns.length === 0 && <div className="card"><Empty icon={<Megaphone size={26} />} title="No campaigns yet" body="Win back inactive guests or announce a new dish." /></div>}
                 {ops.campaigns.map((c) => (
                   <motion.div key={c.id} layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="card p-4">
-                    <div className="flex items-center justify-between"><div className="font-bold">{c.name}</div><Badge tone="amber">{c.status}</Badge></div>
-                    <div className="text-xs text-ink-400">{c.segment} · {c.recipients} recipients · {ago(c.at)}</div>
+                    <div className="flex items-center justify-between"><div className="font-medium">{c.name}</div><Badge tone="amber">{c.status}</Badge></div>
+                    <div className="text-xs text-ink-500">{c.segment} · {c.recipients} recipients · {ago(c.at)}</div>
                     <div className="mt-2 text-[13px] text-ink-600">{c.template}</div>
                   </motion.div>
                 ))}
@@ -122,14 +122,14 @@ export default function Marketing() {
                 {ops.giftCards.map((x, i) => (
                   <motion.div key={x.id} initial={{ opacity: 0, rotateX: -20 }} animate={{ opacity: 1, rotateX: 0 }} transition={{ delay: i * 0.05 }} className={cn('relative overflow-hidden rounded-3xl p-5 text-white shadow-(--shadow-lift)', x.kind === 'Wallet' ? 'bg-gradient-to-br from-ink-800 to-ink-900' : 'bg-gradient-to-br from-brand-500 to-brand-800')}>
                     <div className="absolute -top-10 -right-10 size-36 rounded-full bg-white/10" />
-                    <div className="flex items-center justify-between"><span className="text-sm font-extrabold">BiteChez</span><span className="flex items-center gap-1 text-xs opacity-80">{x.kind === 'Wallet' ? <Wallet size={13} /> : <Gift size={13} />}{x.kind}</span></div>
-                    <div className="mt-6 text-3xl font-extrabold tabular">{inr(x.balance)}</div>
+                    <div className="flex items-center justify-between"><span className="text-sm font-medium">BiteChez</span><span className="flex items-center gap-1 text-xs opacity-80">{x.kind === 'Wallet' ? <Wallet size={13} /> : <Gift size={13} />}{x.kind}</span></div>
+                    <div className="mt-6 text-3xl font-medium tabular">{inr(x.balance)}</div>
                     <div className="text-xs opacity-70">of {inr(x.initial)} · expires {x.expires}</div>
                     <div className="mt-4 flex items-end justify-between">
-                      <div><div className="text-sm font-semibold">{x.holder}</div><div className="font-mono text-xs opacity-80">{x.code}</div></div>
+                      <div><div className="text-sm font-medium">{x.holder}</div><div className="font-mono text-xs opacity-80">{x.code}</div></div>
                       <div className="flex gap-1.5">
-                        <button onClick={() => setRedeem({ id: x.id, amt: '', mode: 'redeem' })} className="rounded-lg bg-white/20 px-2.5 py-1 text-xs font-bold hover:bg-white/30">Redeem</button>
-                        <button onClick={() => setRedeem({ id: x.id, amt: '', mode: 'topup' })} className="rounded-lg bg-white/20 px-2.5 py-1 text-xs font-bold hover:bg-white/30">Top up</button>
+                        <button onClick={() => setRedeem({ id: x.id, amt: '', mode: 'redeem' })} className="rounded-lg bg-white/20 px-2.5 py-1 text-xs font-medium hover:bg-white/30">Redeem</button>
+                        <button onClick={() => setRedeem({ id: x.id, amt: '', mode: 'topup' })} className="rounded-lg bg-white/20 px-2.5 py-1 text-xs font-medium hover:bg-white/30">Top up</button>
                       </div>
                     </div>
                   </motion.div>
@@ -145,10 +145,10 @@ export default function Marketing() {
                 {ops.coupons.map((c, i) => (
                   <motion.div key={c.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} className={cn('card relative overflow-hidden p-4', !c.active && 'opacity-60')}>
                     <div className="absolute top-1/2 -left-3 size-6 -translate-y-1/2 rounded-full bg-ink-50" /><div className="absolute top-1/2 -right-3 size-6 -translate-y-1/2 rounded-full bg-ink-50" />
-                    <div className="flex items-center justify-between"><span className="rounded-lg border-2 border-dashed border-saffron-400 px-2 py-0.5 font-mono text-sm font-extrabold text-saffron-600">{c.code}</span><Toggle on={c.active} onChange={(v) => ops.upsertCoupon({ ...c, active: v })} label={c.code} /></div>
-                    <div className="mt-3 text-2xl font-extrabold">{c.kind === 'percent' ? `${c.value}% off` : `${inr(c.value)} off`}</div>
-                    <div className="text-xs text-ink-400">{c.minBill ? `On bills over ${inr(c.minBill)}` : 'No minimum'}{c.happyHour ? ` · ${c.happyHour}` : ''}</div>
-                    <div className="mt-3 flex justify-between border-t border-dashed border-ink-200 pt-2 text-xs"><span className="text-ink-400">Valid till {c.validTill}</span><button onClick={() => setCp(c)} className="font-semibold text-brand-600">Edit · {c.uses} uses</button></div>
+                    <div className="flex items-center justify-between"><span className="rounded-lg border-2 border-dashed border-saffron-400 px-2 py-0.5 font-mono text-sm font-medium text-saffron-600">{c.code}</span><Toggle on={c.active} onChange={(v) => ops.upsertCoupon({ ...c, active: v })} label={c.code} /></div>
+                    <div className="mt-3 text-2xl font-medium">{c.kind === 'percent' ? `${c.value}% off` : `${inr(c.value)} off`}</div>
+                    <div className="text-xs text-ink-500">{c.minBill ? `On bills over ${inr(c.minBill)}` : 'No minimum'}{c.happyHour ? ` · ${c.happyHour}` : ''}</div>
+                    <div className="mt-3 flex justify-between border-t border-dashed border-ink-200 pt-2 text-xs"><span className="text-ink-500">Valid till {c.validTill}</span><button onClick={() => setCp(c)} className="font-medium text-brand-600">Edit · {c.uses} uses</button></div>
                   </motion.div>
                 ))}
               </div>
@@ -161,7 +161,7 @@ export default function Marketing() {
         {tpl && (
           <>
             <textarea rows={4} className={cn(inputCls, 'h-auto py-2')} value={tpl.template} onChange={(e) => setTpl({ ...tpl, template: e.target.value })} />
-            <p className="mt-1 text-xs text-ink-400">Placeholders: {'{name} {bill} {amount} {table} {status} {item} {stock} {min}'}</p>
+            <p className="mt-1 text-xs text-ink-500">Placeholders: {'{name} {bill} {amount} {table} {status} {item} {stock} {min}'}</p>
             <Button tone="primary" className="mt-3 w-full" onClick={() => (ops.setTemplate(tpl.id, tpl.template), setTpl(null))}>Save</Button>
           </>
         )}
@@ -178,7 +178,7 @@ export default function Marketing() {
       <Modal open={!!redeem} onClose={() => setRedeem(null)} title={redeem?.mode === 'topup' ? 'Top up' : 'Redeem'}>
         {redeem && (
           <>
-            <input autoFocus className={cn(inputCls, 'h-12 text-lg font-bold')} inputMode="numeric" placeholder="Amount ₹" value={redeem.amt} onChange={(e) => setRedeem({ ...redeem, amt: e.target.value.replace(/\D/g, '') })} />
+            <input autoFocus className={cn(inputCls, 'h-12 text-lg font-medium')} inputMode="numeric" placeholder="Amount ₹" value={redeem.amt} onChange={(e) => setRedeem({ ...redeem, amt: e.target.value.replace(/\D/g, '') })} />
             <Button tone="primary" className="mt-3 w-full" disabled={!Number(redeem.amt)} onClick={() => {
               const amt = Number(redeem.amt)
               if (redeem.mode === 'topup') ops.topUpCard(redeem.id, amt)
@@ -193,7 +193,7 @@ export default function Marketing() {
       <Modal open={!!cp} onClose={() => setCp(null)} title={cp?.code || 'New coupon'}>
         {cp && (
           <div className="space-y-3">
-            <Field label="Code"><input className={cn(inputCls, 'font-mono uppercase')} value={cp.code} onChange={(e) => setCp({ ...cp, code: e.target.value.toUpperCase().replace(/\s/g, '') })} /></Field>
+            <Field label="Code"><input className={cn(inputCls, 'font-mono')} value={cp.code} onChange={(e) => setCp({ ...cp, code: e.target.value.toUpperCase().replace(/\s/g, '') })} /></Field>
             <Segmented id="cpk" value={cp.kind} onChange={(kind) => setCp({ ...cp, kind })} options={[{ value: 'percent', label: '% off' }, { value: 'flat', label: '₹ off' }]} />
             <div className="grid grid-cols-2 gap-2">
               <Field label="Value"><input className={inputCls} inputMode="numeric" value={cp.value} onChange={(e) => setCp({ ...cp, value: Number(e.target.value.replace(/\D/g, '')) })} /></Field>

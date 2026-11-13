@@ -79,7 +79,7 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
 
 const tint: Record<string, string> = {
   brand: 'bg-brand-50 text-brand-600',
-  amber: 'bg-saffron-50 text-saffron-600',
+  amber: 'bg-ink-100 text-ink-700',
   blue: 'bg-brand-50 text-brand-600',
   violet: 'bg-ink-50 text-ink-600',
   gray: 'bg-ink-100 text-ink-600'
@@ -103,18 +103,18 @@ export default function Tools() {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ delay: Math.min(i * 0.02, 0.25) }}
-      whileHover={{ y: -3 }}
+     
       whileTap={{ scale: 0.97 }}
       onClick={() => (t.screen ? go(t.screen, t.tab) : setOpen(t))}
       className="card group relative flex cursor-pointer items-center gap-3 p-3.5 transition-shadow hover:shadow-(--shadow-lift)"
     >
       <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl transition-transform group-hover:scale-110', tint[t.color])}><t.icon size={20} /></span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-[13.5px] font-bold">{t.name}{t.isNew && <Badge tone="amber" className="!text-[9px]">NEW</Badge>}</span>
-        <span className="block truncate text-xs text-ink-400">{t.desc}</span>
+        <span className="flex items-center gap-1.5 text-[13.5px] font-medium">{t.name}{t.isNew && <Badge tone="amber" className="!text-[9px]">NEW</Badge>}</span>
+        <span className="block truncate text-xs text-ink-500">{t.desc}</span>
       </span>
       <button onClick={(e) => (e.stopPropagation(), setPins(pins.includes(t.id) ? pins.filter((p) => p !== t.id) : [...pins, t.id]))} className="grid size-8 place-items-center rounded-lg opacity-60 transition hover:bg-ink-100 hover:opacity-100" aria-label="Pin">
-        <Star size={15} className={pins.includes(t.id) ? 'fill-saffron-400 text-saffron-400' : 'text-ink-300'} />
+        <Star size={15} className={pins.includes(t.id) ? 'fill-brand-600 text-brand-600' : 'text-ink-400'} />
       </button>
     </motion.div>
   )
@@ -122,14 +122,14 @@ export default function Tools() {
   return (
     <Page title="More tools" subtitle="Everything else that runs the restaurant. Star a tool to pin it to the top.">
       <div className="relative mb-5 max-w-xl">
-        <Search size={17} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-400" />
+        <Search size={17} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-500" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tools…" className={cn(inputCls, 'h-11 pl-10 shadow-(--shadow-card)')} />
       </div>
 
       <AnimatePresence>
         {pinned.length > 0 && (
           <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mb-5">
-            <h2 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-ink-500"><Star size={14} className="fill-saffron-400 text-saffron-400" /> Pinned</h2>
+            <h2 className="mb-2 flex items-center gap-1.5 text-sm font-medium text-ink-500"><Star size={14} className="fill-brand-600 text-brand-600" /> Pinned</h2>
             <motion.div layout className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               <AnimatePresence mode="popLayout">{pinned.map((t, i) => tile(t, i))}</AnimatePresence>
             </motion.div>
@@ -142,7 +142,7 @@ export default function Tools() {
         if (!ts.length) return null
         return (
           <section key={g.name} className="mb-5">
-            <h2 className="mb-2 text-sm font-bold text-ink-500">{g.name}</h2>
+            <h2 className="mb-2 text-sm font-medium text-ink-500">{g.name}</h2>
             <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{ts.map((t, i) => tile(t, i))}</div>
           </section>
         )
@@ -150,16 +150,16 @@ export default function Tools() {
 
       {(!q || 'integrations'.includes(q.toLowerCase())) && (
         <section className="mb-5">
-          <h2 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-ink-500"><Plug size={14} /> Integrations</h2>
+          <h2 className="mb-2 flex items-center gap-1.5 text-sm font-medium text-ink-500"><Plug size={14} /> Integrations</h2>
           <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
             {ints.map((x, i) => (
-              <motion.button key={x.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -2 }} onClick={() => go('settings', 'integrations')} className="card flex items-center gap-3 p-3.5 text-left">
-                <span className="grid size-10 place-items-center rounded-xl bg-brand-900 text-sm font-extrabold text-brand-200">{x.name[0]}</span>
+              <motion.button key={x.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} onClick={() => go('settings', 'integrations')} className="card flex items-center gap-3 p-3.5 text-left">
+                <span className="grid size-10 place-items-center rounded-xl bg-brand-900 text-sm font-medium text-brand-200">{x.name[0]}</span>
                 <span className="flex-1">
-                  <span className="block text-[13.5px] font-bold">{x.name}</span>
-                  <span className={cn('text-xs font-semibold', x.enabled ? 'text-brand-600' : 'text-ink-400')}>{x.enabled ? 'Keys saved' : 'Not connected'}</span>
+                  <span className="block text-[13.5px] font-medium">{x.name}</span>
+                  <span className={cn('text-xs font-medium', x.enabled ? 'text-brand-600' : 'text-ink-500')}>{x.enabled ? 'Keys saved' : 'Not connected'}</span>
                 </span>
-                <span className="text-xs font-semibold text-brand-600">{x.enabled ? 'Edit' : 'Set up'}</span>
+                <span className="text-xs font-medium text-brand-600">{x.enabled ? 'Edit' : 'Set up'}</span>
               </motion.button>
             ))}
           </div>
@@ -169,7 +169,7 @@ export default function Tools() {
       <section className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
         <span className="grid size-11 place-items-center rounded-xl bg-ink-900 text-white"><Database size={20} /></span>
         <div className="flex-1">
-          <div className="font-bold">Backup & data</div>
+          <div className="font-medium">Backup & data</div>
           <div className="text-xs text-ink-500">Everything is saved in the local database on this terminal. Download a backup or restore one from Settings.</div>
         </div>
         <div className="flex flex-wrap gap-2">

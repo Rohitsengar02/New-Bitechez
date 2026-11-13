@@ -1,30 +1,31 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'motion/react'
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Flame, Bike, ConciergeBell, IndianRupee, TrendingUp, BarChart3, PieChart as PieIcon, Trophy, PackageX, Sparkles, Receipt, ArrowRight } from 'lucide-react'
 import { usePos, totals, type Channel } from '@/store/pos'
 import { StatCard, SectionTitle, Segmented, Badge, VegDot, Button } from '@/components/ui'
 import { inr, compactInr, clock, cn } from '@/lib/format'
+import { ItemMark } from '@/components/ItemMark'
 
 const channelColors: Record<Channel, string> = {
-  'Dine In': '#0fb866',
-  Takeaway: '#f99307',
-  Delivery: '#0b4d31',
-  Swiggy: '#fb923c',
-  Zomato: '#f43f5e',
-  QR: '#ffb02e'
+  'Dine In': '#0e7f4b',
+  Takeaway: '#0a4029',
+  Delivery: '#9b9b94',
+  Swiggy: '#6f6f68',
+  Zomato: '#3c3c37',
+  QR: '#3fae74'
 }
 
 function ChartTip({ active, payload, label }: { active?: boolean; payload?: { name: string; value: number; color: string }[]; label?: string }) {
   if (!active || !payload?.length) return null
   return (
     <div className="rounded-xl bg-ink-900 px-3 py-2 text-xs text-white shadow-xl">
-      <div className="mb-1 font-bold text-ink-300">{label}</div>
+      <div className="mb-1 font-medium text-ink-400">{label}</div>
       {payload.map((p) => (
         <div key={p.name} className="flex items-center gap-2">
           <span className="size-2 rounded-full" style={{ background: p.color }} />
           <span className="capitalize">{p.name}</span>
-          <span className="ml-auto pl-3 font-bold">{typeof p.value === 'number' && p.value > 500 ? inr(p.value) : p.value}</span>
+          <span className="ml-auto pl-3 font-medium">{typeof p.value === 'number' && p.value > 500 ? inr(p.value) : p.value}</span>
         </div>
       ))}
     </div>
@@ -107,10 +108,10 @@ export default function Dashboard() {
           <SectionTitle
             icon={<TrendingUp size={18} />}
             right={
-              <div className="flex items-center gap-3 text-xs font-semibold">
+              <div className="flex items-center gap-3 text-xs font-medium">
                 <Badge tone={data.delta >= 0 ? 'green' : 'red'}>{data.delta >= 0 ? '+' : ''}{data.delta}%</Badge>
-                <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-brand-500" />Today</span>
-                <span className="hidden items-center gap-1.5 text-ink-400 sm:flex"><span className="h-0.5 w-3 rounded bg-brand-400" />Yesterday</span>
+                <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-brand-600" />Today</span>
+                <span className="hidden items-center gap-1.5 text-ink-500 sm:flex"><span className="h-0.5 w-3 rounded bg-ink-300" />Yesterday</span>
               </div>
             }
           >
@@ -121,16 +122,16 @@ export default function Dashboard() {
               <AreaChart data={data.hourly} margin={{ left: -12, right: 8, top: 6 }}>
                 <defs>
                   <linearGradient id="gToday" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#0fb866" stopOpacity={0.3} />
-                    <stop offset="100%" stopColor="#0fb866" stopOpacity={0} />
+                    <stop offset="0%" stopColor="#0e7f4b" stopOpacity={0.14} />
+                    <stop offset="100%" stopColor="#0e7f4b" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid vertical={false} stroke="#e9edeb" strokeDasharray="4 4" />
-                <XAxis dataKey="hour" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} interval="preserveStartEnd" />
-                <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} tickFormatter={compactInr} width={52} />
-                <Tooltip content={<ChartTip />} cursor={{ stroke: '#0fb866', strokeDasharray: '4 4' }} />
-                <Area type="monotone" dataKey="yesterday" stroke="#f99307" strokeWidth={2} strokeDasharray="5 5" fill="none" animationDuration={600} />
-                <Area type="monotone" dataKey="today" stroke="#0fb866" strokeWidth={3} fill="url(#gToday)" animationDuration={700} activeDot={{ r: 6, strokeWidth: 3, stroke: '#fff' }} connectNulls={false} />
+                <CartesianGrid vertical={false} stroke="#efefec" />
+                <XAxis dataKey="hour" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#6f6f68', fontFamily: 'JetBrains Mono Variable' }} interval="preserveStartEnd" />
+                <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#6f6f68', fontFamily: 'JetBrains Mono Variable' }} tickFormatter={compactInr} width={52} />
+                <Tooltip content={<ChartTip />} cursor={{ stroke: '#c9c9c3' }} />
+                <Area type="monotone" dataKey="yesterday" stroke="#c9c9c3" strokeWidth={1.5} strokeDasharray="4 4" fill="none" animationDuration={600} />
+                <Area type="monotone" dataKey="today" stroke="#0e7f4b" strokeWidth={2} fill="url(#gToday)" animationDuration={700} activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} connectNulls={false} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -143,14 +144,14 @@ export default function Dashboard() {
           <div className="h-56 min-h-0 xl:h-auto xl:flex-1">
             <ResponsiveContainer>
               <BarChart data={data.weekly} margin={{ left: -24, right: 4, top: 10 }} barGap={3}>
-                <CartesianGrid vertical={false} stroke="#e9edeb" strokeDasharray="4 4" />
-                <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} />
-                <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} />
-                <Tooltip content={<ChartTip />} cursor={{ fill: '#f4f6f5', radius: 8 }} />
-                {range === 'week' && <Bar dataKey="last week" fill="#ffeac6" radius={[6, 6, 6, 6]} animationDuration={500} />}
-                <Bar dataKey="this week" radius={[6, 6, 6, 6]} animationDuration={600}>
+                <CartesianGrid vertical={false} stroke="#efefec" />
+                <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#6f6f68', fontFamily: 'JetBrains Mono Variable' }} />
+                <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#6f6f68', fontFamily: 'JetBrains Mono Variable' }} />
+                <Tooltip content={<ChartTip />} cursor={{ fill: '#f7f7f5' }} />
+                {range === 'week' && <Bar dataKey="last week" fill="#e3e3df" radius={[4, 4, 0, 0]} animationDuration={500} />}
+                <Bar dataKey="this week" radius={[4, 4, 0, 0]} animationDuration={600}>
                   {data.weekly.map((d) => (
-                    <Cell key={d.day} fill={d.day === 'Fri' ? '#059652' : '#6ce6a5'} />
+                    <Cell key={d.day} fill={d.day === ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date().getDay()] ? '#0e7f4b' : '#c9c9c3'} />
                   ))}
                 </Bar>
               </BarChart>
@@ -159,39 +160,20 @@ export default function Dashboard() {
         </motion.div>
 
         <motion.div {...enter(0.11)} className={cn(card, 'xl:col-span-3')}>
-          <SectionTitle icon={<PieIcon size={18} />}>Channel split</SectionTitle>
-          <div className="flex min-h-0 flex-1 items-center gap-4">
-            <div className="relative size-28 shrink-0 2xl:size-32">
-              <ResponsiveContainer>
-                <PieChart>
-                  <Pie data={data.channels} dataKey="value" nameKey="name" innerRadius={42} outerRadius={62} paddingAngle={3} cornerRadius={6} stroke="none" animationDuration={600}>
-                    {data.channels.map((c) => (
-                      <Cell key={c.name} fill={channelColors[c.name as Channel]} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
-                <div>
-                  <div className="text-[10px] font-semibold text-ink-400">TOTAL</div>
-                  <div className="text-sm font-extrabold tabular">{compactInr(totalCh)}</div>
+          <SectionTitle icon={<PieIcon size={18} />} right={<span className="text-[13px] text-ink-500 tabular">{compactInr(totalCh)} total</span>}>Channel split</SectionTitle>
+          <div className="scroll-thin flex min-h-0 flex-1 flex-col justify-center gap-2.5 overflow-y-auto">
+            {data.channels.map((c, i) => (
+              <div key={c.name} className="text-[13px]">
+                <div className="mb-1 flex items-center gap-2">
+                  <span className="text-ink-700">{c.name}</span>
+                  <span className="ml-auto text-ink-500 tabular">{compactInr(c.value)}</span>
+                  <span className="w-9 text-right font-medium tabular">{Math.round((c.value / totalCh) * 100)}%</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-ink-100">
+                  <motion.div initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} style={{ width: `${(c.value / totalCh) * 100}%`, transformOrigin: 'left' }} className={cn('h-full rounded-full', i === 0 ? 'bg-brand-600' : 'bg-ink-300')} />
                 </div>
               </div>
-            </div>
-            <div className="w-full flex-1 space-y-1.5">
-              {data.channels.map((c) => (
-                <div key={c.name} className="text-xs">
-                  <div className="mb-0.5 flex items-center gap-2">
-                    <span className="size-2 rounded-full" style={{ background: channelColors[c.name as Channel] }} />
-                    <span className="font-semibold">{c.name}</span>
-                    <span className="ml-auto font-bold tabular">{Math.round((c.value / totalCh) * 100)}%</span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-ink-100">
-                    <motion.div initial={{ width: 0 }} animate={{ width: `${(c.value / totalCh) * 100}%` }} transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }} className="h-full rounded-full" style={{ background: channelColors[c.name as Channel] }} />
-                  </div>
-                </div>
-              ))}
-            </div>
+            ))}
           </div>
         </motion.div>
 
@@ -200,13 +182,13 @@ export default function Dashboard() {
           <div className="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto">
             {data.top.map(({ item, qty }, i) => (
               <div key={item.id} className="flex items-center gap-3">
-                <span className="w-3 text-xs font-bold text-ink-300">{i + 1}</span>
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl text-lg" style={{ background: `hsl(${item.hue} 90% 94%)` }}>{item.emoji}</span>
+                <span className="w-3 text-xs font-medium text-ink-400">{i + 1}</span>
+                <ItemMark item={item} size="sm" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 truncate text-[13px] font-semibold"><VegDot veg={item.veg} />{item.name}</div>
-                  <div className="text-[11px] text-ink-400">{inr(item.price)}</div>
+                  <div className="flex items-center gap-1.5 truncate text-[13px] font-medium"><VegDot veg={item.veg} />{item.name}</div>
+                  <div className="text-[11px] text-ink-500">{inr(item.price)}</div>
                 </div>
-                <span className="text-sm font-bold tabular">{qty}</span>
+                <span className="text-sm font-medium tabular">{qty}</span>
               </div>
             ))}
           </div>
@@ -219,19 +201,19 @@ export default function Dashboard() {
           <div className="scroll-thin grid min-h-0 flex-1 content-start gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-1">
             {lowStock.map((m) => (
               <div key={m.id} className="flex items-center gap-3 rounded-xl bg-rose-50/60 p-2 ring-1 ring-rose-100">
-                <span className="text-lg">{m.emoji}</span>
+                <ItemMark item={m} size="sm" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-semibold">{m.name}</div>
+                  <div className="truncate text-[13px] font-medium">{m.name}</div>
                   <div className="h-1 overflow-hidden rounded-full bg-rose-100">
                     <div style={{ width: `${(m.stock / 20) * 100}%` }} className="h-full bg-rose-400" />
                   </div>
                 </div>
-                <span className="text-xs font-bold text-rose-600 tabular">{m.stock}</span>
+                <span className="text-xs font-medium text-rose-600 tabular">{m.stock}</span>
               </div>
             ))}
           </div>
-          <button onClick={() => go('ai')} className="mt-2 flex items-center gap-2 rounded-xl bg-gradient-to-br from-brand-50 to-saffron-50 p-2.5 text-left text-xs font-semibold text-ink-700 ring-1 ring-brand-100 hover:ring-brand-300">
-            <Sparkles size={15} className="shrink-0 text-brand-500" /> Stock forecast and menu insights <ArrowRight size={13} className="ml-auto" />
+          <button onClick={() => go('ai')} className="mt-2 flex items-center gap-2 rounded-xl bg-ink-50 p-2.5 text-left text-xs font-medium text-ink-700 ring-1 ring-brand-100 hover:ring-brand-300">
+            <Sparkles size={15} className="shrink-0 text-brand-600" /> Stock forecast and menu insights <ArrowRight size={13} className="ml-auto" />
           </button>
         </motion.div>
 
@@ -241,7 +223,7 @@ export default function Dashboard() {
           </SectionTitle>
           <div className="scroll-thin -mx-2 min-h-0 flex-1 overflow-auto">
             <table className="w-full min-w-[520px] text-left text-[13px]">
-              <thead className="sticky top-0 bg-white text-[11px] font-bold tracking-wide text-ink-400 uppercase">
+              <thead className="sticky top-0 bg-white text-[11px] font-medium text-ink-500">
                 <tr>
                   <th className="px-2 py-1.5">Bill</th>
                   <th className="px-2 py-1.5">Channel</th>
@@ -253,13 +235,13 @@ export default function Dashboard() {
               <tbody>
                 {data.recent.map((o) => (
                   <tr key={o.id} className="border-t border-ink-100 transition-colors hover:bg-ink-50/70">
-                    <td className="px-2 py-2 font-semibold tabular">{o.billNo}</td>
+                    <td className="px-2 py-2 font-mono text-xs text-ink-700">{o.billNo}</td>
                     <td className="px-2 py-2">
-                      <span className="inline-flex items-center gap-1.5 font-medium"><span className="size-2 rounded-full" style={{ background: channelColors[o.channel] }} />{o.channel}{o.tableId && <span className="text-ink-400">· {o.tableId}</span>}</span>
+                      <span className="inline-flex items-center gap-1.5 font-medium"><span className="size-2 rounded-full" style={{ background: channelColors[o.channel] }} />{o.channel}{o.tableId && <span className="text-ink-500">· {o.tableId}</span>}</span>
                     </td>
                     <td className="max-w-48 truncate px-2 py-2 text-ink-500">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}</td>
-                    <td className="px-2 py-2"><Badge tone={o.payMode === 'Cash' ? 'amber' : o.payMode === 'Card' ? 'violet' : 'blue'}>{o.payMode}</Badge> <span className="text-xs text-ink-400">{clock(o.paidAt!)}</span></td>
-                    <td className="px-2 py-2 text-right font-bold tabular">{inr(totals(o.lines).total)}</td>
+                    <td className="px-2 py-2"><Badge tone={o.payMode === 'Cash' ? 'amber' : o.payMode === 'Card' ? 'violet' : 'blue'}>{o.payMode}</Badge> <span className="text-xs text-ink-500">{clock(o.paidAt!)}</span></td>
+                    <td className="px-2 py-2 text-right font-medium tabular">{inr(totals(o.lines).total)}</td>
                   </tr>
                 ))}
               </tbody>

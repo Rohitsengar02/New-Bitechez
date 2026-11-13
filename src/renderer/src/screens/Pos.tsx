@@ -9,6 +9,7 @@ import { categories, floors, type MenuItem, type CategoryId } from '@/data/seed'
 import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, spring, softSpring, inputCls } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
 import { tableState } from '@/store/pos'
+import { ItemMark, CatIcon } from '@/components/ItemMark'
 
 type Cat = CategoryId | 'all' | 'fav'
 
@@ -31,27 +32,24 @@ function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuIte
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ ...softSpring, delay: Math.min(index * 0.015, 0.2) }}
-      whileHover={out ? undefined : { y: -3 }}
       whileTap={out ? undefined : { scale: 0.97 }}
       onClick={add}
       className={cn('group relative cursor-pointer overflow-hidden rounded-2xl bg-white p-2 shadow-(--shadow-card) ring-1 transition-shadow hover:shadow-(--shadow-lift)', qtyInCart ? 'ring-2 ring-brand-400' : 'ring-ink-100', out && 'cursor-not-allowed opacity-50 grayscale')}
     >
-      <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl" style={{ background: `radial-gradient(circle at 50% 60%, hsl(${item.hue} 95% 90%), hsl(${item.hue} 80% 96%))` }}>
-        <motion.span className="text-5xl drop-shadow-md select-none sm:text-[54px]" whileHover={{ scale: 1.12, rotate: -6 }} transition={spring}>
-          {item.emoji}
-        </motion.span>
+      <div className="relative grid aspect-[16/9] place-items-center overflow-hidden rounded-xl bg-ink-50 ring-1 ring-ink-900/6">
+        <span className="font-mono text-2xl font-medium text-ink-700 select-none">{item.code}</span>
         {item.tag && <Badge tone={tagTone[item.tag]} className="absolute top-1.5 left-1.5 !text-[10px]">{item.tag}</Badge>}
         <button onClick={(e) => (e.stopPropagation(), onFav())} className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-white/80 backdrop-blur" aria-label="Favourite">
           <motion.span animate={{ scale: fav ? [1, 1.35, 1] : 1 }} transition={{ duration: 0.3 }}>
-            <Heart size={14} className={fav ? 'fill-rose-500 text-rose-500' : 'text-ink-400'} />
+            <Heart size={14} className={fav ? 'fill-rose-500 text-rose-500' : 'text-ink-500'} />
           </motion.span>
         </button>
-        {(item.variants || item.addOns) && <span className="absolute bottom-1.5 left-1.5 rounded-md bg-white/85 px-1.5 py-0.5 text-[9.5px] font-bold text-ink-600 backdrop-blur">Customisable</span>}
-        {item.stock <= 6 && !out && <span className="absolute right-1.5 bottom-1.5 rounded-md bg-rose-500 px-1.5 py-0.5 text-[9.5px] font-bold text-white">{item.stock} left</span>}
-        {out && <span className="absolute inset-x-0 bottom-0 bg-ink-900/70 py-1 text-center text-[10px] font-bold text-white">OUT OF STOCK</span>}
+        {(item.variants || item.addOns) && <span className="absolute bottom-1.5 left-1.5 rounded-md bg-white/85 px-1.5 py-0.5 text-[9.5px] font-medium text-ink-600 backdrop-blur">Customisable</span>}
+        {item.stock <= 6 && !out && <span className="absolute right-1.5 bottom-1.5 rounded-md bg-rose-500 px-1.5 py-0.5 text-[9.5px] font-medium text-white">{item.stock} left</span>}
+        {out && <span className="absolute inset-x-0 bottom-0 bg-ink-900/70 py-1 text-center text-[10px] font-medium text-white">OUT OF STOCK</span>}
         <AnimatePresence>
           {qtyInCart > 0 && (
-            <motion.span key="q" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring} className="tabular absolute right-1.5 bottom-1.5 grid size-6 place-items-center rounded-full bg-brand-500 text-[11px] font-bold text-white shadow-(--shadow-glow)">
+            <motion.span key="q" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring} className="tabular absolute right-1.5 bottom-1.5 grid size-6 place-items-center rounded-full bg-brand-600 text-[11px] font-medium text-white">
               {qtyInCart}
             </motion.span>
           )}
@@ -60,16 +58,16 @@ function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuIte
       <div className="px-1 pt-2 pb-0.5">
         <div className="flex items-start gap-1.5">
           <VegDot veg={item.veg} className="mt-0.5" />
-          <div className="line-clamp-2 min-h-[2.4em] text-[13px] leading-tight font-semibold">{item.name}</div>
+          <div className="line-clamp-2 min-h-[2.4em] text-[13px] leading-tight font-medium">{item.name}</div>
         </div>
         <div className="mt-1.5 flex items-center justify-between">
-          <span className="text-[13.5px] font-bold text-brand-700 tabular">{inr(item.price)}</span>
-          <span className="hidden rounded-md bg-ink-50 px-1.5 py-0.5 text-[10px] font-bold text-ink-400 ring-1 ring-ink-100 sm:inline">{item.code}</span>
-          <span className="relative grid size-7 place-items-center rounded-full bg-brand-50 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
+          <span className="text-[13.5px] font-medium text-brand-700 tabular">{inr(item.price)}</span>
+          <span className="hidden rounded-md bg-ink-50 px-1.5 py-0.5 text-[10px] font-medium text-ink-500 ring-1 ring-ink-100 sm:inline">{item.code}</span>
+          <span className="relative grid size-7 place-items-center rounded-full bg-brand-50 text-brand-600 transition-colors group-hover:bg-brand-700 group-hover:text-white">
             <Plus size={15} strokeWidth={2.6} />
             <AnimatePresence>
               {pops.map((p) => (
-                <motion.span key={p} initial={{ opacity: 1, y: 0, scale: 0.8 }} animate={{ opacity: 0, y: -28, scale: 1.1 }} exit={{ opacity: 0 }} transition={{ duration: 0.55 }} className="pointer-events-none absolute text-xs font-extrabold text-brand-600">
+                <motion.span key={p} initial={{ opacity: 1, y: 0, scale: 0.8 }} animate={{ opacity: 0, y: -28, scale: 1.1 }} exit={{ opacity: 0 }} transition={{ duration: 0.55 }} className="pointer-events-none absolute text-xs font-medium text-brand-600">
                   +1
                 </motion.span>
               ))}
@@ -103,7 +101,7 @@ function CustomiseModal({ item, onClose }: { item: MenuItem | null; onClose: () 
       onClose={onClose}
       title={
         <span className="flex items-center gap-2">
-          <span className="text-2xl">{item.emoji}</span>
+          <ItemMark item={item} size="sm" />
           {item.name}
         </span>
       }
@@ -111,7 +109,7 @@ function CustomiseModal({ item, onClose }: { item: MenuItem | null; onClose: () 
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1 rounded-xl bg-white p-1 ring-1 ring-ink-200">
             <button className="grid size-8 place-items-center rounded-lg hover:bg-ink-100" onClick={() => setQty(Math.max(1, qty - 1))}><Minus size={15} /></button>
-            <span className="w-6 text-center font-bold tabular">{qty}</span>
+            <span className="w-6 text-center font-medium tabular">{qty}</span>
             <button className="grid size-8 place-items-center rounded-lg hover:bg-ink-100" onClick={() => setQty(qty + 1)}><Plus size={15} /></button>
           </div>
           <Button tone="primary" size="lg" className="flex-1" onClick={() => (addItem(item, { variant: v, addOns: ao, qty }), onClose())}>
@@ -122,13 +120,13 @@ function CustomiseModal({ item, onClose }: { item: MenuItem | null; onClose: () 
     >
       {item.variants && (
         <div className="mb-4">
-          <div className="mb-2 text-xs font-bold tracking-wide text-ink-400 uppercase">Choose size</div>
+          <div className="mb-2 text-xs font-medium text-ink-500">Choose size</div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {item.variants.map((x) => (
               <button key={x.id} onClick={() => setVariant(x.id)} className={cn('relative rounded-xl p-3 text-left ring-1 transition', variant === x.id ? 'bg-brand-50 ring-2 ring-brand-400' : 'ring-ink-200 hover:ring-ink-300')}>
-                <div className="text-sm font-semibold">{x.name}</div>
-                <div className="text-xs font-bold text-brand-700">{inr(x.price)}</div>
-                {variant === x.id && <motion.span layoutId="var-check" className="absolute top-2 right-2"><CheckCircle2 size={16} className="text-brand-500" /></motion.span>}
+                <div className="text-sm font-medium">{x.name}</div>
+                <div className="text-xs font-medium text-brand-700">{inr(x.price)}</div>
+                {variant === x.id && <motion.span layoutId="var-check" className="absolute top-2 right-2"><CheckCircle2 size={16} className="text-brand-600" /></motion.span>}
               </button>
             ))}
           </div>
@@ -136,15 +134,15 @@ function CustomiseModal({ item, onClose }: { item: MenuItem | null; onClose: () 
       )}
       {item.addOns && (
         <div>
-          <div className="mb-2 text-xs font-bold tracking-wide text-ink-400 uppercase">Add-ons</div>
+          <div className="mb-2 text-xs font-medium text-ink-500">Add-ons</div>
           <div className="space-y-2">
             {item.addOns.map((a) => {
               const on = addOns.includes(a.id)
               return (
                 <button key={a.id} onClick={() => setAddOns(on ? addOns.filter((x) => x !== a.id) : [...addOns, a.id])} className={cn('flex w-full items-center gap-3 rounded-xl p-3 text-left ring-1 transition', on ? 'bg-brand-50 ring-brand-300' : 'ring-ink-200 hover:ring-ink-300')}>
-                  <span className={cn('grid size-5 place-items-center rounded-md border-2 transition', on ? 'border-brand-500 bg-brand-500 text-white' : 'border-ink-300')}>{on && <CheckCircle2 size={12} />}</span>
+                  <span className={cn('grid size-5 place-items-center rounded-md border-2 transition', on ? 'border-brand-500 bg-brand-600 text-white' : 'border-ink-300')}>{on && <CheckCircle2 size={12} />}</span>
                   <span className="flex-1 text-sm font-medium">{a.name}</span>
-                  <span className="text-xs font-bold text-ink-500">{a.price ? `+${inr(a.price)}` : 'Free'}</span>
+                  <span className="text-xs font-medium text-ink-500">{a.price ? `+${inr(a.price)}` : 'Free'}</span>
                 </button>
               )
             })}
@@ -174,8 +172,8 @@ function TablePicker({ open, onClose }: { open: boolean; onClose: () => void }) 
             onClick={() => (setDraft({ tableId: t.id, channel: 'Dine In', guests: t.order?.guests ?? Math.min(t.seats, 2) }), onClose())}
             className={cn('rounded-2xl p-3 text-center ring-1', color[t.status])}
           >
-            <div className="text-lg font-extrabold">{t.name}</div>
-            <div className="text-[11px] font-semibold capitalize opacity-80">{t.status}</div>
+            <div className="text-lg font-medium">{t.name}</div>
+            <div className="text-[11px] font-medium capitalize opacity-80">{t.status}</div>
             <div className="text-[10px] opacity-60">{t.seats} seats</div>
           </motion.button>
         ))}
@@ -203,10 +201,10 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
         {done ? (
           <motion.div key="done" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="grid gap-5 sm:grid-cols-2">
             <div className="flex flex-col items-center justify-center py-4 text-center">
-              <motion.div initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }} className="grid size-20 place-items-center rounded-full bg-brand-500 text-white shadow-(--shadow-glow)">
+              <motion.div initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }} className="grid size-20 place-items-center rounded-full bg-brand-600 text-white">
                 <CheckCircle2 size={44} />
               </motion.div>
-              <div className="mt-4 text-2xl font-extrabold tabular">{inr(totals(done.lines, done.discountPct).total)}</div>
+              <div className="mt-4 text-2xl font-medium tabular">{inr(totals(done.lines, done.discountPct).total)}</div>
               <div className="text-sm text-ink-500">Paid by {done.payMode} · Bill {done.billNo}</div>
               <div className="mt-5 flex gap-2">
                 <Button tone="secondary" onClick={() => usePos.getState().print({ kind: 'bill', orderId: done.id })}><Printer size={16} /> Print bill</Button>
@@ -218,15 +216,15 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
         ) : (
           <motion.div key="pay" exit={{ opacity: 0 }}>
             <div className="mb-4 rounded-2xl bg-ink-900 p-4 text-white">
-              <div className="text-xs text-ink-300">Amount due</div>
-              <div className="text-3xl font-extrabold tabular">{inr(total)}</div>
+              <div className="text-xs text-ink-400">Amount due</div>
+              <div className="text-3xl font-medium tabular">{inr(total)}</div>
             </div>
             <div className="mb-4 grid grid-cols-3 gap-2">
               {([['UPI', Smartphone], ['Cash', Banknote], ['Card', CreditCard]] as const).map(([m, Icon]) => (
                 <button key={m} onClick={() => setMode(m)} className={cn('relative flex flex-col items-center gap-1.5 rounded-2xl p-3 ring-1 transition', mode === m ? 'text-brand-700 ring-2 ring-brand-400' : 'text-ink-600 ring-ink-200 hover:ring-ink-300')}>
                   {mode === m && <motion.span layoutId="pay-mode" transition={spring} className="absolute inset-0 rounded-2xl bg-brand-50" />}
                   <Icon size={22} className="relative" />
-                  <span className="relative text-sm font-bold">{m}</span>
+                  <span className="relative text-sm font-medium">{m}</span>
                 </button>
               ))}
             </div>
@@ -236,7 +234,7 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
                   <div className="flex items-center gap-4 rounded-2xl bg-ink-50 p-4 ring-1 ring-ink-100">
                     <FakeQr />
                     <div className="text-sm">
-                      <div className="font-bold">Dynamic UPI QR</div>
+                      <div className="font-medium">Dynamic UPI QR</div>
                       <div className="text-xs text-ink-500">Shown on the customer display too. The bill marks itself paid when the gateway confirms.</div>
                     </div>
                   </div>
@@ -244,13 +242,13 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
               )}
               {mode === 'Cash' && (
                 <motion.div key="cash" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                  <input autoFocus inputMode="numeric" value={tendered} onChange={(e) => setTendered(e.target.value.replace(/\D/g, ''))} placeholder="Cash received" className={cn(inputCls, 'h-12 text-lg font-bold')} />
+                  <input autoFocus inputMode="numeric" value={tendered} onChange={(e) => setTendered(e.target.value.replace(/\D/g, ''))} placeholder="Cash received" className={cn(inputCls, 'h-12 text-lg font-medium')} />
                   <div className="mt-2 flex flex-wrap gap-2">
                     {[total, Math.ceil(total / 100) * 100, Math.ceil(total / 500) * 500, 2000].filter((v, i, a) => a.indexOf(v) === i).map((v) => (
-                      <button key={v} onClick={() => setTendered(String(v))} className="rounded-lg bg-ink-100 px-3 py-1.5 text-xs font-bold hover:bg-ink-200">{inr(v)}</button>
+                      <button key={v} onClick={() => setTendered(String(v))} className="rounded-lg bg-ink-100 px-3 py-1.5 text-xs font-medium hover:bg-ink-200">{inr(v)}</button>
                     ))}
                   </div>
-                  {tendered && <div className={cn('mt-3 rounded-xl p-3 text-sm font-bold', change >= 0 ? 'bg-brand-50 text-brand-700' : 'bg-rose-50 text-rose-600')}>{change >= 0 ? `Return change ${inr(change)}` : `Short by ${inr(-change)}`}</div>}
+                  {tendered && <div className={cn('mt-3 rounded-xl p-3 text-sm font-medium', change >= 0 ? 'bg-brand-50 text-brand-700' : 'bg-rose-50 text-rose-600')}>{change >= 0 ? `Return change ${inr(change)}` : `Short by ${inr(-change)}`}</div>}
                 </motion.div>
               )}
               {mode === 'Card' && (
@@ -286,7 +284,7 @@ export function Receipt80({ order }: { order: Order }) {
   return (
     <div id="receipt" className="mx-auto w-full max-w-[300px] rounded-xl bg-white p-4 font-mono text-[11px] leading-relaxed text-ink-800 shadow-inner ring-1 ring-ink-200" style={{ backgroundImage: 'repeating-linear-gradient(0deg, transparent, transparent 23px, #f4f6f5 24px)' }}>
       <div className="text-center">
-        <div className="font-sans text-base font-extrabold">BiteChez</div>
+        <div className="font-sans text-base font-medium">BiteChez</div>
         <div>Connaught Place, New Delhi</div>
         <div>GSTIN 07ABCDE1234F1Z5</div>
       </div>
@@ -305,10 +303,10 @@ export function Receipt80({ order }: { order: Order }) {
       {t.discount > 0 && <div className="flex justify-between"><span>Discount</span><span>-{t.discount.toFixed(2)}</span></div>}
       <div className="flex justify-between"><span>CGST 2.5%</span><span>{(t.gst / 2).toFixed(2)}</span></div>
       <div className="flex justify-between"><span>SGST 2.5%</span><span>{(t.gst / 2).toFixed(2)}</span></div>
-      <div className="mt-1 flex justify-between text-[13px] font-bold"><span>TOTAL</span><span>₹{t.total.toFixed(2)}</span></div>
+      <div className="mt-1 flex justify-between text-[13px] font-medium"><span>TOTAL</span><span>₹{t.total.toFixed(2)}</span></div>
       <div className="mt-1">Paid: {order.payMode}</div>
       <div className="my-2 border-t border-dashed border-ink-300" />
-      <div className="text-center">Thank you! Come hungry again 🧡</div>
+      <div className="text-center">Thank you, visit again</div>
     </div>
   )
 }
@@ -354,11 +352,11 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
       <div className="flex items-center gap-3 border-b border-ink-100 p-4">
         <span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-600"><Receipt size={19} /></span>
         <div className="min-w-0 flex-1">
-          <div className="font-bold">Current order</div>
-          <div className="truncate text-xs text-ink-400">{draft.channel}{draft.tableId && ` · Table ${draft.tableId}`} · {draft.guests} guests</div>
+          <div className="font-medium">Current order</div>
+          <div className="truncate text-xs text-ink-500">{draft.channel}{draft.tableId && ` · Table ${draft.tableId}`} · {draft.guests} guests</div>
         </div>
         {!nothing && (
-          <button onClick={clearDraft} className="grid size-9 place-items-center rounded-xl text-ink-400 hover:bg-rose-50 hover:text-rose-500" title="Clear cart"><Trash2 size={17} /></button>
+          <button onClick={clearDraft} className="grid size-9 place-items-center rounded-xl text-ink-500 hover:bg-rose-50 hover:text-rose-500" title="Clear cart"><Trash2 size={17} /></button>
         )}
         {onClose && <button onClick={onClose} className="grid size-9 place-items-center rounded-xl text-ink-500 hover:bg-ink-100"><X size={18} /></button>}
       </div>
@@ -370,13 +368,13 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
           <>
             {existing && (
               <div className="mb-2 rounded-xl bg-ink-50 p-2.5 ring-1 ring-ink-100">
-                <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-ink-400 uppercase"><ChefHat size={13} /> Sent to kitchen</div>
+                <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-ink-500"><ChefHat size={13} /> Sent to kitchen</div>
                 {existing.lines.map((l) => (
                   <div key={l.key} className="flex items-center gap-2 py-0.5 text-[12.5px] text-ink-500">
                     <VegDot veg={l.veg} />
                     <span className="flex-1 truncate">{l.name}{l.variant && ` · ${l.variant}`}</span>
                     <span className="tabular">×{l.qty}</span>
-                    <span className="w-16 text-right font-semibold tabular">{inr(l.unitPrice * l.qty)}</span>
+                    <span className="w-16 text-right font-medium tabular">{inr(l.unitPrice * l.qty)}</span>
                   </div>
                 ))}
               </div>
@@ -387,24 +385,24 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
                   <div className="flex items-start gap-2.5 rounded-xl px-1.5 py-2.5 hover:bg-ink-50">
                     <VegDot veg={l.veg} className="mt-1" />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13.5px] font-semibold">{l.name}</div>
-                      <div className="truncate text-[11px] text-ink-400">
+                      <div className="truncate text-[13.5px] font-medium">{l.name}</div>
+                      <div className="truncate text-[11px] text-ink-500">
                         {[l.variant, ...l.addOns].filter(Boolean).join(' · ') || inr(l.unitPrice) + ' each'}
                       </div>
                       {l.note ? (
                         <button onClick={() => setNoteFor(l.key)} className="mt-0.5 truncate text-[11px] font-medium text-saffron-600">“{l.note}”</button>
                       ) : (
-                        <button onClick={() => setNoteFor(l.key)} className="mt-0.5 text-[11px] font-semibold text-ink-300 hover:text-brand-600">+ note</button>
+                        <button onClick={() => setNoteFor(l.key)} className="mt-0.5 text-[11px] font-medium text-ink-400 hover:text-brand-600">+ note</button>
                       )}
                     </div>
                     <div className="flex items-center gap-0.5 rounded-lg bg-white p-0.5 ring-1 ring-ink-200">
                       <motion.button whileTap={{ scale: 0.8 }} onClick={() => setQty(l.key, l.qty - 1)} className="grid size-7 place-items-center rounded-md text-ink-600 hover:bg-ink-100">{l.qty === 1 ? <Trash2 size={13} /> : <Minus size={14} />}</motion.button>
                       <AnimatePresence mode="popLayout" initial={false}>
-                        <motion.span key={l.qty} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }} transition={spring} className="w-6 text-center text-sm font-bold tabular">{l.qty}</motion.span>
+                        <motion.span key={l.qty} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }} transition={spring} className="w-6 text-center text-sm font-medium tabular">{l.qty}</motion.span>
                       </AnimatePresence>
                       <motion.button whileTap={{ scale: 0.8 }} onClick={() => setQty(l.key, l.qty + 1)} className="grid size-7 place-items-center rounded-md text-brand-600 hover:bg-brand-50"><Plus size={14} /></motion.button>
                     </div>
-                    <div className="w-16 pt-1 text-right text-[13.5px] font-bold tabular">{inr(l.unitPrice * l.qty)}</div>
+                    <div className="w-16 pt-1 text-right text-[13.5px] font-medium tabular">{inr(l.unitPrice * l.qty)}</div>
                   </div>
                 </motion.div>
               ))}
@@ -421,24 +419,24 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
             ['Split', Split, () => setSplit(true)],
             ['Hold', PauseCircle, holdDraft]
           ] as const).map(([label, Icon, fn]) => (
-            <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing} onClick={fn} className={cn('flex flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-semibold ring-1 ring-ink-100 transition disabled:opacity-40', label === 'Offer' && draft.discountPct ? 'bg-saffron-50 text-saffron-600' : 'text-ink-600 hover:bg-ink-50')}>
+            <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing} onClick={fn} className={cn('flex flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium ring-1 ring-ink-100 transition disabled:opacity-40', label === 'Offer' && draft.discountPct ? 'bg-saffron-50 text-saffron-600' : 'text-ink-600 hover:bg-ink-50')}>
               <Icon size={16} />
               {label === 'Offer' && draft.discountPct ? `${draft.discountPct}% off` : label}
             </motion.button>
           ))}
         </div>
         <div className="space-y-1 text-[13px]">
-          <div className="flex justify-between text-ink-500"><span>Subtotal · {t.count} items</span><AnimatedNumber value={t.subtotal} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></div>
+          <div className="flex justify-between text-ink-500"><span>Subtotal · {t.count} items</span><AnimatedNumber value={t.subtotal} format={(n) => inr(n, 2)} className="font-medium text-ink-700" /></div>
           <AnimatePresence>
             {t.discount > 0 && (
-              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="flex justify-between overflow-hidden text-saffron-600"><span>Discount ({draft.discountPct}%)</span><span className="font-semibold tabular">-{inr(t.discount, 2)}</span></motion.div>
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="flex justify-between overflow-hidden text-saffron-600"><span>Discount ({draft.discountPct}%)</span><span className="font-medium tabular">-{inr(t.discount, 2)}</span></motion.div>
             )}
           </AnimatePresence>
-          <div className="flex justify-between text-ink-500"><span>GST (5%)</span><AnimatedNumber value={t.gst} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></div>
+          <div className="flex justify-between text-ink-500"><span>GST (5%)</span><AnimatedNumber value={t.gst} format={(n) => inr(n, 2)} className="font-medium text-ink-700" /></div>
         </div>
         <div className="mt-2 flex items-center justify-between rounded-xl bg-brand-50 px-3.5 py-2.5 ring-1 ring-brand-100">
-          <span className="text-sm font-bold">Total</span>
-          <AnimatedNumber value={t.total} format={(n) => inr(Math.round(n))} className="text-2xl font-extrabold text-brand-700" />
+          <span className="text-sm font-medium">Total</span>
+          <AnimatedNumber value={t.total} format={(n) => inr(Math.round(n))} className="text-2xl font-medium text-brand-700" />
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Button tone="soft" size="lg" disabled={!draft.lines.length} onClick={placeOrder}>
@@ -471,8 +469,8 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         <div className="grid grid-cols-3 gap-2">
           {[0, 5, 10, 15, 20, 25].map((p) => (
             <button key={p} onClick={() => applyOffer(p)} className={cn('rounded-2xl p-4 text-center ring-1 transition', draft.discountPct === p ? 'bg-saffron-50 ring-2 ring-saffron-400' : 'ring-ink-200 hover:ring-ink-300')}>
-              <div className="text-xl font-extrabold">{p ? `${p}%` : 'None'}</div>
-              <div className="text-[11px] text-ink-400">{p > 10 ? 'Needs manager' : p ? 'Discount' : 'Remove'}</div>
+              <div className="text-xl font-medium">{p ? `${p}%` : 'None'}</div>
+              <div className="text-[11px] text-ink-500">{p > 10 ? 'Needs manager' : p ? 'Discount' : 'Remove'}</div>
             </button>
           ))}
         </div>
@@ -481,14 +479,14 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
       <Modal open={split} onClose={() => setSplit(false)} title="Split bill equally">
         <div className="mb-4 flex items-center justify-center gap-4">
           <Button tone="secondary" onClick={() => setSplitN(Math.max(2, splitN - 1))}><Minus size={16} /></Button>
-          <div className="text-center"><div className="text-3xl font-extrabold tabular">{splitN}</div><div className="text-xs text-ink-400">people</div></div>
+          <div className="text-center"><div className="text-3xl font-medium tabular">{splitN}</div><div className="text-xs text-ink-500">people</div></div>
           <Button tone="secondary" onClick={() => setSplitN(Math.min(12, splitN + 1))}><Plus size={16} /></Button>
         </div>
         <div className="grid grid-cols-2 gap-2">
           {Array.from({ length: splitN }, (_, i) => (
             <motion.div key={i} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="rounded-xl bg-ink-50 p-3 ring-1 ring-ink-100">
-              <div className="text-xs text-ink-400">Guest {i + 1}</div>
-              <div className="font-bold tabular">{inr(Math.ceil(t.total / splitN))}</div>
+              <div className="text-xs text-ink-500">Guest {i + 1}</div>
+              <div className="font-medium tabular">{inr(Math.ceil(t.total / splitN))}</div>
             </motion.div>
           ))}
         </div>
@@ -505,7 +503,7 @@ function NoteEditor({ initial, onSave }: { initial: string; onSave: (v: string) 
       <textarea autoFocus value={v} onChange={(e) => setV(e.target.value)} rows={3} className={cn(inputCls, 'h-auto py-2')} placeholder="Type a note for the kitchen" />
       <div className="mt-2 flex flex-wrap gap-1.5">
         {chips.map((c) => (
-          <button key={c} onClick={() => setV(v ? `${v}, ${c}` : c)} className="rounded-full bg-ink-100 px-2.5 py-1 text-xs font-semibold text-ink-600 hover:bg-ink-200">{c}</button>
+          <button key={c} onClick={() => setV(v ? `${v}, ${c}` : c)} className="rounded-full bg-ink-100 px-2.5 py-1 text-xs font-medium text-ink-600 hover:bg-ink-200">{c}</button>
         ))}
       </div>
       <Button tone="primary" className="mt-4 w-full" onClick={() => onSave(v.trim())}>Save note</Button>
@@ -562,20 +560,20 @@ export default function Pos() {
           const count = c.id === 'all' ? menu.length : c.id === 'fav' ? favourites.length : menu.filter((m) => m.category === c.id).length
           const active = cat === c.id && !q
           return (
-            <button key={c.id} onClick={() => (setCat(c.id), setQ(''))} className={cn('relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-semibold transition-colors', active ? 'text-brand-800' : 'text-ink-600 hover:bg-ink-50')}>
+            <button key={c.id} onClick={() => (setCat(c.id), setQ(''))} className={cn('relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-medium transition-colors', active ? 'text-brand-800' : 'text-ink-600 hover:bg-ink-50')}>
               {active && <motion.span layoutId="cat-pill" transition={spring} className="absolute inset-0 rounded-xl bg-brand-50 ring-1 ring-brand-100" />}
-              <span className="relative text-lg">{c.emoji}</span>
+              <CatIcon id={c.id} className="relative text-ink-500" />
               <span className="relative flex-1 truncate">{c.name}</span>
-              <span className={cn('relative text-xs tabular', active ? 'text-brand-600' : 'text-ink-300')}>{count}</span>
+              <span className={cn('relative text-xs tabular', active ? 'text-brand-600' : 'text-ink-400')}>{count}</span>
             </button>
           )
         })}
-        <div className="mt-auto rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 p-3 text-white">
-          <div className="text-xs font-bold opacity-80">Keyboard billing</div>
+        <div className="mt-auto rounded-xl bg-ink-50 p-3 text-ink-600 ring-1 ring-ink-900/6">
+          <div className="text-xs font-medium opacity-80">Keyboard billing</div>
           <div className="mt-1 space-y-0.5 text-[11px] opacity-90">
-            <div><kbd className="font-bold">/</kbd> search · <kbd className="font-bold">Enter</kbd> add</div>
-            <div><kbd className="font-bold">F9</kbd> KOT · <kbd className="font-bold">F10</kbd> Pay</div>
-            <div><kbd className="font-bold">Ctrl K</kbd> anything</div>
+            <div><kbd className="font-medium">/</kbd> search · <kbd className="font-medium">Enter</kbd> add</div>
+            <div><kbd className="font-medium">F9</kbd> KOT · <kbd className="font-medium">F10</kbd> Pay</div>
+            <div><kbd className="font-medium">Ctrl K</kbd> anything</div>
           </div>
         </div>
       </aside>
@@ -595,26 +593,26 @@ export default function Pos() {
             />
             <AnimatePresence>
               {draft.channel === 'Dine In' && (
-                <motion.button initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} onClick={() => setTablePick(true)} className={cn('flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] font-bold ring-1 transition', draft.tableId ? 'bg-brand-500 text-white ring-brand-500' : 'bg-saffron-50 text-saffron-600 ring-saffron-400/60')}>
+                <motion.button initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} onClick={() => setTablePick(true)} className={cn('flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] font-medium ring-1 transition', draft.tableId ? 'bg-brand-600 text-white ring-brand-500' : 'bg-saffron-50 text-saffron-600 ring-saffron-400/60')}>
                   <Armchair size={15} /> {draft.tableId ? `Table ${draft.tableId}` : 'Select table'} <ChevronDown size={14} />
                 </motion.button>
               )}
             </AnimatePresence>
             <div className="flex h-10 items-center gap-1 rounded-xl bg-white px-1 ring-1 ring-ink-200">
-              <Users size={15} className="ml-2 text-ink-400" />
+              <Users size={15} className="ml-2 text-ink-500" />
               <button onClick={() => setDraft({ guests: Math.max(1, draft.guests - 1) })} className="grid size-7 place-items-center rounded-lg hover:bg-ink-100"><Minus size={13} /></button>
-              <span className="w-5 text-center text-sm font-bold tabular">{draft.guests}</span>
+              <span className="w-5 text-center text-sm font-medium tabular">{draft.guests}</span>
               <button onClick={() => setDraft({ guests: draft.guests + 1 })} className="grid size-7 place-items-center rounded-lg hover:bg-ink-100"><Plus size={13} /></button>
             </div>
             <div className="ml-auto flex gap-2 xl:order-last xl:ml-0">
               <Button tone="secondary" onClick={() => setHeldOpen(true)} className="relative">
                 <PauseCircle size={16} /> <span className="hidden sm:inline">Held</span>
-                {held.length > 0 && <span className="grid size-5 place-items-center rounded-full bg-saffron-400 text-[10px] font-bold text-ink-900">{held.length}</span>}
+                {held.length > 0 && <span className="grid size-5 place-items-center rounded-full bg-saffron-400 text-[10px] font-medium text-ink-900">{held.length}</span>}
               </Button>
               <Button tone="secondary" onClick={reorderLast} title="Re-order last bill"><RotateCcw size={16} /> <span className="hidden md:inline">Last bill</span></Button>
             </div>
           <div className="relative w-full xl:order-none xl:w-auto xl:min-w-56 xl:flex-1">
-            <Search size={17} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-400" />
+            <Search size={17} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-500" />
             <input
               ref={searchRef}
               value={q}
@@ -626,7 +624,7 @@ export default function Pos() {
               placeholder="Search name or code (BC, PT…)  press /"
               className={cn(inputCls, 'h-10 pl-10 shadow-(--shadow-card)')}
             />
-            {q && items[0] && <span className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-md bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-brand-700 sm:block">Enter → {items[0].name}</span>}
+            {q && items[0] && <span className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-md bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700 sm:block">Enter → {items[0].name}</span>}
           </div>
           </div>
           {/* categories: chips on tablet/phone */}
@@ -634,9 +632,9 @@ export default function Pos() {
             {([{ id: 'all', name: 'All', emoji: '🍽️' }, { id: 'fav', name: 'Favourites', emoji: '❤️' }, ...categories] as { id: Cat; name: string; emoji: string }[]).map((c) => {
               const active = cat === c.id && !q
               return (
-                <button key={c.id} onClick={() => (setCat(c.id), setQ(''))} className={cn('relative flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold ring-1 transition-colors', active ? 'text-white ring-brand-500' : 'bg-white text-ink-600 ring-ink-200')}>
-                  {active && <motion.span layoutId="cat-chip" transition={spring} className="absolute inset-0 rounded-full bg-brand-500" />}
-                  <span className="relative">{c.emoji}</span>
+                <button key={c.id} onClick={() => (setCat(c.id), setQ(''))} className={cn('relative flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium ring-1 transition-colors', active ? 'text-white ring-brand-500' : 'bg-white text-ink-600 ring-ink-200')}>
+                  {active && <motion.span layoutId="cat-chip" transition={spring} className="absolute inset-0 rounded-full bg-brand-600" />}
+                  <CatIcon id={c.id} size={14} className="relative" />
                   <span className="relative">{c.name}</span>
                 </button>
               )
@@ -670,19 +668,19 @@ export default function Pos() {
             exit={{ y: 100, opacity: 0 }}
             transition={softSpring}
             onClick={() => setMobileCart(true)}
-            className="fixed inset-x-3 bottom-[5.6rem] z-20 mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-brand-500 px-4 py-3 text-white shadow-(--shadow-glow) lg:hidden"
+            className="fixed inset-x-3 bottom-[5.6rem] z-20 mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-brand-600 px-4 py-3 text-white lg:hidden"
           >
             <span className="relative grid size-9 place-items-center rounded-xl bg-white/20">
               <ShoppingBag size={18} />
               <AnimatePresence mode="popLayout">
-                <motion.span key={t.count} initial={{ scale: 0.4 }} animate={{ scale: 1 }} transition={spring} className="tabular absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-saffron-400 text-[10px] font-extrabold text-ink-900">{t.count}</motion.span>
+                <motion.span key={t.count} initial={{ scale: 0.4 }} animate={{ scale: 1 }} transition={spring} className="tabular absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-saffron-400 text-[10px] font-medium text-ink-900">{t.count}</motion.span>
               </AnimatePresence>
             </span>
             <span className="flex-1 text-left">
-              <span className="block text-[11px] font-semibold opacity-80">{draft.channel}{draft.tableId && ` · ${draft.tableId}`}</span>
-              <AnimatedNumber value={t.total} format={(n) => inr(Math.round(n))} className="text-lg font-extrabold" />
+              <span className="block text-[11px] font-medium opacity-80">{draft.channel}{draft.tableId && ` · ${draft.tableId}`}</span>
+              <AnimatedNumber value={t.total} format={(n) => inr(Math.round(n))} className="text-lg font-medium" />
             </span>
-            <span className="flex items-center gap-1 text-sm font-bold">View cart <ChevronUp size={16} /></span>
+            <span className="flex items-center gap-1 text-sm font-medium">View cart <ChevronUp size={16} /></span>
           </motion.button>
         )}
       </AnimatePresence>
@@ -709,10 +707,10 @@ export default function Pos() {
               <motion.button layout key={h.id} onClick={() => (resumeHeld(h.id), setHeldOpen(false))} className="flex w-full items-center gap-3 rounded-2xl p-3 text-left ring-1 ring-ink-200 hover:bg-ink-50">
                 <span className="grid size-10 place-items-center rounded-xl bg-saffron-50 text-saffron-600"><LayoutGrid size={18} /></span>
                 <span className="flex-1">
-                  <span className="block text-sm font-bold">{h.channel}{h.tableId && ` · ${h.tableId}`}</span>
-                  <span className="block truncate text-xs text-ink-400">{h.lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}</span>
+                  <span className="block text-sm font-medium">{h.channel}{h.tableId && ` · ${h.tableId}`}</span>
+                  <span className="block truncate text-xs text-ink-500">{h.lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}</span>
                 </span>
-                <span className="font-bold tabular">{inr(totals(h.lines).total)}</span>
+                <span className="font-medium tabular">{inr(totals(h.lines).total)}</span>
               </motion.button>
             ))}
           </div>

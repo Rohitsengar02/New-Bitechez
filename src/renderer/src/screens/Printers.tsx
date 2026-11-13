@@ -30,7 +30,7 @@ function PrinterCard({ p, index }: { p: Printer; index: number }) {
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.05 }} className={cn('card relative overflow-hidden p-4', statusMeta[p.status].ring)}>
       <div className="flex items-start gap-3">
         <div className="relative">
-          <span className={cn('grid size-12 place-items-center rounded-2xl', p.status === 'online' ? 'bg-brand-50 text-brand-600' : p.status === 'error' ? 'bg-rose-50 text-rose-500' : 'bg-ink-100 text-ink-400')}>
+          <span className={cn('grid size-12 place-items-center rounded-2xl', p.status === 'online' ? 'bg-brand-50 text-brand-600' : p.status === 'error' ? 'bg-rose-50 text-rose-500' : 'bg-ink-100 text-ink-500')}>
             <PrinterIcon size={22} />
           </span>
           <AnimatePresence>
@@ -45,10 +45,10 @@ function PrinterCard({ p, index }: { p: Printer; index: number }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate font-bold">{p.name}</span>
+            <span className="truncate font-medium">{p.name}</span>
             <Badge tone={statusMeta[p.status].tone} dot>{statusMeta[p.status].label}</Badge>
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-400"><C size={12} /> {p.connection} · {p.address} · {p.type}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-500"><C size={12} /> {p.connection} · {p.address} · {p.type}</div>
           <div className="mt-2 flex flex-wrap gap-1">
             {p.assignedTo.map((a) => <Badge key={a} tone="gray">{a}</Badge>)}
           </div>
@@ -102,7 +102,7 @@ export default function Printers() {
             <div className="space-y-2">
               {routes.map((r, i) => (
                 <motion.div key={r.what} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 + i * 0.05 }} className="flex items-center gap-2 rounded-xl bg-ink-50 p-2.5 text-[13px]">
-                  <span className="flex-1 font-semibold">{r.what}</span>
+                  <span className="flex-1 font-medium">{r.what}</span>
                   <svg width="28" height="8" className="text-brand-400"><motion.path d="M0 4 H24 M20 1 L24 4 L20 7" stroke="currentColor" strokeWidth="2" fill="none" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.3 + i * 0.08, duration: 0.5 }} /></svg>
                   <Badge tone="green">{r.to}</Badge>
                 </motion.div>
@@ -112,7 +112,7 @@ export default function Printers() {
           <div className="card flex items-start gap-3 p-4">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><ShieldCheck size={20} /></span>
             <div className="flex-1">
-              <div className="flex items-center justify-between font-bold">Automatic failover <Toggle on={failover} onChange={setFailover} /></div>
+              <div className="flex items-center justify-between font-medium">Automatic failover <Toggle on={failover} onChange={setFailover} /></div>
               <p className="mt-1 text-xs text-ink-500">If a printer errors, KOTs go to the backup printer and the kitchen screen. Nothing is silently dropped.</p>
             </div>
           </div>

@@ -50,7 +50,7 @@ export function TableQrModal({ open, onClose, tables }: { open: boolean; onClose
         {list.map((t, i) => (
           <motion.div key={t.id} initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.03 }} className="rounded-2xl bg-white p-3 text-center ring-1 ring-ink-100">
             {base && src(t.id) ? <img src={src(t.id)} onError={() => setApiDown(true)} loading="lazy" width={144} height={144} alt={`QR for table ${t.id}`} className="mx-auto aspect-square w-full max-w-36 rounded-lg" /> : <div className="mx-auto aspect-square w-full max-w-36 animate-pulse rounded-lg bg-ink-100" />}
-            <div className="mt-1.5 font-extrabold">Table {t.name}</div>
+            <div className="mt-1.5 font-medium">Table {t.name}</div>
             <div className="mt-2 flex justify-center gap-1.5">
               <a href={`${base}#/qr/${t.id}`} target="_blank" rel="noreferrer" className="grid size-8 place-items-center rounded-lg bg-ink-50 text-ink-600 hover:bg-ink-100" title="Open ordering page"><ExternalLink size={14} /></a>
               {codes[t.id] && <a href={codes[t.id]} download={`bitechez-table-${t.id}.png`} className="grid size-8 place-items-center rounded-lg bg-ink-50 text-ink-600 hover:bg-ink-100" title="Download PNG"><Download size={14} /></a>}

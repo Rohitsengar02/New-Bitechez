@@ -28,18 +28,18 @@ export function ApprovalModal() {
   }, [pin, who, resolveApproval])
 
   return (
-    <Modal open={!!approval} onClose={() => resolveApproval(null)} title={<span className="flex items-center gap-2"><ShieldCheck size={20} className="text-saffron-500" /> Manager approval</span>}>
+    <Modal open={!!approval} onClose={() => resolveApproval(null)} title={<span className="flex items-center gap-2"><ShieldCheck size={20} className="text-saffron-600" /> Manager approval</span>}>
       {approval && (
         <>
           <div className="mb-4 rounded-2xl bg-saffron-50 p-3 text-sm ring-1 ring-saffron-100">
-            <div className="font-bold text-saffron-600">{permLabel[approval.perm]}</div>
+            <div className="font-medium text-saffron-600">{permLabel[approval.perm]}</div>
             <div className="text-ink-600">{approval.reason}</div>
           </div>
           <div className="mb-4 flex gap-2">
             {approvers.map((a) => (
               <button key={a.id} onClick={() => (setWho(a.id), setPin(''))} className={cn('flex flex-1 items-center gap-2 rounded-2xl p-2.5 text-left ring-1 transition', who === a.id ? 'bg-brand-50 ring-2 ring-brand-400' : 'ring-ink-200')}>
                 <Avatar name={a.name} />
-                <span className="leading-tight"><span className="block text-[13px] font-bold">{a.name}</span><span className="text-[11px] text-ink-400">{a.role}</span></span>
+                <span className="leading-tight"><span className="block text-[13px] font-medium">{a.name}</span><span className="text-[11px] text-ink-500">{a.role}</span></span>
               </button>
             ))}
           </div>
@@ -49,13 +49,13 @@ export function ApprovalModal() {
           <div className="grid grid-cols-3 gap-2">
             {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k) =>
               k === '' ? <span key="b" /> : (
-                <motion.button key={k} whileTap={{ scale: 0.9 }} onClick={() => setPin((p) => (k === 'del' ? p.slice(0, -1) : p.length < 4 ? p + k : p))} className="grid h-12 place-items-center rounded-xl bg-ink-50 text-lg font-bold hover:bg-ink-100">
+                <motion.button key={k} whileTap={{ scale: 0.9 }} onClick={() => setPin((p) => (k === 'del' ? p.slice(0, -1) : p.length < 4 ? p + k : p))} className="grid h-12 place-items-center rounded-xl bg-ink-50 text-lg font-medium hover:bg-ink-100">
                   {k === 'del' ? <Delete size={18} /> : k}
                 </motion.button>
               )
             )}
           </div>
-          <p className="mt-3 text-center text-xs text-ink-400">Logged in the audit trail with the approver's name · demo PIN 1234</p>
+          <p className="mt-3 text-center text-xs text-ink-500">Logged in the audit trail with the approver's name · demo PIN 1234</p>
         </>
       )}
     </Modal>
@@ -96,7 +96,7 @@ function BillPrint({ o, terminal }: { o: Order; terminal: string }) {
       {row('GRAND TOTAL', `Rs ${t.total.toFixed(2)}`, true)}
       {o.payMode && row('Paid by', o.payMode)}
       {hr}
-      <div style={{ textAlign: 'center' }}>Thank you, visit again!<br />Powered by BiteChez POS</div>
+      <div style={{ textAlign: 'center' }}>Thank you, visit again<br />Powered by BiteChez POS</div>
     </div>
   )
 }

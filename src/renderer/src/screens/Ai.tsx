@@ -13,9 +13,9 @@ type Quad = 'Star' | 'Plowhorse' | 'Puzzle' | 'Dog'
 const DAY = 86400000
 
 const quad: Record<Quad, { icon: typeof Star; color: string; cls: string; tip: string }> = {
-  Star: { icon: Star, color: '#0fb866', cls: 'bg-brand-50 text-brand-700', tip: 'Sells a lot and earns well. Keep it visible and keep the quality steady.' },
-  Plowhorse: { icon: Tractor, color: '#f99307', cls: 'bg-saffron-50 text-saffron-600', tip: 'Popular but thin margin. Try a small price rise or a cheaper garnish.' },
-  Puzzle: { icon: Puzzle, color: '#0b4d31', cls: 'bg-brand-900 text-brand-200', tip: 'Good margin, few orders. Move it up the menu or have captains suggest it.' },
+  Star: { icon: Star, color: '#0e7f4b', cls: 'bg-brand-50 text-brand-700', tip: 'Sells a lot and earns well. Keep it visible and keep the quality steady.' },
+  Plowhorse: { icon: Tractor, color: '#e8900f', cls: 'bg-saffron-50 text-saffron-600', tip: 'Popular but thin margin. Try a small price rise or a cheaper garnish.' },
+  Puzzle: { icon: Puzzle, color: '#0a4029', cls: 'bg-brand-900 text-brand-200', tip: 'Good margin, few orders. Move it up the menu or have captains suggest it.' },
   Dog: { icon: Dog, color: '#f43f5e', cls: 'bg-rose-50 text-rose-600', tip: 'Low sales and low margin. Rework the recipe or take it off the menu.' }
 }
 
@@ -97,14 +97,13 @@ export default function Ai() {
         { value: 'stock', label: <><PackageSearch size={14} /> Stock forecast</>, count: data.short.length || undefined },
         { value: 'alerts', label: <><ShieldAlert size={14} /> Unusual activity</>, count: data.alerts.length || undefined }
       ]} />} title="AI insights" subtitle="Worked out on this terminal from your own sales, recipes and stock. Nothing is sent anywhere.">
-      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative mb-5 overflow-hidden rounded-3xl bg-ink-900 p-5 text-white sm:p-6">
-        <motion.div aria-hidden className="absolute -top-20 -right-16 size-64 rounded-full bg-brand-500/30 blur-3xl" animate={{ scale: [1, 1.15, 1] }} transition={{ duration: 6, repeat: Infinity }} />
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="card mb-3 p-5">
         <div className="relative">
-          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-brand-300"><Sparkles size={16} /> Today so far</div>
-          <p className="max-w-3xl text-[15px] leading-relaxed text-ink-100 sm:text-base">
-            {data.bills} bills for <b className="text-white">{inr(data.sales)}</b>, which is {pace}% of an average full day.{' '}
-            {data.top && <>Your best performer is <b className="text-white">{data.top.emoji} {data.top.name}</b> with {data.top.qty} sold this month. </>}
-            {data.short.length ? <>{data.short.length} raw material{data.short.length > 1 ? 's' : ''} will run out within 2 days: <b className="text-saffron-300">{data.short.slice(0, 3).map((s) => s.name).join(', ')}</b>. </> : 'Stock is fine for the next two days. '}
+          <div className="mb-1 text-[13px] text-ink-500">Today so far</div>
+          <p className="max-w-3xl text-[15px] leading-relaxed text-ink-600">
+            {data.bills} bills for <b className="font-medium text-brand-700">{inr(data.sales)}</b>, which is {pace}% of an average full day.{' '}
+            {data.top && <>Your best performer is <b className="font-medium text-ink-900">{data.top.name}</b> with {data.top.qty} sold this month. </>}
+            {data.short.length ? <>{data.short.length} raw material{data.short.length > 1 ? 's' : ''} will run out within 2 days: <b className="font-medium text-saffron-600">{data.short.slice(0, 3).map((s) => s.name).join(', ')}</b>. </> : 'Stock is fine for the next two days. '}
             {data.alerts.length ? `${data.alerts.length} thing${data.alerts.length > 1 ? 's' : ''} need a look.` : 'No unusual activity.'}
           </p>
         </div>
@@ -122,8 +121,8 @@ export default function Ai() {
                     <motion.div key={q} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="card p-4">
                       <div className="flex items-center gap-2">
                         <span className={cn('grid size-9 place-items-center rounded-xl', Q.cls)}><Q.icon size={18} /></span>
-                        <span className="font-bold">{q}s</span>
-                        <span className="ml-auto text-xl font-extrabold tabular">{n}</span>
+                        <span className="font-medium">{q}s</span>
+                        <span className="ml-auto text-xl font-medium tabular">{n}</span>
                       </div>
                       <p className="mt-2 text-xs leading-relaxed text-ink-500">{Q.tip}</p>
                     </motion.div>
@@ -149,7 +148,7 @@ export default function Ai() {
                             if (!p) return null
                             return (
                               <div className="rounded-xl bg-ink-900 px-3 py-2 text-xs text-white shadow-xl">
-                                <div className="font-bold">{p.emoji} {p.name}</div>
+                                <div className="font-medium">{p.name}</div>
                                 <div>{p.qty} sold · margin {inr(p.margin)} · {p.quad}</div>
                               </div>
                             )
@@ -169,12 +168,12 @@ export default function Ai() {
                       const Q = quad[i.quad]
                       return (
                         <li key={i.id} className="flex items-center gap-3 py-2">
-                          <span className="text-lg">{i.emoji}</span>
+                          
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm font-semibold">{i.name}</div>
-                            <div className="text-[11px] text-ink-400">{i.qty} sold · food cost {i.cost ? `${Math.round(i.costPct)}%` : 'no recipe'}</div>
+                            <div className="truncate text-sm font-medium">{i.name}</div>
+                            <div className="text-[11px] text-ink-500">{i.qty} sold · food cost {i.cost ? `${Math.round(i.costPct)}%` : 'no recipe'}</div>
                           </div>
-                          <span className={cn('inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold', Q.cls)}><Q.icon size={12} /> {i.quad}</span>
+                          <span className={cn('inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium', Q.cls)}><Q.icon size={12} /> {i.quad}</span>
                         </li>
                       )
                     })}
@@ -187,16 +186,16 @@ export default function Ai() {
           {tab === 'stock' && (
             <div className="card p-4">
               <SectionTitle icon={<PackageSearch size={16} />} right={<Button size="sm" tone="soft" onClick={() => go('inventory', 'purchases')}>Create purchase order <ArrowRight size={14} /></Button>}>How long stock will last</SectionTitle>
-              <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-400"><Info size={13} /> Based on the last 7 days of sales multiplied by each dish's recipe. Suggested order covers 3 days plus the minimum level.</p>
+              <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-500"><Info size={13} /> Based on the last 7 days of sales multiplied by each dish's recipe. Suggested order covers 3 days plus the minimum level.</p>
               <div className="scroll-thin overflow-x-auto">
                 <table className="w-full min-w-[620px] text-sm">
                   <thead>
-                    <tr className="text-left text-xs text-ink-400">
-                      <th className="py-2 font-semibold">Material</th>
-                      <th className="py-2 text-right font-semibold">In stock</th>
-                      <th className="py-2 text-right font-semibold">Used / day</th>
-                      <th className="py-2 font-semibold">Lasts</th>
-                      <th className="py-2 text-right font-semibold">Suggested order</th>
+                    <tr className="text-left text-xs text-ink-500">
+                      <th className="py-2 font-medium">Material</th>
+                      <th className="py-2 text-right font-medium">In stock</th>
+                      <th className="py-2 text-right font-medium">Used / day</th>
+                      <th className="py-2 font-medium">Lasts</th>
+                      <th className="py-2 text-right font-medium">Suggested order</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -204,18 +203,18 @@ export default function Ai() {
                       const pct = r.cover === Infinity ? 100 : Math.min(100, (r.cover / 7) * 100)
                       return (
                         <tr key={r.id} className="border-t border-ink-100">
-                          <td className="py-2.5 font-semibold">{r.name}</td>
+                          <td className="py-2.5 font-medium">{r.name}</td>
                           <td className="py-2.5 text-right tabular">{r.stock} {r.unit}</td>
                           <td className="py-2.5 text-right tabular text-ink-500">{r.daily ? `${r.daily.toFixed(r.daily < 1 ? 2 : 1)} ${r.unit}` : '–'}</td>
                           <td className="w-44 py-2.5">
                             <div className="flex items-center gap-2">
                               <div className="h-2 flex-1 overflow-hidden rounded-full bg-ink-100">
-                                <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.6 }} className={cn('h-full rounded-full', r.cover < 2 ? 'bg-rose-500' : r.cover < 4 ? 'bg-saffron-400' : 'bg-brand-500')} />
+                                <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.6 }} className={cn('h-full rounded-full', r.cover < 2 ? 'bg-rose-500' : r.cover < 4 ? 'bg-saffron-400' : 'bg-brand-600')} />
                               </div>
-                              <span className={cn('w-14 text-right text-xs font-bold tabular', r.cover < 2 && 'text-rose-500')}>{r.cover === Infinity ? 'n/a' : `${r.cover.toFixed(1)}d`}</span>
+                              <span className={cn('w-14 text-right text-xs font-medium tabular', r.cover < 2 && 'text-rose-500')}>{r.cover === Infinity ? 'n/a' : `${r.cover.toFixed(1)}d`}</span>
                             </div>
                           </td>
-                          <td className="py-2.5 text-right">{r.order > 0 ? <Badge tone={r.cover < 2 ? 'red' : 'amber'}>{r.order} {r.unit}</Badge> : <span className="text-xs text-ink-300">–</span>}</td>
+                          <td className="py-2.5 text-right">{r.order > 0 ? <Badge tone={r.cover < 2 ? 'red' : 'amber'}>{r.order} {r.unit}</Badge> : <span className="text-xs text-ink-400">–</span>}</td>
                         </tr>
                       )
                     })}
@@ -234,7 +233,7 @@ export default function Ai() {
                   <motion.div key={a.title} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className={cn('card flex gap-3 p-4 ring-1', a.tone === 'red' ? 'ring-rose-100' : 'ring-saffron-100')}>
                     <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl', a.tone === 'red' ? 'bg-rose-50 text-rose-500' : 'bg-saffron-50 text-saffron-600')}><ShieldAlert size={19} /></span>
                     <div className="min-w-0">
-                      <div className="font-bold">{a.title}</div>
+                      <div className="font-medium">{a.title}</div>
                       <p className="mt-0.5 text-sm text-ink-500">{a.body}</p>
                     </div>
                   </motion.div>
