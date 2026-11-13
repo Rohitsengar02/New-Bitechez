@@ -36,7 +36,7 @@ export default function Marketing() {
           <Button size="sm" onClick={() => go('settings', 'integrations')}>Open settings</Button>
         </div>
       )}
-      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Active automations" value={ops.automations.filter((a) => a.enabled).length} icon={<Zap size={20} />} />
         <StatCard index={1} label="Messages in outbox" value={queued} icon={<MessageCircle size={20} />} tone="blue" />
         <StatCard index={2} label="Gift card balance" value={ops.giftCards.reduce((a, x) => a + x.balance, 0)} format={(n) => inr(Math.round(n))} icon={<Gift size={20} />} tone="violet" />

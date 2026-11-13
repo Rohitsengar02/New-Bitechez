@@ -35,7 +35,7 @@ export default function Shifts() {
         </>
       }
     >
-      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Total shifts" value={shifts.length} icon={<Clock4 size={20} />} tone="gray" />
         <StatCard index={1} label="Active" value={active.length} icon={<PlayCircle size={20} />} />
         <StatCard index={2} label="Closed" value={closed.length} icon={<StopCircle size={20} />} tone="blue" />

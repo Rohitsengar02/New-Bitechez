@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChefHat, Flame, CheckCheck, Timer, Maximize, Minimize, Volume2, VolumeX, Play, Bell, UtensilsCrossed, StickyNote, Soup, Printer } from 'lucide-react'
+import { Flame, CheckCheck, Timer, Maximize, Minimize, Volume2, VolumeX, Play, Bell, UtensilsCrossed, StickyNote, Soup, Printer } from 'lucide-react'
 import { usePos, type Kot, type KotStatus, type Station, type Channel } from '@/store/pos'
 import { Badge, Button, Segmented, StatCard, VegDot, softSpring } from '@/components/ui'
 import { mins, cn } from '@/lib/format'
@@ -180,12 +180,9 @@ export default function Kitchen() {
 
   return (
     <>
-      <div className="scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-5 sm:pt-5 lg:pb-6">
-        <div className="mb-4">
-          <h1 className="flex items-center gap-2 text-xl font-extrabold tracking-tight sm:text-2xl"><ChefHat className="text-brand-500" /> Kitchen OS</h1>
-          <p className="mt-0.5 text-[13px] text-ink-500">Tickets arrive from POS, captains, QR and delivery apps over the local network, even offline.</p>
-        </div>
-        <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-4 sm:pt-4 lg:pb-4">
+        <h1 className="sr-only">Kitchen OS</h1>
+        <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
           <StatCard index={0} label="New KOTs" value={kots.filter((k) => k.status === 'new').length} icon={<Soup size={20} />} tone="red" />
           <StatCard index={1} label="Preparing" value={kots.filter((k) => k.status === 'preparing').length} icon={<Flame size={20} />} tone="amber" />
           <StatCard index={2} label="Ready to serve" value={kots.filter((k) => k.status === 'ready').length} icon={<CheckCheck size={20} />} tone="green" />

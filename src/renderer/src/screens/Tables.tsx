@@ -7,24 +7,13 @@ import { Page, Segmented, Badge, Button, Modal, Drawer, Empty, VegDot, softSprin
 import { inr, mins, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
 import { TableQrModal } from '@/components/TableQr'
+import { TableArt } from '@/components/TableArt'
 
 const statusStyle: Record<TableStatus, { card: string; dot: string; label: string; tone: 'green' | 'amber' | 'violet' | 'blue' }> = {
-  available: { card: 'bg-white ring-ink-100', dot: 'bg-brand-500', label: 'Available', tone: 'green' },
-  occupied: { card: 'bg-gradient-to-br from-saffron-50 to-white ring-saffron-100', dot: 'bg-saffron-500', label: 'Occupied', tone: 'amber' },
-  reserved: { card: 'bg-gradient-to-br from-violet-50 to-white ring-violet-100', dot: 'bg-violet-500', label: 'Reserved', tone: 'violet' },
-  cleaning: { card: 'bg-gradient-to-br from-sky-50 to-white ring-sky-100', dot: 'bg-sky-500', label: 'Cleaning', tone: 'blue' }
-}
-
-function Chairs({ seats, active }: { seats: number; active: boolean }) {
-  const top = Math.ceil(seats / 2)
-  const bottom = Math.floor(seats / 2)
-  const chair = cn('h-1.5 w-4 rounded-full transition-colors', active ? 'bg-saffron-300' : 'bg-ink-200')
-  return (
-    <>
-      <div className="absolute -top-0.5 inset-x-0 flex justify-center gap-1.5">{Array.from({ length: top }, (_, i) => <span key={i} className={chair} />)}</div>
-      <div className="absolute -bottom-0.5 inset-x-0 flex justify-center gap-1.5">{Array.from({ length: bottom }, (_, i) => <span key={i} className={chair} />)}</div>
-    </>
-  )
+  available: { card: 'bg-gradient-to-b from-brand-50/70 to-white', dot: 'bg-brand-500', label: 'Available', tone: 'green' },
+  occupied: { card: 'bg-gradient-to-b from-saffron-50 to-white', dot: 'bg-saffron-500', label: 'Occupied', tone: 'amber' },
+  reserved: { card: 'bg-gradient-to-b from-violet-50 to-white', dot: 'bg-violet-500', label: 'Reserved', tone: 'violet' },
+  cleaning: { card: 'bg-gradient-to-b from-sky-50 to-white', dot: 'bg-sky-500', label: 'Cleaning', tone: 'blue' }
 }
 
 export default function Tables() {
@@ -126,24 +115,26 @@ export default function Tables() {
   return (
     <div className="flex h-full">
       <div className="min-w-0 flex-1">
-        <Page
-          title="Tables"
-          subtitle="Tap a table to see its order. Timers turn amber after 45 minutes and red after 75."
-          actions={<><Button onClick={() => setQrOpen(true)}><QrCode size={16} /> Table QR codes</Button><Segmented id="floor" value={floor} onChange={(f) => (setFloor(f), setSel(null))} options={floors.map((f) => ({ value: f, label: f, count: all.filter((t) => t.floor === f && t.status === 'occupied').length }))} /></>}
-        >
-          <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {(['occupied', 'available', 'reserved', 'cleaning'] as TableStatus[]).map((s) => (
-              <motion.button key={s} whileTap={{ scale: 0.97 }} onClick={() => setFilter(filter === s ? 'all' : s)} className={cn('card flex items-center gap-3 p-3 text-left transition', filter === s && 'ring-2 ring-brand-400')}>
-                <span className={cn('size-3 rounded-full', statusStyle[s].dot)} />
-                <span className="flex-1 text-[13px] font-semibold text-ink-600">{statusStyle[s].label}</span>
-                <span className="text-xl font-extrabold tabular">{count(s)}</span>
-              </motion.button>
-            ))}
+        <Page title="Tables">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="no-scrollbar flex max-w-full gap-1.5 overflow-x-auto">
+              {(['occupied', 'available', 'reserved', 'cleaning'] as TableStatus[]).map((s) => (
+                <motion.button key={s} whileTap={{ scale: 0.96 }} onClick={() => setFilter(filter === s ? 'all' : s)} className={cn('flex h-10 shrink-0 items-center gap-2 rounded-xl bg-white px-3 text-[13px] font-semibold text-ink-600 shadow-(--shadow-card) ring-1 ring-ink-100 transition', filter === s && 'ring-2 ring-brand-400')}>
+                  <span className={cn('size-2.5 rounded-full', statusStyle[s].dot)} />
+                  {statusStyle[s].label}
+                  <span className="font-extrabold text-ink-900 tabular">{count(s)}</span>
+                </motion.button>
+              ))}
+            </div>
+            <div className="ml-auto flex items-center gap-2">
+              <Segmented id="floor" value={floor} onChange={(f) => (setFloor(f), setSel(null))} options={floors.map((f) => ({ value: f, label: f, count: all.filter((t) => t.floor === f && t.status === 'occupied').length }))} />
+              <Button onClick={() => setQrOpen(true)}><QrCode size={16} /> <span className="hidden sm:inline">QR codes</span></Button>
+            </div>
           </div>
 
-          <motion.div layout className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-6">
-            <AnimatePresence mode="popLayout">
-              {list.map((t, i) => {
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            <AnimatePresence mode="popLayout" initial={false}>
+              {list.map((t) => {
                 const st = statusStyle[t.status]
                 const m = t.order ? mins(now - t.order.createdAt) : 0
                 const late = m >= 75 ? 'red' : m >= 45 ? 'amber' : null
@@ -152,48 +143,52 @@ export default function Tables() {
                   <motion.button
                     layout
                     key={t.id}
-                    initial={{ opacity: 0, scale: 0.92 }}
+                    initial={{ opacity: 0, scale: 0.94 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ ...softSpring, delay: i * 0.02 }}
+                    exit={{ opacity: 0, scale: 0.92 }}
+                    transition={softSpring}
                     whileHover={{ y: -3 }}
-                    whileTap={{ scale: 0.96 }}
+                    whileTap={{ scale: 0.97 }}
                     onClick={() => (moveMode && sel && sel !== t.id ? (moveMode === 'move' ? moveTable(sel, t.id) : mergeTables(sel, t.id), setMoveMode(null), setSel(t.id)) : setSel(t.id))}
-                    className={cn('relative rounded-2xl p-3.5 pt-4 text-left shadow-(--shadow-card) ring-1 transition-shadow hover:shadow-(--shadow-lift)', st.card, sel === t.id && 'ring-2 !ring-brand-500', moveMode && sel !== t.id && 'animate-pulse')}
+                    className={cn('group relative flex flex-col overflow-hidden rounded-2xl bg-white text-left shadow-(--shadow-card) ring-1 ring-ink-100 transition-shadow hover:shadow-(--shadow-lift)', sel === t.id && 'ring-2 !ring-brand-500', moveMode && sel !== t.id && 'animate-pulse')}
                   >
-                    <Chairs seats={t.seats} active={t.status === 'occupied'} />
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="text-xl font-extrabold tracking-tight">{t.name}</div>
-                        <div className="flex items-center gap-1 text-[11px] text-ink-400"><Users size={11} />{t.order ? `${t.order.guests}/${t.seats}` : t.seats} seats</div>
+                    <div className={cn('relative h-28 px-2 pt-2 sm:h-32', st.card)}>
+                      <div className="h-full transition-transform duration-300 group-hover:scale-[1.04]">
+                        <TableArt seats={t.seats} status={t.status} guests={t.order?.guests} name={t.name} />
                       </div>
-                      <span className="relative mt-1 flex size-2.5">
+                      <span className="absolute top-2.5 right-2.5 flex size-2.5">
                         {t.status === 'occupied' && <span className={cn('absolute inline-flex size-full animate-ping rounded-full opacity-60', st.dot)} />}
                         <span className={cn('relative inline-flex size-2.5 rounded-full', st.dot)} />
                       </span>
-                    </div>
-                    <div className="mt-3 min-h-[2.4rem]">
-                      {t.order ? (
-                        <div className="flex items-end justify-between gap-2">
-                          <span className={cn('flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-bold tabular', late === 'red' ? 'bg-rose-500 text-white' : late === 'amber' ? 'bg-saffron-400 text-ink-900' : 'bg-white/80 text-ink-600 ring-1 ring-ink-100')}>
-                            <Clock size={11} /> {m}m
-                          </span>
-                          <span className="text-[15px] font-extrabold text-ink-800 tabular">{inr(value)}</span>
-                        </div>
-                      ) : t.status === 'reserved' ? (
-                        <div className="truncate text-[11px] font-semibold text-violet-600">{t.reservedFor}</div>
-                      ) : (
-                        <div className="text-[11px] font-semibold text-ink-400">{st.label}</div>
+                      {qrTables.has(t.id) && (
+                        <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-ink-900 px-2 py-0.5 text-[10px] font-bold text-white shadow-lg"><QrCode size={11} /> QR</span>
                       )}
                     </div>
-                    {qrTables.has(t.id) && (
-                      <span className="absolute -top-2 -right-2 flex items-center gap-1 rounded-full bg-ink-900 px-2 py-0.5 text-[10px] font-bold text-white shadow-lg"><QrCode size={11} /> QR</span>
+                    <div className="flex items-center gap-2 px-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[15px] leading-tight font-extrabold tracking-tight">{t.name}</div>
+                        <div className="flex items-center gap-1 truncate text-[11px] text-ink-400">
+                          <Users size={11} />
+                          {t.order ? `${t.order.guests}/${t.seats}` : t.seats} · {t.status === 'reserved' ? <span className="truncate font-semibold text-violet-600">{t.reservedFor}</span> : st.label}
+                        </div>
+                      </div>
+                      {t.order && (
+                        <div className="text-right">
+                          <div className="text-[14px] font-extrabold tabular">{inr(value)}</div>
+                          <div className={cn('inline-flex items-center gap-0.5 text-[11px] font-bold tabular', late === 'red' ? 'text-rose-500' : late === 'amber' ? 'text-saffron-600' : 'text-ink-400')}><Clock size={10} /> {m}m</div>
+                        </div>
+                      )}
+                    </div>
+                    {t.order && (
+                      <div className="h-1 bg-ink-100">
+                        <div className={cn('h-full transition-[width] duration-700', late === 'red' ? 'bg-rose-500' : late === 'amber' ? 'bg-saffron-400' : 'bg-brand-500')} style={{ width: `${Math.min(100, (m / 90) * 100)}%` }} />
+                      </div>
                     )}
                   </motion.button>
                 )
               })}
             </AnimatePresence>
-          </motion.div>
+          </div>
 
           <AnimatePresence>
             {moveMode && (
@@ -210,7 +205,7 @@ export default function Tables() {
       {wide ? (
         <AnimatePresence>
           {selected && (
-            <motion.aside initial={{ width: 0, opacity: 0 }} animate={{ width: 380, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={softSpring} className="shrink-0 overflow-hidden py-5 pr-5">
+            <motion.aside initial={{ width: 0, opacity: 0 }} animate={{ width: 380, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={softSpring} className="shrink-0 overflow-hidden py-4 pr-4">
               <div className="card h-full w-[360px] overflow-hidden">{detail}</div>
             </motion.aside>
           )}

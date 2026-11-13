@@ -54,7 +54,7 @@ export default function Drawer() {
       subtitle="Every drawer open, cash sale, payout and float is logged with who did it. Count the drawer any time to see if it is short or over."
       actions={<Button tone="primary" onClick={() => setCount(true)}><Calculator size={16} /> Count drawer</Button>}
     >
-      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Expected cash" value={expected} format={(n) => inr(Math.round(n))} icon={<Wallet size={20} />} />
         <StatCard index={1} label="Cash sales today" value={sum('cash sale')} format={(n) => inr(Math.round(n))} icon={<IndianRupee size={20} />} tone="blue" />
         <StatCard index={2} label="Payouts today" value={sum('payout')} format={(n) => inr(Math.round(n))} icon={<ArrowUpRight size={20} />} tone="red" />

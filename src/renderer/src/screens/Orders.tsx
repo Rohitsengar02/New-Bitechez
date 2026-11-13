@@ -60,7 +60,7 @@ export default function Orders() {
         </>
       }
     >
-      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Live orders" value={live.length} icon={<Receipt size={20} />} />
         <StatCard index={1} label="Online orders" value={online.length} icon={<Bike size={20} />} tone="amber" />
         <StatCard index={2} label="Ready to hand over" value={live.filter((o) => stageOf(o, kots) === 'Ready').length} icon={<CheckCircle2 size={20} />} tone="blue" />

@@ -286,16 +286,12 @@ export function Avatar({ name, className }: { name: string; className?: string }
 }
 
 /** Screen wrapper: page header plus padded scroll body. */
-export function Page({ title, subtitle, actions, children, className }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Page({ title, actions, children, className }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+  // No visible page heading: the active tab already says where you are, so the space goes to content.
   return (
-    <div className={cn('scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-5 sm:pt-5 lg:pb-6', className)}>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{title}</h1>
-          {subtitle && <p className="mt-0.5 text-[13px] text-ink-500">{subtitle}</p>}
-        </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-      </div>
+    <div className={cn('scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-4 sm:pt-4 lg:pb-4', className)}>
+      <h1 className="sr-only">{title}</h1>
+      {actions && <div className="mb-3 flex flex-wrap items-center justify-end gap-2">{actions}</div>}
       {children}
     </div>
   )

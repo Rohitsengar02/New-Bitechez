@@ -606,15 +606,14 @@ export default function Pos() {
               <span className="w-5 text-center text-sm font-bold tabular">{draft.guests}</span>
               <button onClick={() => setDraft({ guests: draft.guests + 1 })} className="grid size-7 place-items-center rounded-lg hover:bg-ink-100"><Plus size={13} /></button>
             </div>
-            <div className="ml-auto flex gap-2">
+            <div className="ml-auto flex gap-2 xl:order-last xl:ml-0">
               <Button tone="secondary" onClick={() => setHeldOpen(true)} className="relative">
                 <PauseCircle size={16} /> <span className="hidden sm:inline">Held</span>
                 {held.length > 0 && <span className="grid size-5 place-items-center rounded-full bg-saffron-400 text-[10px] font-bold text-ink-900">{held.length}</span>}
               </Button>
               <Button tone="secondary" onClick={reorderLast} title="Re-order last bill"><RotateCcw size={16} /> <span className="hidden md:inline">Last bill</span></Button>
             </div>
-          </div>
-          <div className="relative">
+          <div className="relative w-full xl:order-none xl:w-auto xl:min-w-56 xl:flex-1">
             <Search size={17} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-400" />
             <input
               ref={searchRef}
@@ -624,10 +623,11 @@ export default function Pos() {
                 if (e.key === 'Enter' && items[0]) (onAdd(items[0]), setQ(''))
                 if (e.key === 'Escape') (setQ(''), searchRef.current?.blur())
               }}
-              placeholder="Search by name or short code (BC, PT, HB…)   press / to focus"
-              className={cn(inputCls, 'h-11 pl-10 shadow-(--shadow-card)')}
+              placeholder="Search name or code (BC, PT…)  press /"
+              className={cn(inputCls, 'h-10 pl-10 shadow-(--shadow-card)')}
             />
             {q && items[0] && <span className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-md bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-brand-700 sm:block">Enter → {items[0].name}</span>}
+          </div>
           </div>
           {/* categories: chips on tablet/phone */}
           <div className="no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3 xl:hidden">

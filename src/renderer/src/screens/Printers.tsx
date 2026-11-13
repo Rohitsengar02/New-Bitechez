@@ -86,7 +86,7 @@ export default function Printers() {
       subtitle="Direct ESC/POS printing over LAN, USB and Bluetooth. No print dialog, under a second."
       actions={<Button tone="primary" onClick={scan} disabled={scanning}><motion.span animate={scanning ? { rotate: 360 } : {}} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}><Radar size={16} /></motion.span>{scanning ? 'Scanning LAN…' : 'Auto-discover'}</Button>}
     >
-      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Printers" value={printers.length} icon={<PrinterIcon size={20} />} tone="gray" />
         <StatCard index={1} label="Online" value={printers.filter((p) => p.status === 'online').length} icon={<CheckCircle2 size={20} />} />
         <StatCard index={2} label="Offline" value={printers.filter((p) => p.status === 'offline').length} icon={<XCircle size={20} />} tone="blue" />

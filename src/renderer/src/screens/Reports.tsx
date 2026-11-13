@@ -65,7 +65,7 @@ export default function Reports() {
       subtitle="Calculated on this terminal from the local database, so they work offline. Export any table to CSV for your accountant."
       actions={<Segmented id="rep-range" value={range} onChange={setRange} options={[{ value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: 'all', label: 'All' }]} />}
     >
-      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Net sales" value={gross} format={(n) => inr(Math.round(n))} icon={<IndianRupee size={20} />} />
         <StatCard index={1} label="Bills" value={paid.length} icon={<ShoppingBag size={20} />} tone="blue" />
         <StatCard index={2} label="Average bill" value={paid.length ? gross / paid.length : 0} format={(n) => inr(Math.round(n))} icon={<TrendingUp size={20} />} tone="violet" />

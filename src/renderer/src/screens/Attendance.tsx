@@ -50,7 +50,7 @@ export default function Attendance() {
 
   return (
     <Page title="Attendance" subtitle="Clock in and out with one tap. Hours are worked out on this terminal and kept in the local database.">
-      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="On duty now" value={onDuty} icon={<Users size={20} />} />
         <StatCard index={1} label="Not in yet" value={staff.length - rows.filter((r) => r.first).length} icon={<UserX size={20} />} tone="amber" />
         <StatCard index={2} label="Hours today (team)" value={totalToday / 3600000} format={(n) => n.toFixed(1)} icon={<Timer size={20} />} tone="blue" />

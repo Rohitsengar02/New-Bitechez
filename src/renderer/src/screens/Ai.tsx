@@ -116,7 +116,7 @@ export default function Ai() {
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
           {tab === 'menu' && (
             <>
-              <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+              <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
                 {counts.map(({ q, n }, i) => {
                   const Q = quad[q]
                   return (

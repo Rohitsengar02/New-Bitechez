@@ -1,31 +1,32 @@
-import { useEffect, useState, type ComponentType } from 'react'
-import { motion } from 'motion/react'
+import { Activity, Suspense, lazy, useEffect, type ComponentType } from 'react'
 import { usePos, type ScreenId } from '@/store/pos'
 import { nav } from '@/components/nav'
 import { Header, NavTabs, BottomBar, CommandPalette, Toasts, PinLock } from '@/components/Shell'
 import Dashboard from '@/screens/Dashboard'
 import Pos from '@/screens/Pos'
-import Tables from '@/screens/Tables'
-import Kitchen from '@/screens/Kitchen'
-import Orders from '@/screens/Orders'
-import Requests from '@/screens/Requests'
-import Customers from '@/screens/Customers'
-import MenuScreen from '@/screens/Menu'
-import Printers from '@/screens/Printers'
-import Shifts from '@/screens/Shifts'
-import Tools from '@/screens/Tools'
-import Audit from '@/screens/Audit'
-import Staff from '@/screens/Staff'
-import Inventory from '@/screens/Inventory'
-import Reports from '@/screens/Reports'
-import Marketing from '@/screens/Marketing'
-import Attendance from '@/screens/Attendance'
-import Drawer from '@/screens/Drawer'
-import Settings from '@/screens/Settings'
-import Ai from '@/screens/Ai'
+const Tables = lazy(() => import('@/screens/Tables'))
+const Kitchen = lazy(() => import('@/screens/Kitchen'))
+const Orders = lazy(() => import('@/screens/Orders'))
+const Requests = lazy(() => import('@/screens/Requests'))
+const Customers = lazy(() => import('@/screens/Customers'))
+const MenuScreen = lazy(() => import('@/screens/Menu'))
+const Printers = lazy(() => import('@/screens/Printers'))
+const Shifts = lazy(() => import('@/screens/Shifts'))
+const Tools = lazy(() => import('@/screens/Tools'))
+const Audit = lazy(() => import('@/screens/Audit'))
+const Staff = lazy(() => import('@/screens/Staff'))
+const Inventory = lazy(() => import('@/screens/Inventory'))
+const Reports = lazy(() => import('@/screens/Reports'))
+const Marketing = lazy(() => import('@/screens/Marketing'))
+const Attendance = lazy(() => import('@/screens/Attendance'))
+const Drawer = lazy(() => import('@/screens/Drawer'))
+const Settings = lazy(() => import('@/screens/Settings'))
+const Ai = lazy(() => import('@/screens/Ai'))
 import { ApprovalModal, PrintArea } from '@/components/Global'
 import { listenQr, publishStatus, publishMenu, type QrStage } from '@/lib/qr'
 import { startAutomations } from '@/store/automations'
+import { canSee } from '@/lib/roles'
+import { staff as staffList } from '@/data/seed'
 
 const screens: Record<ScreenId, ComponentType> = {
   dashboard: Dashboard,
@@ -54,10 +55,7 @@ if (typeof window !== 'undefined') (window as unknown as { __go: (s: ScreenId) =
 
 export default function App() {
   const screen = usePos((s) => s.screen)
-  // Keep-alive: once a screen has been opened it stays mounted and is only hidden,
-  // so switching back is instant and keeps scroll position and cart.
-  const [visited, setVisited] = useState<ScreenId[]>([screen])
-  useEffect(() => setVisited((v) => (v.includes(screen) ? v : [...v, screen])), [screen])
+  const role = usePos((s) => staffList.find((x) => x.id === s.staffId)?.role ?? 'Owner')
 
   useEffect(() => usePos.getState().refreshSync(), [])
 
@@ -108,21 +106,20 @@ export default function App() {
       <Header />
       <NavTabs />
       <main className="relative min-h-0 flex-1">
-        {visited.map((id) => {
+        {/* Every screen the role can open is pre-rendered in the background (React Activity), so a tap
+            on any tab shows an already-built page. Hidden screens don't run timers or effects and only
+            re-render at idle priority, so the visible one stays fast. */}
+        {(Object.keys(screens) as ScreenId[]).filter((id) => id === screen || canSee(role, id)).map((id) => {
           const S = screens[id]
           const active = id === screen
           return (
-            <motion.section
-              key={id}
-              initial={false}
-              animate={active ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
-              transition={{ duration: active ? 0.22 : 0, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-0"
-              style={{ visibility: active ? 'visible' : 'hidden', pointerEvents: active ? 'auto' : 'none' }}
-              aria-hidden={!active}
-            >
-              <S />
-            </motion.section>
+            <Activity key={id} mode={active ? 'visible' : 'hidden'}>
+              <section className="screen-in absolute inset-0">
+                <Suspense fallback={<div className="grid h-full place-items-center"><span className="size-8 animate-spin rounded-full border-3 border-brand-200 border-t-brand-500" /></div>}>
+                  <S />
+                </Suspense>
+              </section>
+            </Activity>
           )
         })}
       </main>

@@ -124,3 +124,8 @@
     background: #fff;
   }
 }
+
+/* Screen switch: a quick fade so the new page appears at once without a jump. */
+@keyframes screen-in { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+.screen-in { animation: screen-in 0.14s cubic-bezier(0.22, 1, 0.36, 1) both }
+@media (prefers-reduced-motion: reduce) { .screen-in { animation: none } }

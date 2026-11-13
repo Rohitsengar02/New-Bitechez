@@ -123,3 +123,11 @@ export async function qrBaseUrl(): Promise<string> {
   if (lan) return lan
   return `${location.origin}${location.pathname}`
 }
+
+/**
+ * QR image from the hosted QR API (https://qr.cyberlim.com/api/v1/qr). The table link is the only
+ * thing sent. Callers keep a locally generated code as the fallback, so printing works offline too.
+ */
+export function qrApiUrl(text: string, { size = 300, color = '0b4d31', bg = 'ffffff', level = 'M' } = {}) {
+  return `https://qr.cyberlim.com/api/v1/qr?data=${encodeURIComponent(text)}&size=${size}&color=${color}&bg=${bg}&level=${level}&format=png`
+}
