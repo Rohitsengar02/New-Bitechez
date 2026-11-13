@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { persist, createJSONStorage } from 'zustand/middleware'
 import {
   menu as seedMenu,
   tables as seedTables,
@@ -300,7 +301,9 @@ interface PosState {
 
 let toastId = 0
 
-export const usePos = create<PosState>((set, get) => ({
+export const usePos = create<PosState>()(
+  persist(
+  (set, get) => ({
   screen: 'dashboard',
   outletId: outlets[0].id,
   online: true,
@@ -515,7 +518,20 @@ export const usePos = create<PosState>((set, get) => ({
     set({ orders: [...s.orders, order], kots: [...s.kots, ...kots], nextNo: no + 1, nextKot })
     get().toast({ title: `New ${channel} order #${no}`, body: `Auto-accepted · KOT printed`, tone: 'success' })
   }
-}))
+}),
+    {
+      // Saved on this device so a refresh or power cut never loses bills, tables or KOTs.
+      name: 'bitechez-pos',
+      version: 1,
+      storage: createJSONStorage(() => localStorage),
+      partialize: (s) => ({
+        outletId: s.outletId, staffId: s.staffId, menu: s.menu, favourites: s.favourites, tables: s.tables, orders: s.orders, kots: s.kots,
+        draft: s.draft, held: s.held, customers: s.customers, requests: s.requests, printers: s.printers, shifts: s.shifts,
+        nextNo: s.nextNo, nextKot: s.nextKot, storeOnline: s.storeOnline
+      })
+    }
+  )
+)
 
 // ---------- selectors ----------
 
