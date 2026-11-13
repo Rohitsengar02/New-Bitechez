@@ -47,7 +47,7 @@ function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuIte
           </motion.span>
         </button>
         {(item.variants || item.addOns) && <span className="absolute bottom-1.5 left-1.5 rounded-md bg-white/85 px-1.5 py-0.5 text-[9.5px] font-bold text-ink-600 backdrop-blur">Customisable</span>}
-        {item.stock <= 6 && !out && <span className="absolute right-1.5 bottom-1.5 rounded-md bg-rose-500 px-1.5 py-0.5 text-[9.5px] font-bold text-white">{item.stock} left</span>}
+        {item.stock <= 6 && !out && <span className={cn('absolute bottom-1.5 rounded-md', qtyInCart > 0 ? 'right-9' : 'right-1.5', ' bg-rose-500 px-1.5 py-0.5 text-[9.5px] font-bold text-white')}>{item.stock} left</span>}
         {out && <span className="absolute inset-x-0 bottom-0 bg-ink-900/70 py-1 text-center text-[10px] font-bold text-white">OUT OF STOCK</span>}
         <AnimatePresence>
           {qtyInCart > 0 && (
@@ -319,6 +319,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
   const [noteFor, setNoteFor] = useState<string | null>(null)
   const [offer, setOffer] = useState(false)
   const [split, setSplit] = useState(false)
+  const [showSent, setShowSent] = useState(false)
   const [splitN, setSplitN] = useState(2)
   const existing = draft.tableId ? orders.find((o) => o.status === 'open' && o.tableId === draft.tableId) : undefined
   const allLines = [...(existing?.lines ?? []), ...draft.lines]
@@ -369,9 +370,13 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         ) : (
           <>
             {existing && (
-              <div className="mb-2 rounded-xl bg-ink-50 p-2.5 ring-1 ring-ink-100">
-                <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-ink-400 uppercase"><ChefHat size={13} /> Sent to kitchen</div>
-                {existing.lines.map((l) => (
+              <div className="mb-1.5 rounded-xl bg-ink-50 px-2.5 py-1.5 ring-1 ring-ink-100">
+                <button onClick={() => setShowSent(!showSent)} className="flex w-full items-center gap-1.5 py-0.5 text-[11px] font-bold tracking-wide text-ink-400 uppercase">
+                  <ChefHat size={13} /> Sent to kitchen · {existing.lines.reduce((a, l) => a + l.qty, 0)}
+                  <span className="ml-auto font-semibold normal-case tracking-normal tabular">{inr(existing.lines.reduce((a, l) => a + l.unitPrice * l.qty, 0))}</span>
+                  <ChevronDown size={13} className={cn('transition-transform', showSent && 'rotate-180')} />
+                </button>
+                {showSent && existing.lines.map((l) => (
                   <div key={l.key} className="flex items-center gap-2 py-0.5 text-[12.5px] text-ink-500">
                     <VegDot veg={l.veg} />
                     <span className="flex-1 truncate">{l.name}{l.variant && ` · ${l.variant}`}</span>
@@ -384,18 +389,18 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
             <AnimatePresence initial={false}>
               {draft.lines.map((l) => (
                 <motion.div key={l.key} layout initial={{ opacity: 0, x: 24, height: 0 }} animate={{ opacity: 1, x: 0, height: 'auto' }} exit={{ opacity: 0, x: -24, height: 0 }} transition={softSpring} className="overflow-hidden">
-                  <div className="flex items-start gap-2.5 rounded-xl px-1.5 py-2.5 hover:bg-ink-50">
-                    <VegDot veg={l.veg} className="mt-1" />
+                  <div className="flex items-center gap-2.5 rounded-xl px-1.5 py-1.5 hover:bg-ink-50">
+                    <VegDot veg={l.veg} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13.5px] font-semibold">{l.name}</div>
-                      <div className="truncate text-[11px] text-ink-400">
-                        {[l.variant, ...l.addOns].filter(Boolean).join(' · ') || inr(l.unitPrice) + ' each'}
+                      <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
+                        <span className="truncate text-ink-400">{[l.variant, ...l.addOns].filter(Boolean).join(' · ') || inr(l.unitPrice) + ' each'}</span>
+                        {l.note ? (
+                          <button onClick={() => setNoteFor(l.key)} className="truncate font-medium text-saffron-600">“{l.note}”</button>
+                        ) : (
+                          <button onClick={() => setNoteFor(l.key)} className="shrink-0 font-semibold text-ink-300 hover:text-brand-600">+ note</button>
+                        )}
                       </div>
-                      {l.note ? (
-                        <button onClick={() => setNoteFor(l.key)} className="mt-0.5 truncate text-[11px] font-medium text-saffron-600">“{l.note}”</button>
-                      ) : (
-                        <button onClick={() => setNoteFor(l.key)} className="mt-0.5 text-[11px] font-semibold text-ink-300 hover:text-brand-600">+ note</button>
-                      )}
                     </div>
                     <div className="flex items-center gap-0.5 rounded-lg bg-white p-0.5 ring-1 ring-ink-200">
                       <motion.button whileTap={{ scale: 0.8 }} onClick={() => setQty(l.key, l.qty - 1)} className="grid size-7 place-items-center rounded-md text-ink-600 hover:bg-ink-100">{l.qty === 1 ? <Trash2 size={13} /> : <Minus size={14} />}</motion.button>
@@ -404,7 +409,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
                       </AnimatePresence>
                       <motion.button whileTap={{ scale: 0.8 }} onClick={() => setQty(l.key, l.qty + 1)} className="grid size-7 place-items-center rounded-md text-brand-600 hover:bg-brand-50"><Plus size={14} /></motion.button>
                     </div>
-                    <div className="w-16 pt-1 text-right text-[13.5px] font-bold tabular">{inr(l.unitPrice * l.qty)}</div>
+                    <div className="w-16 text-right text-[13.5px] font-bold tabular">{inr(l.unitPrice * l.qty)}</div>
                   </div>
                 </motion.div>
               ))}
@@ -413,44 +418,35 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         )}
       </div>
 
-      <div className="border-t border-ink-100 p-3 sm:p-4">
-        <div className="mb-3 grid grid-cols-4 gap-1.5">
+      <div className="border-t border-ink-100 p-3">
+        <div className="mb-2 grid grid-cols-6 gap-1">
           {([
             ['Note', StickyNote, () => setNoteFor('order')],
             ['Offer', BadgePercent, () => setOffer(true)],
             ['Split', Split, () => setSplit(true)],
-            ['Hold', PauseCircle, holdDraft]
+            ['Hold', PauseCircle, holdDraft],
+            ['Pre-bill', FileText, printPreBill],
+            ['GST bill', Receipt, printPreBill]
           ] as const).map(([label, Icon, fn]) => (
-            <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing} onClick={fn} className={cn('flex flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-semibold ring-1 ring-ink-100 transition disabled:opacity-40', label === 'Offer' && draft.discountPct ? 'bg-saffron-50 text-saffron-600' : 'text-ink-600 hover:bg-ink-50')}>
-              <Icon size={16} />
-              {label === 'Offer' && draft.discountPct ? `${draft.discountPct}% off` : label}
+            <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing} onClick={fn} title={label} className={cn('flex h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ring-1 ring-ink-100 transition disabled:opacity-40', label === 'Offer' && draft.discountPct ? 'bg-saffron-50 text-saffron-600 ring-saffron-200' : 'text-ink-600 hover:bg-ink-50')}>
+              <Icon size={15} />
+              <span className="truncate">{label === 'Offer' && draft.discountPct ? `${draft.discountPct}% off` : label}</span>
             </motion.button>
           ))}
         </div>
-        <div className="space-y-1 text-[13px]">
-          <div className="flex justify-between text-ink-500"><span>Subtotal · {t.count} items</span><AnimatedNumber value={t.subtotal} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></div>
-          <AnimatePresence>
-            {t.discount > 0 && (
-              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="flex justify-between overflow-hidden text-saffron-600"><span>Discount ({draft.discountPct}%)</span><span className="font-semibold tabular">-{inr(t.discount, 2)}</span></motion.div>
-            )}
-          </AnimatePresence>
-          <div className="flex justify-between text-ink-500"><span>GST (5%)</span><AnimatedNumber value={t.gst} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-0.5 text-[11.5px] text-ink-500">
+          <span>{t.count} items <AnimatedNumber value={t.subtotal} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></span>
+          {t.discount > 0 && <span className="text-saffron-600">Disc <span className="font-semibold tabular">-{inr(t.discount, 2)}</span></span>}
+          <span>GST 5% <AnimatedNumber value={t.gst} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></span>
         </div>
-        <div className="mt-2 flex items-center justify-between rounded-xl bg-brand-50 px-3.5 py-2.5 ring-1 ring-brand-100">
-          <span className="text-sm font-bold">Total</span>
-          <AnimatedNumber value={t.total} format={(n) => inr(Math.round(n))} className="text-2xl font-extrabold text-brand-700" />
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <Button tone="soft" size="lg" disabled={!draft.lines.length} onClick={placeOrder}>
-            <ChefHat size={18} /> KOT <kbd className="text-[10px] opacity-60">F9</kbd>
+        <div className="mt-2 grid grid-cols-[auto_1fr] gap-2">
+          <Button tone="soft" disabled={!draft.lines.length} onClick={placeOrder} className="h-12 px-4">
+            <ChefHat size={17} /> KOT <kbd className="text-[10px] opacity-60">F9</kbd>
           </Button>
-          <Button tone="primary" size="lg" disabled={nothing} onClick={() => setPay(true)}>
-            <CreditCard size={18} /> Pay <kbd className="text-[10px] opacity-70">F10</kbd>
+          <Button tone="primary" disabled={nothing} onClick={() => setPay(true)} className="h-12 justify-between px-4">
+            <span className="flex items-center gap-2"><CreditCard size={17} /> Pay <kbd className="text-[10px] opacity-70">F10</kbd></span>
+            <AnimatedNumber value={t.total} format={(n) => inr(Math.round(n))} className="text-lg font-extrabold" />
           </Button>
-        </div>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <Button tone="ghost" size="sm" disabled={nothing} onClick={printPreBill}><FileText size={14} /> Pre-bill</Button>
-          <Button tone="ghost" size="sm" disabled={nothing} onClick={printPreBill}><FileText size={14} /> GST Invoice</Button>
         </div>
       </div>
 
@@ -644,7 +640,7 @@ export default function Pos() {
           </div>
         </div>
 
-        <div className="scroll-thin mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-44 lg:px-0 lg:pb-2">
+        <div className="scroll-thin mt-3 min-h-0 flex-1 overflow-y-auto px-3 pt-1.5 pb-44 lg:px-1.5 lg:pb-3">
           <motion.div layout className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(165px,1fr))]">
             <AnimatePresence mode="popLayout">
               {items.map((m, i) => (
