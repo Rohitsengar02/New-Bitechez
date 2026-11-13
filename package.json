@@ -1,7 +1,7 @@
 {
   "name": "bitechez-pos",
   "productName": "BiteChez POS",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "BiteChez: offline-first restaurant POS",
   "private": true,
   "main": "./out/main/index.js",
@@ -11,12 +11,14 @@
     "web": "vite --config vite.web.config.ts",
     "web:build": "vite build --config vite.web.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "dist:win": "electron-vite build && electron-builder --win",
-    "postinstall": "node scripts/postinstall.cjs"
+    "dist:win": "electron-vite build && electron-builder --win --publish never",
+    "postinstall": "node scripts/postinstall.cjs",
+    "release:win": "electron-vite build && electron-builder --win --publish always"
   },
   "dependencies": {
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "clsx": "^2.1.1",
+    "electron-updater": "^6.8.11",
     "lucide-react": "^1.72.0",
     "motion": "^14.13.0",
     "qrcode": "^1.5.4",
@@ -51,26 +53,52 @@
       "out/main/**",
       "out/preload/**",
       "out/renderer/**",
+      "build/icon.png",
       "package.json"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3-multiple-ciphers/**"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
-      ]
+      ],
+      "artifactName": "BiteChez-POS-Setup-${version}.${ext}",
+      "requestedExecutionLevel": "asInvoker",
+      "legalTrademarks": "BiteChez"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
-      "createDesktopShortcut": true,
-      "shortcutName": "BiteChez POS"
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "BiteChez POS",
+      "menuCategory": "BiteChez",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "license": "build/license.txt",
+      "uninstallDisplayName": "BiteChez POS",
+      "differentialPackage": true
     },
     "mac": {
       "target": "dmg",
@@ -78,9 +106,28 @@
     },
     "linux": {
       "target": "AppImage"
+    },
+    "copyright": "Copyright \u00a9 2026 BiteChez",
+    "extraMetadata": {
+      "main": "./out/main/index.js"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Rohitsengar02",
+        "repo": "New-Bitechez",
+        "releaseType": "release"
+      }
+    ],
+    "portable": {
+      "artifactName": "BiteChez-POS-Portable-${version}.${ext}"
     }
   },
   "optionalDependencies": {
     "better-sqlite3-multiple-ciphers": "^13.0.3"
-  }
+  },
+  "author": {
+    "name": "BiteChez"
+  },
+  "homepage": "https://github.com/Rohitsengar02/New-Bitechez"
 }

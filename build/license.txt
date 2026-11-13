@@ -1,0 +1,17 @@
+BiteChez POS
+
+Thank you for choosing BiteChez.
+
+By installing BiteChez POS you agree that:
+
+1. BiteChez POS is licensed, not sold, for use at your restaurant outlets.
+2. Your bills, orders, customers and stock stay on this computer in an
+   encrypted database. They are sent to the cloud only when you turn on
+   cloud sync or an integration.
+3. You are responsible for the GST, FSSAI and other details printed on your
+   bills, and for keeping your own backups.
+4. Uninstalling BiteChez keeps your data on this PC. Delete the folder
+   %APPDATA%\BiteChez POS to remove it completely.
+5. The software is provided as is, without warranty of any kind.
+
+Support: open Settings > This PC inside the app for version details.

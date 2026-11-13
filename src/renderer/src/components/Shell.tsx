@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, ChevronDown, Search, Wifi, WifiOff, Lock, Store, Check, CornerDownLeft, Maximize2, CheckCircle2, Info, AlertTriangle, Delete } from 'lucide-react'
+import { UpdatePill } from './DeviceSettings'
 import { nav, bottomBar } from './nav'
 import { usePos } from '@/store/pos'
 import { outlets, staff } from '@/data/seed'
@@ -114,6 +115,7 @@ export function Header() {
           <Search size={19} />
         </IconButton>
         <SyncChip />
+        <UpdatePill />
         <IconButton label="Notifications" onClick={() => go('requests')} className="relative">
           <Bell size={19} />
           <AnimatePresence>

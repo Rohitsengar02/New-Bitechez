@@ -7,8 +7,9 @@ import { Page, Segmented, Button, Field, Toggle, inputCls, Badge, Modal, Section
 import { cn } from '@/lib/format'
 import { useTab } from '@/lib/useTab'
 import { isDesktop, bridge } from '@/lib/platform'
+import { DeviceSettings } from '@/components/DeviceSettings'
 
-type Tab = 'outlet' | 'prefs' | 'integrations' | 'data'
+type Tab = 'outlet' | 'prefs' | 'integrations' | 'data' | 'device'
 
 function Row({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return (
@@ -95,7 +96,8 @@ export default function Settings() {
         { value: 'outlet', label: <><Store size={14} /> Outlet & bill</> },
         { value: 'prefs', label: <><SlidersHorizontal size={14} /> Preferences</> },
         { value: 'integrations', label: <><Plug size={14} /> Integrations</>, count: ops.integrations.filter((i) => i.enabled).length || undefined },
-        { value: 'data', label: <><Database size={14} /> Data</> }
+        { value: 'data', label: <><Database size={14} /> Data</> },
+        { value: 'device', label: <><Monitor size={14} /> {isDesktop ? 'This PC' : 'Desktop app'}</> }
       ]} />} title="Settings" subtitle="Outlet details, bill format, preferences, integrations and the local database.">
 
       <AnimatePresence mode="wait">
@@ -214,6 +216,8 @@ export default function Settings() {
               </div>
             </>
           )}
+
+          {tab === 'device' && <DeviceSettings />}
 
           {tab === 'data' && (
             <div className="grid gap-4 lg:grid-cols-2">

@@ -2,18 +2,20 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { openDb, kvGet, kvSet, kvDel, outboxAdd, outboxPending, auditAppend, auditVerify } from './db'
 import { startLanServer, setMenu, setStatus, lanAddress, LAN_PORT } from './lan'
+import { loadPrefs, claimSingleInstance, windowBounds, attachWindow, initDesktop } from './desktop'
 
 let win: BrowserWindow | null = null
 
 // Warm window: create hidden, show on ready-to-show so staff never see a white flash.
 function createWindow(): void {
+  const b = windowBounds()
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    ...b,
     minWidth: 1024,
     minHeight: 680,
     show: false,
     backgroundColor: '#f4f6f5',
+    icon: join(__dirname, '../../build/icon.png'),
     title: 'BiteChez POS',
     autoHideMenuBar: true,
     webPreferences: {
@@ -24,7 +26,11 @@ function createWindow(): void {
     }
   })
 
-  win.once('ready-to-show', () => win?.show())
+  win.once('ready-to-show', () => {
+    if (b.maximized) win?.maximize()
+    win?.show()
+  })
+  attachWindow(win)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
@@ -61,9 +67,13 @@ function registerIpc() {
   })
 }
 
-app.whenReady().then(() => {
+app.setAppUserModelId('com.bitechez.pos')
+loadPrefs()
+if (!claimSingleInstance(() => win)) app.quit()
+else app.whenReady().then(() => {
   openDb()
   registerIpc()
+  initDesktop(() => win)
   createWindow()
   startLanServer(join(__dirname, '../renderer'), (e) => win?.webContents.send('qr:event', e))
   app.on('activate', () => {

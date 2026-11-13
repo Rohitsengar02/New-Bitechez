@@ -1,0 +1,50 @@
+name: Windows installer
+
+# Builds BiteChez-POS-Setup.exe on a real Windows machine.
+# - Push a tag like v1.0.1 to publish a GitHub Release (the desktop app auto-updates from it).
+# - Or run it by hand from the Actions tab to just get the .exe as a download.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build installer
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: npm run dist:win
+
+      - name: Build and publish release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: npm run release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BiteChez-POS-Windows
+          path: |
+            dist/*.exe
+            dist/latest.yml
+          if-no-files-found: error

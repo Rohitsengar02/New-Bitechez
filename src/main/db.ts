@@ -80,3 +80,15 @@ export function auditVerify(): number | null {
   }
   return null
 }
+
+/**
+ * Writes a consistent, still-encrypted copy of the database (same key) to `file`.
+ * VACUUM INTO is safe while the app is running and leaves no WAL behind.
+ */
+export function backupTo(file: string) {
+  const d = openDb()
+  d.pragma('wal_checkpoint(TRUNCATE)')
+  d.prepare('VACUUM INTO ?').run(file)
+}
+
+export const dbPath = () => join(app.getPath('userData'), 'bitechez.db')

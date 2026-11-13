@@ -9,10 +9,36 @@ interface Bridge {
   outbox: { add(kind: string, payload: unknown): Promise<void>; pending(): Promise<number> }
   audit: { append(staff: string, action: string, detail: string): Promise<{ ts: number; hash: string }>; verify(): Promise<number | null> }
   print(): Promise<boolean>
+  desktop?: DesktopBridge
+}
+
+export type UpdateState = { status: 'idle' | 'checking' | 'available' | 'none' | 'downloading' | 'ready' | 'error' | 'dev'; version?: string; percent?: number; error?: string }
+export type DesktopPrefs = { launchAtLogin: boolean; counterMode: boolean; autoUpdate: boolean; backupDaily: boolean; backupKeep: number }
+export type DesktopInfo = {
+  version: string
+  electron: string
+  platform: string
+  packaged: boolean
+  dataDir: string
+  backupDir: string
+  prefs: DesktopPrefs
+  update: UpdateState
+  backups: { name: string; size: number; at: number }[]
+}
+interface DesktopBridge {
+  info(): Promise<DesktopInfo>
+  set(key: keyof DesktopPrefs, value: boolean): Promise<DesktopPrefs>
+  backup(): Promise<{ file: string; at: number }>
+  open(which: 'backups' | 'data'): Promise<void>
+  checkUpdate(): Promise<UpdateState>
+  installUpdate(): Promise<void>
+  relaunch(): Promise<void>
+  onUpdate(cb: (u: UpdateState) => void): () => void
 }
 
 export const bridge: Bridge | undefined = (window as unknown as { bitechez?: Bridge }).bitechez
 export const isDesktop = !!bridge
+export const desktop: DesktopBridge | undefined = bridge?.desktop
 
 const safe = <T>(fn: () => T, fallback: T): T => {
   try {
