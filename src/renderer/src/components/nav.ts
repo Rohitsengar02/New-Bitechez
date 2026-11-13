@@ -12,6 +12,13 @@ import {
   LayoutGrid,
   Clock4,
   ShoppingBag,
+  Boxes,
+  BarChart3,
+  Megaphone,
+  CalendarCheck,
+  Wallet,
+  Settings,
+  Sparkles,
   type LucideIcon
 } from 'lucide-react'
 import type { ScreenId } from '@/store/pos'
@@ -39,7 +46,14 @@ export const nav: NavItem[] = [
   { id: 'shifts', label: 'Shifts', short: 'Shifts', icon: Clock4, desc: 'Shift, cash drawer and day close' },
   { id: 'tools', label: 'More Tools', short: 'More', icon: LayoutGrid, desc: 'Operations, inventory, reports, settings' },
   { id: 'staff', label: 'Staff & Roles', short: 'Staff', icon: UserCog, desc: 'PINs, permissions and bill series', hidden: true },
-  { id: 'audit', label: 'Audit Log', short: 'Audit', icon: ShieldCheck, desc: 'Who changed what, hash-chained', hidden: true }
+  { id: 'audit', label: 'Audit Log', short: 'Audit', icon: ShieldCheck, desc: 'Who changed what, hash-chained', hidden: true },
+  { id: 'inventory', label: 'Inventory', short: 'Stock', icon: Boxes, desc: 'Raw materials, purchases, suppliers, recipes', hidden: true },
+  { id: 'reports', label: 'Reports', short: 'Reports', icon: BarChart3, desc: 'Sales, items, GST, voids, staff, outlets', hidden: true },
+  { id: 'marketing', label: 'Marketing', short: 'Marketing', icon: Megaphone, desc: 'WhatsApp automations, campaigns, gift cards, coupons', hidden: true },
+  { id: 'attendance', label: 'Attendance', short: 'Attendance', icon: CalendarCheck, desc: 'Clock-in and hours', hidden: true },
+  { id: 'drawer', label: 'Cash Drawer', short: 'Drawer', icon: Wallet, desc: 'Drawer opens, payouts and float', hidden: true },
+  { id: 'settings', label: 'Settings', short: 'Settings', icon: Settings, desc: 'Outlet, bill format, preferences, integrations', hidden: true },
+  { id: 'ai', label: 'AI Insights', short: 'AI', icon: Sparkles, desc: 'Menu engineering, forecasts, anomalies', hidden: true }
 ]
 
 // Phone bottom bar: four most-used screens plus "More".

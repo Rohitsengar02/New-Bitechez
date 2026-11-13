@@ -16,7 +16,16 @@ import Shifts from '@/screens/Shifts'
 import Tools from '@/screens/Tools'
 import Audit from '@/screens/Audit'
 import Staff from '@/screens/Staff'
+import Inventory from '@/screens/Inventory'
+import Reports from '@/screens/Reports'
+import Marketing from '@/screens/Marketing'
+import Attendance from '@/screens/Attendance'
+import Drawer from '@/screens/Drawer'
+import Settings from '@/screens/Settings'
+import Ai from '@/screens/Ai'
 import { ApprovalModal, PrintArea } from '@/components/Global'
+import { listenQr, publishStatus, publishMenu, type QrStage } from '@/lib/qr'
+import { startAutomations } from '@/store/automations'
 
 const screens: Record<ScreenId, ComponentType> = {
   dashboard: Dashboard,
@@ -31,7 +40,14 @@ const screens: Record<ScreenId, ComponentType> = {
   shifts: Shifts,
   tools: Tools,
   audit: Audit,
-  staff: Staff
+  staff: Staff,
+  inventory: Inventory,
+  reports: Reports,
+  marketing: Marketing,
+  attendance: Attendance,
+  drawer: Drawer,
+  settings: Settings,
+  ai: Ai
 }
 
 if (typeof window !== 'undefined') (window as unknown as { __go: (s: ScreenId) => void }).__go = (s) => usePos.getState().go(s)
@@ -44,6 +60,29 @@ export default function App() {
   useEffect(() => setVisited((v) => (v.includes(screen) ? v : [...v, screen])), [screen])
 
   useEffect(() => usePos.getState().refreshSync(), [])
+
+  // QR ordering: receive guest orders/requests and publish live order stages back to their phones.
+  useEffect(() => {
+    const off = listenQr((e) => usePos.getState().receiveQr(e))
+    const push = (s: ReturnType<typeof usePos.getState>) => {
+      const map: Record<string, QrStage> = {}
+      const refs = new Set(s.kots.filter((k) => k.qrRef).map((k) => k.qrRef!))
+      for (const ref of refs) {
+        const ks = s.kots.filter((k) => k.qrRef === ref)
+        const order = s.orders.find((o) => o.id === ks[0].orderId)
+        map[ref] = order?.status === 'paid' ? 'paid' : ks.every((k) => k.status === 'served') ? 'served' : ks.every((k) => k.status === 'ready' || k.status === 'served') ? 'ready' : ks.some((k) => k.status !== 'new') ? 'preparing' : 'received'
+      }
+      publishStatus(map)
+    }
+    push(usePos.getState())
+    publishMenu(usePos.getState().menu)
+    const unsub = usePos.subscribe((s, prev) => {
+      if (s.kots !== prev.kots || s.orders !== prev.orders) push(s)
+      if (s.menu !== prev.menu) publishMenu(s.menu)
+    })
+    const stopAuto = startAutomations()
+    return () => (off(), unsub(), stopAuto())
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

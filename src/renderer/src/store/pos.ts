@@ -38,6 +38,13 @@ export type ScreenId =
   | 'orders'
   | 'audit'
   | 'staff'
+  | 'inventory'
+  | 'reports'
+  | 'marketing'
+  | 'attendance'
+  | 'drawer'
+  | 'settings'
+  | 'ai'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
 export type PayMode = 'Cash' | 'UPI' | 'Card'
@@ -126,6 +133,7 @@ export interface Kot {
   startedAt?: number
   readyAt?: number
   note?: string
+  qrRef?: string
 }
 
 export interface Toast {
@@ -254,6 +262,7 @@ const history = seedHistory()
 
 interface PosState {
   screen: ScreenId
+  tab?: string
   outletId: string
   online: boolean
   staffId: string
@@ -291,7 +300,7 @@ interface PosState {
   setTerminal: (id: string) => void
   refreshSync: () => void
 
-  go: (s: ScreenId) => void
+  go: (s: ScreenId, tab?: string) => void
   setOutlet: (id: string) => void
   setOnline: (v: boolean) => void
   setPalette: (v: boolean) => void
@@ -342,6 +351,7 @@ interface PosState {
 
   setStoreOnline: (v: boolean) => void
   injectOnlineOrder: (channel: Channel) => void
+  receiveQr: (e: import('@/lib/qr').QrEvent) => void
 }
 
 let toastId = 0
@@ -434,10 +444,10 @@ export const usePos = create<PosState>()(
   },
   refreshSync: () => void pendingSync().then((n) => set({ syncPending: n })),
 
-  go: (screen) => {
+  go: (screen, tab) => {
     const me = staff.find((x) => x.id === get().staffId)!
     if (!canSee(me.role, screen)) return get().toast({ title: `${me.role}s can't open this screen`, body: 'Ask a manager to switch staff', tone: 'warn' })
-    set({ screen, paletteOpen: false })
+    set({ screen, tab, paletteOpen: false })
   },
   setOutlet: (outletId) => set({ outletId }),
   setOnline: (online) => {
@@ -654,6 +664,53 @@ export const usePos = create<PosState>()(
     const kots: Kot[] = [...byStation].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order.id, label: `${channel} #${no}`, channel, station, items: ls.map((l) => ({ name: l.name, qty: l.qty, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now() }))
     set({ orders: [...s.orders, order], kots: [...s.kots, ...kots], nextNo: no + 1, nextKot })
     get().toast({ title: `New ${channel} order #${no}`, body: `Auto-accepted · KOT printed`, tone: 'success' })
+  }
+,
+  receiveQr: (e) => {
+    const s = get()
+    if (e.type === 'request') {
+      get().addRequest({ table: e.table, type: e.kind, note: e.note, source: 'QR' })
+      get().toast({ title: `Table ${e.table}: ${e.kind.toLowerCase()} request`, body: e.note, tone: 'info' })
+      return
+    }
+    if (e.type === 'feedback') {
+      get().log('Feedback', `Table ${e.table} rated ${e.stars}★${e.comment ? ' · ' + e.comment : ''}`, 'Guest')
+      return
+    }
+    if (s.kots.some((k) => k.qrRef === e.ref)) return // already received
+    const lines: Line[] = e.lines.flatMap((q) => {
+      const m = s.menu.find((x) => x.id === q.itemId && x.available)
+      if (!m || q.qty < 1 || q.qty > 50) return []
+      const v = m.variants?.find((x) => x.name === q.variant)
+      return [{ key: newId('l'), itemId: m.id, name: m.name, variant: v?.name, addOns: [], unitPrice: v?.price ?? m.price, qty: Math.floor(q.qty), veg: m.veg, note: q.note?.slice(0, 120), sentQty: Math.floor(q.qty) }]
+    })
+    if (!lines.length) return
+    let orders = s.orders
+    let order = orders.find((o) => o.status === 'open' && o.tableId === e.table)
+    let nextNo = s.nextNo
+    if (order) {
+      order = { ...order, lines: [...order.lines, ...lines] }
+      orders = orders.map((o) => (o.id === order!.id ? order! : o))
+    } else {
+      order = { id: newId('o'), no: nextNo++, channel: 'QR', tableId: e.table, guests: 2, lines, status: 'open', discountPct: 0, customer: e.name, createdAt: Date.now(), staff: 'QR order' }
+      orders = [...orders, order]
+    }
+    const byStation = new Map<Station, Line[]>()
+    for (const l of lines) {
+      const st = stationFor(s.menu.find((m) => m.id === l.itemId)!.category)
+      byStation.set(st, [...(byStation.get(st) ?? []), l])
+    }
+    let nextKot = s.nextKot
+    const kots: Kot[] = [...byStation].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order!.id, label: `Table ${e.table}`, channel: 'QR' as Channel, station, items: ls.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : ''), qty: l.qty, note: l.note, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now(), qrRef: e.ref }))
+    set({ orders, kots: [...s.kots, ...kots], nextNo, nextKot, tables: s.tables.map((t) => (t.id === e.table && t.status !== 'occupied' ? { ...t, status: 'available' as TableStatus } : t)) })
+    if (e.name || e.phone) {
+      const exists = s.customers.find((c) => e.phone && c.phone.replace(/\D/g, '').endsWith(e.phone.replace(/\D/g, '').slice(-10)))
+      if (!exists && e.phone) set({ customers: [...get().customers, { id: newId('c'), name: e.name || 'Guest', phone: e.phone, segment: 'New', orders: 1, spend: 0, points: 0, lastVisit: new Date().toISOString(), favourite: lines[0].name }] })
+    }
+    queueSync('qr.order', { ref: e.ref, table: e.table, orderId: order.id })
+    get().refreshSync()
+    get().log('QR order', `Table ${e.table} · ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}`, e.name || 'Guest')
+    get().toast({ title: `QR order · Table ${e.table}`, body: `${lines.reduce((a, l) => a + l.qty, 0)} items · KOT sent to kitchen`, tone: 'success' })
   }
 }),
     {

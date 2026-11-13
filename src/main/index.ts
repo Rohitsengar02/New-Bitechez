@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { openDb, kvGet, kvSet, kvDel, outboxAdd, outboxPending, auditAppend, auditVerify } from './db'
+import { startLanServer, setMenu, setStatus, lanAddress, LAN_PORT } from './lan'
 
 let win: BrowserWindow | null = null
 
@@ -25,7 +26,7 @@ function createWindow(): void {
 
   win.once('ready-to-show', () => win?.show())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) shell.openExternal(url)
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
 
@@ -47,6 +48,12 @@ function registerIpc() {
   ipcMain.handle('outbox:pending', () => outboxPending())
   ipcMain.handle('audit:append', (_e, staff, action, detail) => auditAppend(str(staff, 120), str(action, 120), str(detail, 2000)))
   ipcMain.handle('audit:verify', () => auditVerify())
+  ipcMain.on('qr:menu', (_e, j) => setMenu(str(j)))
+  ipcMain.on('qr:status', (_e, j) => setStatus(str(j)))
+  ipcMain.handle('qr:lan-url', () => {
+    const ip = lanAddress()
+    return ip ? `http://${ip}:${LAN_PORT}/` : null
+  })
   ipcMain.handle('print:silent', async () => {
     // Prints the current page (the renderer swaps in the bill/KOT layout first) without a dialog.
     if (!win) return false
@@ -58,6 +65,7 @@ app.whenReady().then(() => {
   openDb()
   registerIpc()
   createWindow()
+  startLanServer(join(__dirname, '../renderer'), (e) => win?.webContents.send('qr:event', e))
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

@@ -17,5 +17,11 @@ contextBridge.exposeInMainWorld('bitechez', {
     append: (staff: string, action: string, detail: string) => ipcRenderer.invoke('audit:append', staff, action, detail),
     verify: () => ipcRenderer.invoke('audit:verify')
   },
-  print: () => ipcRenderer.invoke('print:silent')
+  print: () => ipcRenderer.invoke('print:silent'),
+  qr: {
+    onEvent: (cb: (e: unknown) => void) => ipcRenderer.on('qr:event', (_e, data) => cb(data)),
+    pushMenu: (json: string) => ipcRenderer.send('qr:menu', json),
+    pushStatus: (json: string) => ipcRenderer.send('qr:status', json),
+    lanUrl: () => ipcRenderer.invoke('qr:lan-url')
+  }
 })

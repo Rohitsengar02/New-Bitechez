@@ -5,7 +5,8 @@ import {
   MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, type LucideIcon
 } from 'lucide-react'
 import { usePos, type ScreenId } from '@/store/pos'
-import { Page, Badge, Button, Modal, Toggle, inputCls } from '@/components/ui'
+import { Page, Badge, Button, Modal, inputCls } from '@/components/ui'
+import { useOps } from '@/store/ops'
 import { cn } from '@/lib/format'
 
 interface Tool {
@@ -14,6 +15,7 @@ interface Tool {
   desc: string
   icon: LucideIcon
   screen?: ScreenId
+  tab?: string
   isNew?: boolean
 }
 
@@ -24,8 +26,8 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
     tools: [
       { id: 'shift', name: 'Shift management', desc: 'Open, close, cash in/out', icon: Clock4, screen: 'shifts' },
       { id: 'staff', name: 'Staff & roles', desc: 'PINs and permissions', icon: UserCog, screen: 'staff' },
-      { id: 'att', name: 'Attendance', desc: 'Clock-in and hours', icon: CalendarCheck },
-      { id: 'drawer', name: 'Cash drawer', desc: 'Opens and counts', icon: Wallet, screen: 'shifts' },
+      { id: 'att', name: 'Attendance', desc: 'Clock-in and hours', icon: CalendarCheck, screen: 'attendance' },
+      { id: 'drawer', name: 'Cash drawer', desc: 'Opens and counts', icon: Wallet, screen: 'drawer' },
       { id: 'z', name: 'Day close Z-report', desc: 'End-of-day summary', icon: FileBarChart, screen: 'shifts' },
       { id: 'printers', name: 'Printers', desc: 'Routing and failover', icon: Printer, screen: 'printers' }
     ]
@@ -34,56 +36,47 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
     name: 'Inventory',
     color: 'amber',
     tools: [
-      { id: 'stock', name: 'Stock', desc: 'Live raw material levels', icon: Boxes, screen: 'menu' },
-      { id: 'po', name: 'Purchase & suppliers', desc: 'POs and vendor bills', icon: Truck },
-      { id: 'adj', name: 'Stock adjustment', desc: 'Wastage and corrections', icon: ClipboardEdit },
-      { id: 'recipe', name: 'Recipes & costing', desc: 'Food-cost % per dish', icon: ChefHat, isNew: true }
+      { id: 'stock', name: 'Stock', desc: 'Live raw material levels', icon: Boxes, screen: 'inventory', tab: 'stock' },
+      { id: 'po', name: 'Purchase & suppliers', desc: 'POs and vendor bills', icon: Truck, screen: 'inventory', tab: 'purchases' },
+      { id: 'adj', name: 'Stock adjustment', desc: 'Wastage and corrections', icon: ClipboardEdit, screen: 'inventory', tab: 'adjust' },
+      { id: 'recipe', name: 'Recipes & costing', desc: 'Food-cost % per dish', icon: ChefHat, isNew: true, screen: 'inventory', tab: 'recipes' }
     ]
   },
   {
     name: 'Reports',
     color: 'blue',
     tools: [
-      { id: 'sales', name: 'Sales report', desc: 'By day, hour, channel', icon: BarChart3, screen: 'dashboard' },
-      { id: 'items', name: 'Item report', desc: 'Best and worst sellers', icon: UtensilsCrossed },
-      { id: 'gst', name: 'GST summary', desc: 'GSTR-1 / 3B ready', icon: Receipt },
-      { id: 'disc', name: 'Discounts & voids', desc: 'With who approved', icon: Percent },
-      { id: 'staffr', name: 'Staff performance', desc: 'Sales and response time', icon: Users },
-      { id: 'outlet', name: 'Outlet comparison', desc: 'All branches side by side', icon: Building2 }
+      { id: 'sales', name: 'Sales report', desc: 'By day, hour, channel', icon: BarChart3, screen: 'reports', tab: 'sales' },
+      { id: 'items', name: 'Item report', desc: 'Best and worst sellers', icon: UtensilsCrossed, screen: 'reports', tab: 'items' },
+      { id: 'gst', name: 'GST summary', desc: 'GSTR-1 / 3B ready', icon: Receipt, screen: 'reports', tab: 'gst' },
+      { id: 'disc', name: 'Discounts & voids', desc: 'With who approved', icon: Percent, screen: 'reports', tab: 'discounts' },
+      { id: 'staffr', name: 'Staff performance', desc: 'Sales and response time', icon: Users, screen: 'reports', tab: 'staff' },
+      { id: 'outlet', name: 'Outlet comparison', desc: 'All branches side by side', icon: Building2, screen: 'reports', tab: 'outlets' }
     ]
   },
   {
     name: 'Marketing',
     color: 'violet',
     tools: [
-      { id: 'wa', name: 'WhatsApp campaigns', desc: 'Birthday and win-back', icon: MessageCircle, isNew: true },
+      { id: 'wa', name: 'WhatsApp campaigns', desc: 'Birthday and win-back', icon: MessageCircle, isNew: true, screen: 'marketing', tab: 'automations' },
       { id: 'loyal', name: 'Loyalty program', desc: 'Points and tiers', icon: Star, screen: 'customers' },
-      { id: 'gift', name: 'Gift cards & wallets', desc: 'Prepaid balances', icon: Gift, isNew: true },
-      { id: 'promo', name: 'Offers & coupons', desc: 'Happy hours and combos', icon: Megaphone }
+      { id: 'gift', name: 'Gift cards & wallets', desc: 'Prepaid balances', icon: Gift, isNew: true, screen: 'marketing', tab: 'cards' },
+      { id: 'promo', name: 'Offers & coupons', desc: 'Happy hours and combos', icon: Megaphone, screen: 'marketing', tab: 'coupons' }
     ]
   },
   {
     name: 'Settings',
     color: 'gray',
     tools: [
-      { id: 'outletset', name: 'Outlet settings', desc: 'GSTIN, address, bill format', icon: Store },
+      { id: 'outletset', name: 'Outlet settings', desc: 'GSTIN, address, bill format', icon: Store, screen: 'settings', tab: 'outlet' },
       { id: 'sec', name: 'Security & audit log', desc: 'Who changed what', icon: ShieldCheck, screen: 'audit' },
-      { id: 'ai', name: 'AI insights', desc: 'Forecasts and anomalies', icon: Sparkles, isNew: true },
-      { id: 'pref', name: 'Preferences', desc: 'Theme, language, sounds', icon: Settings }
+      { id: 'ai', name: 'AI insights', desc: 'Forecasts and anomalies', icon: Sparkles, isNew: true, screen: 'ai' },
+      { id: 'pref', name: 'Preferences', desc: 'Theme, language, sounds', icon: Settings, screen: 'settings', tab: 'prefs' }
     ]
   }
 ]
 
-const integrations = [
-  { name: 'Swiggy', on: true, color: '#f97316' },
-  { name: 'Zomato', on: true, color: '#e11d48' },
-  { name: 'ONDC', on: false, color: '#2563eb' },
-  { name: 'Magicpin', on: false, color: '#db2777' },
-  { name: 'WhatsApp Business', on: true, color: '#16a34a' },
-  { name: 'Razorpay UPI', on: true, color: '#1d4ed8' },
-  { name: 'Pine Labs EDC', on: false, color: '#0f766e' },
-  { name: 'Tally', on: false, color: '#4338ca' }
-]
+const brandColor: Record<string, string> = { swiggy: '#f97316', zomato: '#e11d48', ondc: '#2563eb', whatsapp: '#16a34a', razorpay: '#1d4ed8', pinelabs: '#0f766e', tally: '#4338ca', gbp: '#ea4335' }
 
 const tint: Record<string, string> = {
   brand: 'bg-brand-50 text-brand-600',
@@ -94,11 +87,11 @@ const tint: Record<string, string> = {
 }
 
 export default function Tools() {
-  const { go, toast } = usePos()
+  const { go } = usePos()
   const [q, setQ] = useState('')
   const [pins, setPins] = useState<string[]>(['shift', 'z', 'gst'])
   const [open, setOpen] = useState<Tool | null>(null)
-  const [ints, setInts] = useState(integrations)
+  const ints = useOps((s) => s.integrations)
   const all = groups.flatMap((g) => g.tools.map((t) => ({ ...t, color: g.color })))
   const match = (t: Tool) => !q || (t.name + t.desc).toLowerCase().includes(q.toLowerCase())
   const pinned = all.filter((t) => pins.includes(t.id) && match(t))
@@ -113,7 +106,7 @@ export default function Tools() {
       transition={{ delay: Math.min(i * 0.02, 0.25) }}
       whileHover={{ y: -3 }}
       whileTap={{ scale: 0.97 }}
-      onClick={() => (t.screen ? go(t.screen) : setOpen(t))}
+      onClick={() => (t.screen ? go(t.screen, t.tab) : setOpen(t))}
       className="card group relative flex cursor-pointer items-center gap-3 p-3.5 transition-shadow hover:shadow-(--shadow-lift)"
     >
       <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl transition-transform group-hover:scale-110', tint[t.color])}><t.icon size={20} /></span>
@@ -161,14 +154,14 @@ export default function Tools() {
           <h2 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-ink-500"><Plug size={14} /> Integrations</h2>
           <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
             {ints.map((x, i) => (
-              <motion.div key={x.name} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="card flex items-center gap-3 p-3.5">
-                <span className="grid size-10 place-items-center rounded-xl text-sm font-extrabold text-white" style={{ background: x.color }}>{x.name[0]}</span>
+              <motion.button key={x.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -2 }} onClick={() => go('settings', 'integrations')} className="card flex items-center gap-3 p-3.5 text-left">
+                <span className="grid size-10 place-items-center rounded-xl text-sm font-extrabold text-white" style={{ background: brandColor[x.id] ?? '#334155' }}>{x.name[0]}</span>
                 <span className="flex-1">
                   <span className="block text-[13.5px] font-bold">{x.name}</span>
-                  <span className={cn('text-xs font-semibold', x.on ? 'text-brand-600' : 'text-ink-400')}>{x.on ? 'Connected' : 'Not connected'}</span>
+                  <span className={cn('text-xs font-semibold', x.enabled ? 'text-brand-600' : 'text-ink-400')}>{x.enabled ? 'Keys saved' : 'Not connected'}</span>
                 </span>
-                <Toggle on={x.on} onChange={(v) => setInts(ints.map((y) => (y.name === x.name ? { ...y, on: v } : y)))} label={x.name} />
-              </motion.div>
+                <span className="text-xs font-semibold text-brand-600">{x.enabled ? 'Edit' : 'Set up'}</span>
+              </motion.button>
             ))}
           </div>
         </section>
@@ -178,12 +171,11 @@ export default function Tools() {
         <span className="grid size-11 place-items-center rounded-xl bg-ink-900 text-white"><Database size={20} /></span>
         <div className="flex-1">
           <div className="font-bold">Backup & data</div>
-          <div className="text-xs text-ink-500">Encrypted local database, synced to the cloud. Last backup 4 minutes ago.</div>
+          <div className="text-xs text-ink-500">Everything is saved in the local database on this terminal. Download a backup or restore one from Settings.</div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => toast({ title: 'Backup saved', body: 'bitechez-backup.db (encrypted)', tone: 'success' })}><Database size={15} /> Backup now</Button>
-          <Button><Upload size={15} /> Import</Button>
-          <Button><Download size={15} /> Export</Button>
+          <Button onClick={() => go('settings', 'data')}><Download size={15} /> Backup</Button>
+          <Button onClick={() => go('settings', 'data')}><Upload size={15} /> Restore</Button>
         </div>
       </section>
 

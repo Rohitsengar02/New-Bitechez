@@ -29,9 +29,9 @@ export const rolePerms: Record<Role, Perm[]> = {
 export const roleScreens: Record<Role, ScreenId[] | 'all'> = {
   Owner: 'all',
   Manager: 'all',
-  Cashier: ['dashboard', 'pos', 'tables', 'kitchen', 'orders', 'requests', 'customers', 'printers', 'shifts', 'tools'],
+  Cashier: ['dashboard', 'pos', 'tables', 'kitchen', 'orders', 'requests', 'customers', 'printers', 'shifts', 'tools', 'attendance', 'drawer'],
   Captain: ['pos', 'tables', 'kitchen', 'orders', 'requests', 'customers'],
-  Chef: ['kitchen', 'menu']
+  Chef: ['kitchen', 'menu', 'inventory', 'attendance']
 }
 
 export const permLabel: Record<Perm, string> = {

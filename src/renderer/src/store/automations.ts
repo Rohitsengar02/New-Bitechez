@@ -1,0 +1,72 @@
+import { usePos, totals, type Order } from './pos'
+import { useOps, fillTemplate } from './ops'
+import { staff } from '@/data/seed'
+
+// Background rules that react to what happens at the counter. They run on the terminal itself,
+// so they keep working offline; WhatsApp messages wait in the queue until the API is connected.
+
+const OWNER_PHONE = '+91 95990 00000'
+
+function automation(name: string) {
+  return useOps.getState().automations.find((a) => a.name === name && a.enabled)
+}
+
+function onBillSettled(o: Order) {
+  const ops = useOps.getState()
+  const pos = usePos.getState()
+  const who = staff.find((s) => s.id === pos.staffId)?.name ?? 'System'
+
+  // 1. recipe-based raw material deduction (stock ledger, so two counters offline both deduct correctly)
+  const before = new Map(ops.rawMaterials.map((r) => [r.id, r.stock]))
+  for (const l of o.lines)
+    for (const r of ops.recipes[l.itemId] ?? []) ops.move(r.rmId, -Math.round(r.qty * l.qty * 1000) / 1000, 'sale', who, `${l.qty}× ${l.name}`, o.billNo)
+
+  // 2. low-stock alerts when a material crosses its minimum
+  const a5 = automation('Low-stock alert')
+  for (const r of useOps.getState().rawMaterials) {
+    const was = before.get(r.id) ?? r.stock
+    if (was >= r.min && r.stock < r.min) {
+      pos.toast({ title: `Low stock: ${r.name}`, body: `${r.stock} ${r.unit} left (min ${r.min})`, tone: 'warn' })
+      if (a5) ops.queueMessage({ to: OWNER_PHONE, name: 'Owner', automation: a5.name, text: fillTemplate(a5.template, { item: r.name, stock: `${r.stock} ${r.unit}`, min: `${r.min} ${r.unit}` }) })
+    }
+  }
+
+  // 3. cash sale into the drawer log
+  if (o.payMode === 'Cash') ops.drawerEvent({ kind: 'cash sale', amount: totals(o.lines, o.discountPct).total, by: who, note: o.billNo })
+
+  // 4. digital bill + feedback request to the guest, when we know their number
+  const c = o.customer ? pos.customers.find((x) => x.name === o.customer) : undefined
+  if (c) {
+    const a1 = automation('Digital bill (PDF)')
+    if (a1) ops.queueMessage({ to: c.phone, name: c.name, automation: a1.name, text: fillTemplate(a1.template, { name: c.name.split(' ')[0], bill: o.billNo ?? '', amount: totals(o.lines, o.discountPct).total }) })
+    const a3 = automation('Feedback request')
+    if (a3) ops.queueMessage({ to: c.phone, name: c.name, automation: a3.name, text: fillTemplate(a3.template, { name: c.name.split(' ')[0] }), status: 'scheduled', sendAt: Date.now() + 3600000 })
+  }
+}
+
+export function startAutomations() {
+  const unsub = usePos.subscribe((s, prev) => {
+    if (s.orders !== prev.orders) {
+      const prevStatus = new Map(prev.orders.map((o) => [o.id, o.status]))
+      for (const o of s.orders) if (o.status === 'paid' && prevStatus.get(o.id) === 'open') onBillSettled(o)
+    }
+    if (s.shifts !== prev.shifts) {
+      const closed = s.shifts.find((x) => x.end && !prev.shifts.find((p) => p.id === x.id)?.end)
+      const a4 = automation('Daily sales report to owner')
+      if (closed && a4) useOps.getState().queueMessage({ to: OWNER_PHONE, name: 'Owner', automation: a4.name, text: fillTemplate(a4.template, { amount: closed.sales.toLocaleString('en-IN'), orders: closed.orders }) })
+    }
+    if (s.tables !== prev.tables) {
+      const a8 = automation('Table booking confirmation')
+      for (const t of s.tables) {
+        const p = prev.tables.find((x) => x.id === t.id)
+        if (a8 && t.status === 'reserved' && p?.status !== 'reserved') useOps.getState().queueMessage({ to: 'Guest on booking', name: t.reservedFor ?? 'Guest', automation: a8.name, text: fillTemplate(a8.template, { table: t.name, time: t.reservedFor ?? 'tonight' }) })
+      }
+    }
+  })
+  // scheduled messages become due
+  const t = setInterval(() => {
+    const due = useOps.getState().messages.some((m) => m.status === 'scheduled' && (m.sendAt ?? 0) <= Date.now())
+    if (due) useOps.setState((s) => ({ messages: s.messages.map((m) => (m.status === 'scheduled' && (m.sendAt ?? 0) <= Date.now() ? { ...m, status: 'queued' } : m)) }))
+  }, 60000)
+  return () => (unsub(), clearInterval(t))
+}

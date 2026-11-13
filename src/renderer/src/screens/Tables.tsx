@@ -6,6 +6,7 @@ import { floors, type TableStatus } from '@/data/seed'
 import { Page, Segmented, Badge, Button, Modal, Drawer, Empty, VegDot, softSpring, spring } from '@/components/ui'
 import { inr, mins, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
+import { TableQrModal } from '@/components/TableQr'
 
 const statusStyle: Record<TableStatus, { card: string; dot: string; label: string; tone: 'green' | 'amber' | 'violet' | 'blue' }> = {
   available: { card: 'bg-white ring-ink-100', dot: 'bg-brand-500', label: 'Available', tone: 'green' },
@@ -30,6 +31,7 @@ export default function Tables() {
   const { tables, orders, kots, openTable, settleOrder, setTableStatus, moveTable, mergeTables, requests, requestApproval, voidLine, cancelOrder, print } = usePos()
   const [voidT, setVoidT] = useState<{ key: string; name: string; qty: number; max: number } | 'order' | null>(null)
   const [reason, setReason] = useState('')
+  const [qrOpen, setQrOpen] = useState(false)
   const [floor, setFloor] = useState(floors[0])
   const [filter, setFilter] = useState<TableStatus | 'all'>('all')
   const [sel, setSel] = useState<string | null>(null)
@@ -127,7 +129,7 @@ export default function Tables() {
         <Page
           title="Tables"
           subtitle="Tap a table to see its order. Timers turn amber after 45 minutes and red after 75."
-          actions={<Segmented id="floor" value={floor} onChange={(f) => (setFloor(f), setSel(null))} options={floors.map((f) => ({ value: f, label: f, count: all.filter((t) => t.floor === f && t.status === 'occupied').length }))} />}
+          actions={<><Button onClick={() => setQrOpen(true)}><QrCode size={16} /> Table QR codes</Button><Segmented id="floor" value={floor} onChange={(f) => (setFloor(f), setSel(null))} options={floors.map((f) => ({ value: f, label: f, count: all.filter((t) => t.floor === f && t.status === 'occupied').length }))} /></>}
         >
           <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(['occupied', 'available', 'reserved', 'cleaning'] as TableStatus[]).map((s) => (
@@ -216,6 +218,8 @@ export default function Tables() {
       ) : (
         <Drawer open={!!selected && !moveMode} onClose={() => setSel(null)}>{detail}</Drawer>
       )}
+
+      <TableQrModal open={qrOpen} onClose={() => setQrOpen(false)} tables={tables} />
 
       <Modal open={!!voidT && !!selected?.order} onClose={() => setVoidT(null)} title={voidT === 'order' ? `Cancel order on ${selected?.name}` : `Void ${voidT?.name ?? ''}`}>
         {voidT && voidT !== 'order' && voidT.max > 1 && (

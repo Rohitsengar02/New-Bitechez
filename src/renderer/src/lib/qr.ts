@@ -1,0 +1,125 @@
+// Messages between the customer's QR ordering page and the POS.
+//
+// Three transports, picked automatically:
+// 1. Restaurant Wi-Fi: the desktop app runs a small server (Bridge mode) on port 7777.
+//    Phones open http://<counter-ip>:7777/#/qr/T4 and talk to it over HTTP.
+// 2. Same browser (web demo / Vercel): BroadcastChannel + a localStorage inbox,
+//    so a QR tab and a POS tab on one device talk to each other.
+// 3. Desktop renderer side: events arrive from the main process over IPC.
+
+export interface QrLine {
+  itemId: string
+  qty: number
+  variant?: string
+  note?: string
+}
+
+export type QrEvent =
+  | { type: 'order'; ref: string; table: string; lines: QrLine[]; name?: string; phone?: string; at: number }
+  | { type: 'request'; table: string; kind: 'Service' | 'Refill' | 'Bill' | 'Assistance' | 'Special'; note: string; at: number }
+  | { type: 'feedback'; table: string; ref: string; stars: number; comment?: string; at: number }
+
+export type QrStage = 'received' | 'preparing' | 'ready' | 'served' | 'paid'
+
+const CH = 'bitechez-qr'
+const INBOX = 'bitechez-qr-inbox'
+const STATUS = 'bitechez-qr-status'
+
+const chan = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CH) : null
+
+interface QrBridge {
+  onEvent(cb: (e: QrEvent) => void): void
+  pushMenu(json: string): void
+  pushStatus(map: string): void
+  lanUrl(): Promise<string | null>
+}
+const desktop = (window as unknown as { bitechez?: { qr?: QrBridge } }).bitechez?.qr
+
+/** True when this page was served by the desktop app's Wi-Fi server. */
+export const servedByCounter = () => location.port === '7777'
+
+// ---------- customer side ----------
+
+export async function sendQr(e: QrEvent): Promise<boolean> {
+  if (servedByCounter()) {
+    const r = await fetch(e.type === 'order' ? '/api/qr/order' : '/api/qr/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) })
+    return r.ok
+  }
+  try {
+    const inbox = JSON.parse(localStorage.getItem(INBOX) ?? '[]') as QrEvent[]
+    inbox.push(e)
+    localStorage.setItem(INBOX, JSON.stringify(inbox.slice(-200)))
+  } catch {
+    /* storage blocked */
+  }
+  chan?.postMessage({ kind: 'event', e })
+  return true
+}
+
+export async function fetchStatus(ref: string): Promise<QrStage | null> {
+  if (servedByCounter()) {
+    const r = await fetch(`/api/qr/status?ref=${encodeURIComponent(ref)}`)
+    return r.ok ? ((await r.json()).stage as QrStage | null) : null
+  }
+  try {
+    return (JSON.parse(localStorage.getItem(STATUS) ?? '{}') as Record<string, QrStage>)[ref] ?? null
+  } catch {
+    return null
+  }
+}
+
+export function onStatus(cb: (map: Record<string, QrStage>) => void) {
+  const h = (m: MessageEvent) => m.data?.kind === 'status' && cb(m.data.map)
+  chan?.addEventListener('message', h)
+  return () => chan?.removeEventListener('message', h)
+}
+
+export async function fetchMenuFromCounter() {
+  const r = await fetch('/api/menu')
+  if (!r.ok) throw new Error('menu unavailable')
+  return r.json()
+}
+
+// ---------- POS side ----------
+
+/** Subscribe to customer events from every transport. Drains the same-browser inbox first. */
+export function listenQr(cb: (e: QrEvent) => void) {
+  const drain = () => {
+    try {
+      const inbox = JSON.parse(localStorage.getItem(INBOX) ?? '[]') as QrEvent[]
+      if (inbox.length) {
+        localStorage.setItem(INBOX, '[]')
+        inbox.forEach(cb)
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  drain()
+  const h = (m: MessageEvent) => m.data?.kind === 'event' && drain()
+  chan?.addEventListener('message', h)
+  desktop?.onEvent(cb)
+  return () => chan?.removeEventListener('message', h)
+}
+
+export function publishStatus(map: Record<string, QrStage>) {
+  const json = JSON.stringify(map)
+  try {
+    localStorage.setItem(STATUS, json)
+  } catch {
+    /* ignore */
+  }
+  chan?.postMessage({ kind: 'status', map })
+  desktop?.pushStatus(json)
+}
+
+export function publishMenu(menu: unknown) {
+  desktop?.pushMenu(JSON.stringify(menu))
+}
+
+/** Base URL printed on table QR codes. */
+export async function qrBaseUrl(): Promise<string> {
+  const lan = await desktop?.lanUrl()
+  if (lan) return lan
+  return `${location.origin}${location.pathname}`
+}
