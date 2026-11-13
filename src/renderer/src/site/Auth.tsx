@@ -1,0 +1,860 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import {
+  ArrowLeft, ArrowRight, Check, Eye, EyeOff, Phone, Mail, User, Lock, Store, MapPin, FileCheck2, Settings2, Crown, KeyRound, ShieldCheck,
+  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn
+} from 'lucide-react'
+import { cn } from '@/lib/format'
+import { goTo } from '@/lib/route'
+import { useOps } from '@/store/ops'
+import { usePos } from '@/store/pos'
+import { useAccount, hashPassword, newSalt, valid, states, plans, passwordScore, type Account, type RestaurantType, type Plan } from '@/store/account'
+import { BrandMark } from './Landing'
+
+const ease = [0.22, 1, 0.36, 1] as const
+
+// ---------------------------------------------------------------- shared bits
+
+const inputBase = 'h-12 w-full rounded-xl bg-white px-3.5 text-[15px] text-ink-900 ring-1 ring-ink-200 outline-none transition placeholder:text-ink-300 focus:ring-2 focus:ring-brand-400 disabled:bg-ink-50 disabled:text-ink-400'
+
+function Field({ label, hint, error, children, optional, group }: { label: string; hint?: string; error?: string | false; children: React.ReactNode; optional?: boolean; group?: boolean }) {
+  // A <label> forwards clicks to its first button, so groups of buttons use a plain wrapper.
+  const Tag = group ? 'div' : 'label'
+  return (
+    <Tag className="block" role={group ? 'group' : undefined} aria-label={group ? label : undefined}>
+      <span className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-ink-700">
+        {label} {optional && <span className="text-xs font-semibold text-ink-400">optional</span>}
+      </span>
+      {children}
+      <AnimatePresence initial={false}>
+        {error ? (
+          <motion.span key="e" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-1.5 block text-xs font-semibold text-rose-500">{error}</motion.span>
+        ) : hint ? (
+          <span className="mt-1.5 block text-xs text-ink-400">{hint}</span>
+        ) : null}
+      </AnimatePresence>
+    </Tag>
+  )
+}
+
+function IconInput({ icon, className, ...rest }: React.InputHTMLAttributes<HTMLInputElement> & { icon: React.ReactNode }) {
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-400">{icon}</span>
+      <input {...rest} className={cn(inputBase, 'pl-10', className)} />
+    </div>
+  )
+}
+
+function PasswordInput({ value, onChange, placeholder, autoComplete }: { value: string; onChange: (v: string) => void; placeholder?: string; autoComplete?: string }) {
+  const [show, setShow] = useState(false)
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-400"><Lock size={17} /></span>
+      <input type={show ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoComplete={autoComplete} className={cn(inputBase, 'pr-11 pl-10')} />
+      <button type="button" onClick={() => setShow(!show)} className="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-ink-400 hover:bg-ink-50" aria-label={show ? 'Hide password' : 'Show password'}>
+        {show ? <EyeOff size={17} /> : <Eye size={17} />}
+      </button>
+    </div>
+  )
+}
+
+function Strength({ value }: { value: string }) {
+  const s = passwordScore(value)
+  const label = ['Too short', 'Weak', 'Fair', 'Good', 'Strong', 'Very strong'][s]
+  const color = s <= 1 ? 'bg-rose-400' : s === 2 ? 'bg-saffron-400' : 'bg-brand-500'
+  if (!value) return null
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <div className="flex flex-1 gap-1">
+        {Array.from({ length: 5 }).map((_, i) => <motion.span key={i} animate={{ opacity: i < s ? 1 : 0.25 }} className={cn('h-1.5 flex-1 rounded-full', i < s ? color : 'bg-ink-200')} />)}
+      </div>
+      <span className="w-20 text-right text-xs font-semibold text-ink-500">{label}</span>
+    </div>
+  )
+}
+
+function Chip({ on, onClick, children, icon }: { on: boolean; onClick: () => void; children: React.ReactNode; icon?: React.ReactNode }) {
+  return (
+    <motion.button type="button" whileTap={{ scale: 0.96 }} onClick={onClick} className={cn('flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-bold ring-1 transition', on ? 'bg-brand-50 text-brand-700 ring-brand-300' : 'bg-white text-ink-600 ring-ink-200 hover:ring-ink-300')}>
+      {icon}
+      {children}
+      <AnimatePresence>{on && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }}><Check size={15} /></motion.span>}</AnimatePresence>
+    </motion.button>
+  )
+}
+
+function Stepper({ value, onChange, min = 0, max = 999 }: { value: number; onChange: (n: number) => void; min?: number; max?: number }) {
+  return (
+    <div className="flex h-12 items-center rounded-xl bg-white ring-1 ring-ink-200">
+      <button type="button" onClick={() => onChange(Math.max(min, value - 1))} className="grid h-full w-12 place-items-center text-xl font-bold text-ink-500 hover:text-brand-600">−</button>
+      <input value={value} onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value.replace(/\D/g, '')) || 0)))} inputMode="numeric" className="h-full min-w-0 flex-1 bg-transparent text-center text-base font-bold outline-none" />
+      <button type="button" onClick={() => onChange(Math.min(max, value + 1))} className="grid h-full w-12 place-items-center text-xl font-bold text-ink-500 hover:text-brand-600">+</button>
+    </div>
+  )
+}
+
+function Primary({ children, disabled, onClick, type = 'button', loading }: { children: React.ReactNode; disabled?: boolean; onClick?: () => void; type?: 'button' | 'submit'; loading?: boolean }) {
+  return (
+    <motion.button type={type} whileTap={disabled ? undefined : { scale: 0.98 }} disabled={disabled || loading} onClick={onClick} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-[15px] font-bold text-white shadow-(--shadow-glow) transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none">
+      {loading ? <span className="size-5 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : children}
+    </motion.button>
+  )
+}
+
+/** SMS is not connected yet, so the code is shown on screen. Swap `sendOtp` for the SMS gateway later. */
+function useOtp() {
+  const [code, setCode] = useState<string | null>(null)
+  const [left, setLeft] = useState(0)
+  useEffect(() => {
+    if (left <= 0) return
+    const t = setTimeout(() => setLeft(left - 1), 1000)
+    return () => clearTimeout(t)
+  }, [left])
+  const send = () => {
+    setCode(String(Math.floor(100000 + Math.random() * 900000)))
+    setLeft(30)
+  }
+  return { code, left, send, reset: () => setCode(null) }
+}
+
+function OtpBoxes({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const refs = useRef<(HTMLInputElement | null)[]>([])
+  const digits = value.padEnd(6, ' ').split('').slice(0, 6)
+  return (
+    <div className="flex gap-2" onPaste={(e) => { const t = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6); if (t) (e.preventDefault(), onChange(t), refs.current[Math.min(5, t.length)]?.focus()) }}>
+      {digits.map((d, i) => (
+        <input
+          key={i}
+          ref={(el) => { refs.current[i] = el }}
+          value={d.trim()}
+          inputMode="numeric"
+          maxLength={1}
+          autoFocus={i === 0}
+          aria-label={`Digit ${i + 1}`}
+          onChange={(e) => {
+            const c = e.target.value.replace(/\D/g, '').slice(-1)
+            const arr = value.padEnd(6, ' ').split('')
+            arr[i] = c || ' '
+            onChange(arr.join('').trimEnd())
+            if (c) refs.current[i + 1]?.focus()
+          }}
+          onKeyDown={(e) => e.key === 'Backspace' && !d.trim() && refs.current[i - 1]?.focus()}
+          className="h-13 w-full min-w-0 rounded-xl bg-white text-center text-xl font-extrabold ring-1 ring-ink-200 outline-none focus:ring-2 focus:ring-brand-400"
+        />
+      ))}
+    </div>
+  )
+}
+
+function DemoSms({ code }: { code: string }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-2.5 rounded-xl bg-saffron-50 p-3 text-xs text-saffron-600 ring-1 ring-saffron-100">
+      <MessageSquareText size={16} className="mt-0.5 shrink-0" />
+      <span>SMS sending is not connected yet, so here is your code: <b className="font-mono text-sm tracking-widest text-ink-900">{code}</b></span>
+    </motion.div>
+  )
+}
+
+// ---------------------------------------------------------------- layout
+
+const sideCopy: Record<string, { title: string; body: string; points: string[] }> = {
+  login: { title: 'Welcome back to the counter', body: 'Sign in to open your POS. Your bills, tables and stock are right where you left them.', points: ['Billing keeps working offline', 'Every action logged with staff name', 'Daily encrypted backups'] },
+  register: { title: 'Your restaurant, set up in minutes', body: 'Tell us about your place once. BiteChez prints it on every bill, KOT and report.', points: ['14-day free trial on paid plans', 'No card needed to start', 'GST and FSSAI ready bills'] }
+}
+
+function AuthLayout({ mode, children, aside }: { mode: 'login' | 'register'; children: React.ReactNode; aside?: React.ReactNode }) {
+  const c = sideCopy[mode]
+  useEffect(() => {
+    document.title = mode === 'login' ? 'Log in · BiteChez' : 'Create account · BiteChez'
+  }, [mode])
+  return (
+    <div className="grid min-h-dvh bg-white lg:grid-cols-[minmax(380px,0.85fr)_1.15fr]">
+      <aside className="relative hidden overflow-hidden bg-brand-900 p-10 text-white lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
+        <motion.div animate={{ rotate: 360 }} transition={{ duration: 70, repeat: Infinity, ease: 'linear' }} className="pointer-events-none absolute -top-48 -right-48 size-[34rem] rounded-full border-[60px] border-brand-500/15" />
+        <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ duration: 8, repeat: Infinity }} className="pointer-events-none absolute -bottom-32 -left-24 size-96 rounded-full bg-brand-500/20 blur-3xl" />
+        <BrandMark light />
+        <div className="relative mt-auto">
+          {aside}
+          <motion.h2 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="mt-8 text-[34px] leading-tight font-extrabold tracking-tight">{c.title}</motion.h2>
+          <p className="mt-3 max-w-md text-brand-100/80">{c.body}</p>
+          <ul className="mt-6 space-y-2.5">
+            {c.points.map((p, i) => (
+              <motion.li key={p} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + i * 0.1 }} className="flex items-center gap-2.5 text-sm font-semibold">
+                <span className="grid size-6 place-items-center rounded-full bg-brand-500/25 text-brand-300"><Check size={14} /></span>{p}
+              </motion.li>
+            ))}
+          </ul>
+        </div>
+        <div className="relative mt-10 text-xs text-brand-100/50">© {new Date().getFullYear()} BiteChez</div>
+      </aside>
+      <main className="flex min-h-dvh flex-col">
+        <div className="flex h-16 items-center justify-between px-5 sm:px-8">
+          <div className="lg:hidden"><BrandMark /></div>
+          <button onClick={() => goTo('/')} className="ml-auto flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-semibold text-ink-500 hover:bg-ink-50 hover:text-ink-800"><ArrowLeft size={16} /> Back to site</button>
+        </div>
+        <div className="flex flex-1 items-start justify-center px-5 pt-4 pb-12 sm:px-8 lg:items-center lg:pt-0">{children}</div>
+      </main>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- login
+
+export function Login() {
+  const [tab, setTab] = useState<'password' | 'otp' | 'forgot'>(location.hash.includes('forgot') ? 'forgot' : 'password')
+  const account = useAccount()
+  const [id, setId] = useState('')
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const otp = useOtp()
+  const [code, setCode] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [done, setDone] = useState(false)
+
+  const idOk = valid.mobile(id.replace(/\D/g, '').slice(-10)) || valid.email(id)
+  const switchTab = (t: typeof tab) => (setTab(t), setErr(''), otp.reset(), setCode(''), setDone(false))
+
+  const submitPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    const r = await account.login(id, pw)
+    setBusy(false)
+    if (r === 'ok') goTo('/app')
+    else setErr(r === 'no-account' ? 'No account with that mobile or email. Create one below.' : 'That password is not right. Try again or reset it.')
+  }
+  const sendCode = () => {
+    if (!account.findByLogin(id)) return setErr('No account with that mobile or email.')
+    setErr('')
+    otp.send()
+  }
+  const submitOtp = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (code !== otp.code) return setErr('That code does not match.')
+    account.loginTrusted(id)
+    goTo('/app')
+  }
+  const submitReset = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (code !== otp.code) return setErr('That code does not match.')
+    if (!valid.password(newPw)) return setErr('Use at least 8 characters with a letter and a number.')
+    await account.resetPassword(id, newPw)
+    setDone(true)
+    setErr('')
+  }
+
+  return (
+    <AuthLayout mode="login">
+      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }} className="w-full max-w-[420px]">
+        <h1 className="text-3xl font-extrabold tracking-tight">{tab === 'forgot' ? 'Reset your password' : 'Log in'}</h1>
+        <p className="mt-1.5 text-ink-500">{tab === 'forgot' ? "We'll send a code to your registered mobile." : 'Use the mobile number or email you signed up with.'}</p>
+
+        {tab !== 'forgot' && (
+          <div className="mt-6 grid grid-cols-2 rounded-xl bg-ink-50 p-1 ring-1 ring-ink-100">
+            {(['password', 'otp'] as const).map((t) => (
+              <button key={t} onClick={() => switchTab(t)} className={cn('relative h-10 rounded-lg text-sm font-bold transition-colors', tab === t ? 'text-ink-900' : 'text-ink-500')}>
+                {tab === t && <motion.span layoutId="login-tab" className="absolute inset-0 rounded-lg bg-white shadow-(--shadow-card) ring-1 ring-ink-100" />}
+                <span className="relative">{t === 'password' ? 'Password' : 'One-time code'}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <AnimatePresence mode="wait">
+          <motion.form key={tab + String(!!otp.code) + String(done)} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.22 }} onSubmit={tab === 'password' ? submitPassword : tab === 'otp' ? submitOtp : submitReset} className="mt-6 space-y-4">
+            {done ? (
+              <div className="rounded-2xl bg-brand-50 p-5 text-center ring-1 ring-brand-100">
+                <span className="mx-auto grid size-12 place-items-center rounded-full bg-brand-500 text-white"><Check size={24} /></span>
+                <div className="mt-3 font-extrabold">Password changed</div>
+                <p className="mt-1 text-sm text-ink-500">Log in with your new password.</p>
+                <div className="mt-4"><Primary onClick={() => switchTab('password')}>Back to log in</Primary></div>
+              </div>
+            ) : (
+              <>
+                <Field label="Mobile number or email">
+                  <IconInput icon={id.includes('@') ? <Mail size={17} /> : <Phone size={17} />} value={id} onChange={(e) => (setId(e.target.value), setErr(''))} placeholder="98100 00000 or you@restaurant.in" autoComplete="username" autoFocus disabled={!!otp.code && tab !== 'password'} />
+                </Field>
+                {tab === 'password' && (
+                  <Field label="Password">
+                    <PasswordInput value={pw} onChange={(v) => (setPw(v), setErr(''))} autoComplete="current-password" />
+                  </Field>
+                )}
+                {tab !== 'password' && otp.code && (
+                  <>
+                    <DemoSms code={otp.code} />
+                    <Field group label="Enter the 6-digit code"><OtpBoxes value={code} onChange={(v) => (setCode(v), setErr(''))} /></Field>
+                    <div className="text-right text-xs">
+                      {otp.left > 0 ? <span className="text-ink-400">Resend in {otp.left}s</span> : <button type="button" onClick={otp.send} className="font-bold text-brand-600">Resend code</button>}
+                    </div>
+                    {tab === 'forgot' && (
+                      <Field label="New password" hint="At least 8 characters with a letter and a number.">
+                        <PasswordInput value={newPw} onChange={setNewPw} autoComplete="new-password" />
+                        <Strength value={newPw} />
+                      </Field>
+                    )}
+                  </>
+                )}
+                <AnimatePresence>{err && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-600">{err}</motion.div>}</AnimatePresence>
+                {tab === 'password' ? (
+                  <>
+                    <div className="flex justify-end"><button type="button" onClick={() => switchTab('forgot')} className="text-sm font-bold text-brand-600 hover:text-brand-700">Forgot password?</button></div>
+                    <Primary type="submit" disabled={!idOk || !pw} loading={busy}><LogIn size={18} /> Log in</Primary>
+                  </>
+                ) : otp.code ? (
+                  <Primary type="submit" disabled={code.length < 6 || (tab === 'forgot' && !newPw)}>{tab === 'forgot' ? 'Set new password' : 'Verify and log in'}</Primary>
+                ) : (
+                  <Primary onClick={sendCode} disabled={!idOk}>Send code <ArrowRight size={18} /></Primary>
+                )}
+                {tab === 'forgot' && <button type="button" onClick={() => switchTab('password')} className="w-full text-center text-sm font-bold text-ink-500 hover:text-ink-800">Back to log in</button>}
+              </>
+            )}
+          </motion.form>
+        </AnimatePresence>
+
+        <div className="my-7 flex items-center gap-3 text-xs font-semibold text-ink-400"><span className="h-px flex-1 bg-ink-100" />New to BiteChez?<span className="h-px flex-1 bg-ink-100" /></div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button onClick={() => goTo('/register')} className="h-12 rounded-xl text-sm font-bold text-ink-800 ring-1 ring-ink-200 transition hover:bg-ink-50">Create account</button>
+          <button onClick={() => (account.startDemo(), goTo('/app'))} className="h-12 rounded-xl text-sm font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-brand-50">Try the demo</button>
+        </div>
+      </motion.div>
+    </AuthLayout>
+  )
+}
+
+// ---------------------------------------------------------------- register
+
+type Draft = {
+  name: string; mobile: string; email: string; password: string; mobileVerified: boolean
+  rName: string; rType: RestaurantType; cuisines: string[]; seats: number; address: string; city: string; state: string; pincode: string
+  gstRegistered: boolean; gstin: string; gstScheme: 'Regular' | 'Composition'; legalName: string; fssai: string; pan: string; pricesIncludeTax: boolean
+  services: string[]; aggregators: string[]; tables: number; outlets: number; billPrinter: boolean; kotPrinter: boolean
+  plan: Plan; billing: 'monthly' | 'yearly'
+  pin: string; pin2: string; terms: boolean; marketing: boolean
+}
+
+const blank: Draft = {
+  name: '', mobile: '', email: '', password: '', mobileVerified: false,
+  rName: '', rType: 'Casual dining', cuisines: [], seats: 40, address: '', city: '', state: '', pincode: '',
+  gstRegistered: true, gstin: '', gstScheme: 'Regular', legalName: '', fssai: '', pan: '', pricesIncludeTax: false,
+  services: ['Dine In', 'Takeaway'], aggregators: [], tables: 12, outlets: 1, billPrinter: true, kotPrinter: true,
+  plan: 'Growth', billing: 'monthly',
+  pin: '', pin2: '', terms: false, marketing: true
+}
+
+const types: RestaurantType[] = ['Casual dining', 'Fine dining', 'Quick service', 'Cafe', 'Cloud kitchen', 'Bar & pub', 'Bakery & sweets', 'Food court']
+const cuisineList = ['North Indian', 'South Indian', 'Chinese', 'Mughlai', 'Street food', 'Biryani', 'Continental', 'Italian', 'Cafe & bakery', 'Desserts', 'Beverages', 'Pure veg']
+const steps = [
+  { id: 'account', label: 'Your account', icon: User },
+  { id: 'restaurant', label: 'Restaurant', icon: Store },
+  { id: 'tax', label: 'GST & licence', icon: FileCheck2 },
+  { id: 'setup', label: 'How you serve', icon: Settings2 },
+  { id: 'plan', label: 'Plan', icon: Crown },
+  { id: 'security', label: 'POS PIN', icon: KeyRound }
+] as const
+
+const DRAFT_KEY = 'bitechez-signup-draft'
+
+export function Register() {
+  const register = useAccount((s) => s.register)
+  const accounts = useAccount((s) => s.accounts)
+  const [step, setStep] = useState(0)
+  const [dir, setDir] = useState(1)
+  const [d, setD] = useState<Draft>(() => {
+    const planParam = new URLSearchParams(location.hash.split('?')[1] ?? '').get('plan') as Plan | null
+    let saved: Partial<Draft> = {}
+    try {
+      saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? '{}')
+    } catch {
+      /* private mode */
+    }
+    return { ...blank, ...saved, password: '', pin: '', pin2: '', ...(planParam && plans.some((p) => p.id === planParam) ? { plan: planParam } : {}) }
+  })
+  const [touched, setTouched] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [created, setCreated] = useState<Account | null>(null)
+  const otp = useOtp()
+  const [code, setCode] = useState('')
+
+  useEffect(() => {
+    // Keep the draft (without secrets) so a refresh doesn't lose the form.
+    const { password: _p, pin: _a, pin2: _b, ...safe } = d
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(safe))
+    } catch {
+      /* ignore */
+    }
+  }, [d])
+
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
+  const toggle = (k: 'cuisines' | 'services' | 'aggregators', v: string) => setD((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((y) => y !== v) : [...x[k], v] }))
+
+  // GSTIN fills state and PAN for you.
+  const onGstin = (raw: string) => {
+    const v = raw.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 15)
+    setD((x) => {
+      const n = { ...x, gstin: v }
+      if (v.length >= 2) {
+        const st = states.find(([c]) => c === v.slice(0, 2))
+        if (st && !x.state) n.state = st[1]
+      }
+      if (v.length >= 12 && !x.pan) n.pan = v.slice(2, 12)
+      return n
+    })
+  }
+
+  const mobileTaken = accounts.some((a) => a.owner.mobile === d.mobile)
+  const emailTaken = accounts.some((a) => a.owner.email.toLowerCase() === d.email.trim().toLowerCase())
+
+  const errors = useMemo(() => {
+    const e: Record<string, string> = {}
+    if (step === 0) {
+      if (!valid.name(d.name)) e.name = 'Enter your full name.'
+      if (!valid.mobile(d.mobile)) e.mobile = 'Enter a 10-digit Indian mobile number.'
+      else if (mobileTaken) e.mobile = 'This number already has an account. Log in instead.'
+      else if (!d.mobileVerified) e.mobileVerified = 'Verify your mobile number to continue.'
+      if (!valid.email(d.email)) e.email = 'Enter a valid email address.'
+      else if (emailTaken) e.email = 'This email already has an account.'
+      if (!valid.password(d.password)) e.password = 'Use at least 8 characters with a letter and a number.'
+    }
+    if (step === 1) {
+      if (!valid.name(d.rName)) e.rName = 'Enter the name guests see on the bill.'
+      if (d.cuisines.length === 0) e.cuisines = 'Pick at least one cuisine.'
+      if (d.address.trim().length < 6) e.address = 'Enter the street address.'
+      if (!valid.name(d.city)) e.city = 'Enter the city.'
+      if (!d.state) e.state = 'Pick the state.'
+      if (!valid.pincode(d.pincode)) e.pincode = 'Enter a 6-digit PIN code.'
+    }
+    if (step === 2) {
+      if (d.gstRegistered) {
+        if (!valid.gstin(d.gstin)) e.gstin = 'GSTIN has 15 characters, like 07ABCDE1234F1Z5.'
+        else {
+          const st = states.find(([c]) => c === d.gstin.slice(0, 2))
+          if (d.state && st && st[1] !== d.state) e.gstin = `This GSTIN is for ${st[1]}, but the restaurant is in ${d.state}.`
+        }
+        if (!valid.name(d.legalName)) e.legalName = 'Enter the legal business name on your GST certificate.'
+      }
+      if (!valid.fssai(d.fssai)) e.fssai = 'FSSAI licence or registration number has 14 digits.'
+      if (!valid.pan(d.pan)) e.pan = 'PAN looks like ABCDE1234F.'
+    }
+    if (step === 3) {
+      if (d.services.length === 0) e.services = 'Pick at least one way you serve.'
+      if (d.services.includes('Dine In') && d.tables < 1) e.tables = 'Add at least one table for dine-in.'
+    }
+    if (step === 5) {
+      if (!valid.pin(d.pin)) e.pin = 'Choose a 4-digit PIN.'
+      else if (/^(\d)\1{3}$/.test(d.pin) || d.pin === '1234') e.pin = 'Pick something harder to guess than 1234 or 0000.'
+      if (d.pin2 !== d.pin) e.pin2 = 'PINs do not match.'
+      if (!d.terms) e.terms = 'Please accept the terms to create your account.'
+    }
+    return e
+  }, [d, step, mobileTaken, emailTaken])
+
+  const ok = Object.keys(errors).length === 0
+  const err = (k: string) => touched && errors[k]
+
+  const next = async () => {
+    setTouched(true)
+    if (!ok) return
+    setTouched(false)
+    if (step < steps.length - 1) {
+      setDir(1)
+      setStep(step + 1)
+      return
+    }
+    setBusy(true)
+    const salt = newSalt()
+    const now = Date.now()
+    const a: Account = {
+      id: `acc_${now.toString(36)}`,
+      createdAt: now,
+      trialEnds: now + 14 * 86400000,
+      owner: { name: d.name.trim(), mobile: d.mobile, email: d.email.trim().toLowerCase(), mobileVerified: d.mobileVerified },
+      passwordHash: await hashPassword(d.password, salt),
+      salt,
+      restaurant: { name: d.rName.trim(), type: d.rType, cuisines: d.cuisines, seats: d.seats, address: d.address.trim(), city: d.city.trim(), state: d.state, pincode: d.pincode },
+      business: { gstRegistered: d.gstRegistered, gstin: d.gstRegistered ? d.gstin : '', gstScheme: d.gstScheme, fssai: d.fssai, pan: d.pan, legalName: d.legalName.trim(), pricesIncludeTax: d.pricesIncludeTax },
+      setup: { services: d.services, aggregators: d.aggregators, tables: d.tables, outlets: d.outlets, billPrinter: d.billPrinter, kotPrinter: d.kotPrinter },
+      plan: d.plan,
+      billing: d.billing,
+      pin: d.pin,
+      marketing: d.marketing
+    }
+    register(a)
+    // Put the restaurant on every bill and KOT straight away.
+    useOps.getState().setOutlet({
+      name: a.restaurant.name,
+      address: `${a.restaurant.address}, ${a.restaurant.city}, ${a.restaurant.state} ${a.restaurant.pincode}`,
+      phone: `+91 ${a.owner.mobile.slice(0, 5)} ${a.owner.mobile.slice(5)}`,
+      gstin: a.business.gstin,
+      fssai: a.business.fssai,
+      gstRate: a.business.gstRegistered && a.business.gstScheme === 'Regular' ? 5 : 0,
+      autoAcceptOnline: a.setup.aggregators.length > 0,
+      qrOrdering: a.setup.services.includes('QR ordering')
+    })
+    usePos.getState().log?.('Account created', `${a.restaurant.name} · ${a.plan} plan`)
+    try {
+      sessionStorage.removeItem(DRAFT_KEY)
+    } catch {
+      /* ignore */
+    }
+    setBusy(false)
+    setCreated(a)
+  }
+  const back = () => (setDir(-1), setTouched(false), setStep(Math.max(0, step - 1)))
+
+  if (created) return <Welcome account={created} />
+
+  const S = steps[step]
+  return (
+    <AuthLayout
+      mode="register"
+      aside={
+        <div className="space-y-1.5">
+          {steps.map((s, i) => (
+            <div key={s.id} className={cn('flex items-center gap-3 rounded-xl px-3 py-2 transition', i === step ? 'bg-white/10' : '')}>
+              <span className={cn('grid size-8 place-items-center rounded-full text-xs font-extrabold transition', i < step ? 'bg-brand-400 text-brand-900' : i === step ? 'bg-white text-brand-900' : 'bg-white/10 text-white/60')}>
+                {i < step ? <Check size={15} /> : i + 1}
+              </span>
+              <span className={cn('text-sm font-bold', i <= step ? 'text-white' : 'text-white/50')}>{s.label}</span>
+            </div>
+          ))}
+        </div>
+      }
+    >
+      <div className="w-full max-w-[560px]">
+        {/* progress (all sizes) */}
+        <div className="mb-6">
+          <div className="mb-2 flex items-center justify-between text-xs font-bold text-ink-500">
+            <span className="flex items-center gap-1.5 text-brand-700"><S.icon size={14} /> Step {step + 1} of {steps.length} · {S.label}</span>
+            <span>{Math.round(((step + 1) / steps.length) * 100)}%</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-ink-100">
+            <motion.div animate={{ width: `${((step + 1) / steps.length) * 100}%` }} transition={{ duration: 0.5, ease }} className="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600" />
+          </div>
+        </div>
+
+        <AnimatePresence mode="wait" custom={dir}>
+          <motion.div key={step} custom={dir} initial={{ opacity: 0, x: 30 * dir }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 * dir }} transition={{ duration: 0.28, ease }}>
+            {step === 0 && (
+              <section className="space-y-4">
+                <Heading title="Create your account" body="You'll use this to log in and get bills and reports." />
+                <Field label="Full name" error={err('name')}><IconInput icon={<User size={17} />} value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="Your full name" autoComplete="name" autoFocus /></Field>
+                <Field label="Mobile number" error={err('mobile') || err('mobileVerified')} hint={d.mobileVerified ? undefined : "We'll text a code to verify it."}>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[15px] font-bold text-ink-500">+91</span>
+                      <input value={d.mobile} onChange={(e) => setD((x) => ({ ...x, mobile: e.target.value.replace(/\D/g, '').slice(0, 10), mobileVerified: false }))} inputMode="numeric" placeholder="98100 00000" autoComplete="tel-national" className={cn(inputBase, 'pl-12', d.mobileVerified && 'pr-24')} />
+                      {d.mobileVerified && <span className="absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-1 text-xs font-bold text-brand-600"><ShieldCheck size={15} /> Verified</span>}
+                    </div>
+                    {!d.mobileVerified && (
+                      <button type="button" disabled={!valid.mobile(d.mobile) || mobileTaken || otp.left > 0} onClick={() => (otp.send(), setCode(''))} className="h-12 shrink-0 rounded-xl bg-ink-900 px-4 text-sm font-bold text-white transition hover:bg-ink-800 disabled:opacity-40">
+                        {otp.code ? (otp.left > 0 ? `Resend ${otp.left}s` : 'Resend') : 'Send code'}
+                      </button>
+                    )}
+                  </div>
+                </Field>
+                <AnimatePresence>
+                  {otp.code && !d.mobileVerified && (
+                    <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="space-y-3 overflow-hidden">
+                      <DemoSms code={otp.code} />
+                      <OtpBoxes value={code} onChange={(v) => {
+                        setCode(v)
+                        if (v.length === 6 && v === otp.code) setD((x) => ({ ...x, mobileVerified: true }))
+                      }} />
+                      {code.length === 6 && code !== otp.code && <div className="text-xs font-semibold text-rose-500">That code does not match.</div>}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                <Field label="Work email" error={err('email')}><IconInput icon={<Mail size={17} />} type="email" value={d.email} onChange={(e) => set('email', e.target.value)} placeholder="owner@yourrestaurant.in" autoComplete="email" /></Field>
+                <Field label="Password" error={err('password')} hint="At least 8 characters with a letter and a number.">
+                  <PasswordInput value={d.password} onChange={(v) => set('password', v)} autoComplete="new-password" />
+                  <Strength value={d.password} />
+                </Field>
+              </section>
+            )}
+
+            {step === 1 && (
+              <section className="space-y-4">
+                <Heading title="About your restaurant" body="This is printed on your bills and KOTs. You can change it later in Settings." />
+                <Field label="Restaurant name" error={err('rName')}><IconInput icon={<Store size={17} />} value={d.rName} onChange={(e) => set('rName', e.target.value)} placeholder="Spice Route Kitchen" autoFocus /></Field>
+                <Field group label="Type of restaurant">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {types.map((t) => (
+                      <button key={t} type="button" onClick={() => set('rType', t)} className={cn('rounded-xl px-2 py-3 text-xs font-bold ring-1 transition', d.rType === t ? 'bg-brand-50 text-brand-700 ring-brand-300' : 'bg-white text-ink-600 ring-ink-200 hover:ring-ink-300')}>{t}</button>
+                    ))}
+                  </div>
+                </Field>
+                <Field group label="Cuisines" error={err('cuisines')}>
+                  <div className="flex flex-wrap gap-2">{cuisineList.map((c) => <Chip key={c} on={d.cuisines.includes(c)} onClick={() => toggle('cuisines', c)}>{c}</Chip>)}</div>
+                </Field>
+                <Field group label="Seating capacity" hint="Total covers across all floors."><Stepper value={d.seats} onChange={(n) => set('seats', n)} max={2000} /></Field>
+                <Field label="Street address" error={err('address')}><IconInput icon={<MapPin size={17} />} value={d.address} onChange={(e) => set('address', e.target.value)} placeholder="Shop 12, Block N, Connaught Place" autoComplete="street-address" /></Field>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Field label="City" error={err('city')}><input value={d.city} onChange={(e) => set('city', e.target.value)} placeholder="New Delhi" autoComplete="address-level2" className={inputBase} /></Field>
+                  <Field label="State" error={err('state')}>
+                    <select value={d.state} onChange={(e) => set('state', e.target.value)} className={cn(inputBase, 'appearance-none pr-8', !d.state && 'text-ink-300')}>
+                      <option value="">Select</option>
+                      {states.map(([, n]) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="PIN code" error={err('pincode')}><input value={d.pincode} onChange={(e) => set('pincode', e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder="110001" autoComplete="postal-code" className={inputBase} /></Field>
+                </div>
+              </section>
+            )}
+
+            {step === 2 && (
+              <section className="space-y-4">
+                <Heading title="GST and food licence" body="Needed for tax invoices. We check the format as you type." />
+                <div className="grid grid-cols-2 gap-2">
+                  {[true, false].map((v) => (
+                    <button key={String(v)} type="button" onClick={() => set('gstRegistered', v)} className={cn('rounded-xl p-3.5 text-left ring-1 transition', d.gstRegistered === v ? 'bg-brand-50 ring-brand-300' : 'bg-white ring-ink-200 hover:ring-ink-300')}>
+                      <div className="text-sm font-extrabold">{v ? 'GST registered' : 'Not registered yet'}</div>
+                      <div className="text-xs text-ink-500">{v ? 'I have a GSTIN' : 'Turnover under the limit'}</div>
+                    </button>
+                  ))}
+                </div>
+                <AnimatePresence initial={false}>
+                  {d.gstRegistered && (
+                    <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="space-y-4 overflow-hidden">
+                      <Field label="GSTIN" error={err('gstin')} hint={valid.gstin(d.gstin) ? `Valid format · ${states.find(([c]) => c === d.gstin.slice(0, 2))?.[1] ?? 'unknown state'}` : 'The 15-character number on your GST certificate.'}>
+                        <div className="relative">
+                          <input value={d.gstin} onChange={(e) => onGstin(e.target.value)} placeholder="07ABCDE1234F1Z5" className={cn(inputBase, 'font-mono tracking-wider uppercase')} autoFocus />
+                          {valid.gstin(d.gstin) && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="absolute top-1/2 right-3 grid size-6 -translate-y-1/2 place-items-center rounded-full bg-brand-500 text-white"><Check size={14} /></motion.span>}
+                        </div>
+                      </Field>
+                      <Field label="Legal business name" error={err('legalName')} hint="Exactly as on the GST certificate."><input value={d.legalName} onChange={(e) => set('legalName', e.target.value)} placeholder="Spice Route Hospitality Pvt Ltd" className={inputBase} /></Field>
+                      <Field group label="GST scheme">
+                        <div className="grid grid-cols-2 gap-2">
+                          {(['Regular', 'Composition'] as const).map((s) => (
+                            <button key={s} type="button" onClick={() => set('gstScheme', s)} className={cn('rounded-xl p-3 text-left ring-1 transition', d.gstScheme === s ? 'bg-brand-50 ring-brand-300' : 'bg-white ring-ink-200')}>
+                              <div className="text-sm font-bold">{s}</div>
+                              <div className="text-xs text-ink-500">{s === 'Regular' ? '5% GST on food bills' : 'No GST charged to guests'}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </Field>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                <Field label="FSSAI licence number" error={err('fssai')} hint="14 digits. Printed on every bill by law."><input value={d.fssai} onChange={(e) => set('fssai', e.target.value.replace(/\D/g, '').slice(0, 14))} inputMode="numeric" placeholder="13324999000123" className={cn(inputBase, 'font-mono tracking-wider')} /></Field>
+                <Field label="PAN" optional error={err('pan')} hint={d.gstRegistered ? 'Filled from your GSTIN.' : undefined}><input value={d.pan} onChange={(e) => set('pan', e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 10))} placeholder="ABCDE1234F" className={cn(inputBase, 'font-mono tracking-wider')} /></Field>
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-ink-50 p-3.5 ring-1 ring-ink-100">
+                  <span><span className="block text-sm font-bold">Menu prices include GST</span><span className="text-xs text-ink-500">Turn on if your menu shows the final price.</span></span>
+                  <Switch on={d.pricesIncludeTax} onChange={(v) => set('pricesIncludeTax', v)} />
+                </label>
+              </section>
+            )}
+
+            {step === 3 && (
+              <section className="space-y-5">
+                <Heading title="How do you serve?" body="We'll switch on the screens you need and hide the rest." />
+                <Field group label="Order types" error={err('services')}>
+                  <div className="flex flex-wrap gap-2">
+                    {([['Dine In', UtensilsCrossed], ['Takeaway', ShoppingBag], ['Delivery', Bike], ['QR ordering', QrCode]] as const).map(([s, I]) => (
+                      <Chip key={s} on={d.services.includes(s)} onClick={() => toggle('services', s)} icon={<I size={16} />}>{s}</Chip>
+                    ))}
+                  </div>
+                </Field>
+                <Field group label="Online order apps" optional>
+                  <div className="flex flex-wrap gap-2">{['Swiggy', 'Zomato', 'ONDC', 'Own website'].map((a) => <Chip key={a} on={d.aggregators.includes(a)} onClick={() => toggle('aggregators', a)}>{a}</Chip>)}</div>
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {d.services.includes('Dine In') && <Field group label="Number of tables" error={err('tables')}><Stepper value={d.tables} onChange={(n) => set('tables', n)} min={0} max={300} /></Field>}
+                  <Field group label="Number of outlets"><Stepper value={d.outlets} onChange={(n) => set('outlets', n)} min={1} max={100} /></Field>
+                </div>
+                <Field group label="Printers at the counter">
+                  <div className="grid grid-cols-2 gap-2">
+                    {([['billPrinter', 'Bill printer', Printer], ['kotPrinter', 'Kitchen printer', ChefHat]] as const).map(([k, l, I]) => (
+                      <button key={k} type="button" onClick={() => set(k, !d[k])} className={cn('flex items-center gap-3 rounded-xl p-3.5 text-left ring-1 transition', d[k] ? 'bg-brand-50 ring-brand-300' : 'bg-white ring-ink-200')}>
+                        <span className={cn('grid size-9 place-items-center rounded-lg', d[k] ? 'bg-brand-500 text-white' : 'bg-ink-100 text-ink-500')}><I size={17} /></span>
+                        <span><span className="block text-sm font-bold">{l}</span><span className="text-xs text-ink-500">{d[k] ? 'I have one' : 'Not yet'}</span></span>
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+              </section>
+            )}
+
+            {step === 4 && (
+              <section className="space-y-4">
+                <Heading title="Pick a plan" body="Paid plans start with 14 days free. No card needed now; you can change plans any time." />
+                <div className="flex justify-center">
+                  <div className="flex rounded-xl bg-ink-50 p-1 ring-1 ring-ink-100">
+                    {(['monthly', 'yearly'] as const).map((b) => (
+                      <button key={b} type="button" onClick={() => set('billing', b)} className={cn('relative h-9 rounded-lg px-4 text-sm font-bold capitalize', d.billing === b ? 'text-ink-900' : 'text-ink-500')}>
+                        {d.billing === b && <motion.span layoutId="reg-billing" className="absolute inset-0 rounded-lg bg-white shadow-(--shadow-card)" />}
+                        <span className="relative">{b}{b === 'yearly' && <span className="ml-1 text-[10px] text-brand-600">−17%</span>}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-2.5">
+                  {plans.map((p) => {
+                    const on = d.plan === p.id
+                    const price = d.billing === 'yearly' ? Math.round(p.yearly / 12) : p.price
+                    return (
+                      <motion.button key={p.id} type="button" layout onClick={() => set('plan', p.id)} className={cn('w-full rounded-2xl p-4 text-left ring-1 transition', on ? 'bg-brand-50 ring-2 ring-brand-400' : 'bg-white ring-ink-200 hover:ring-ink-300')}>
+                        <div className="flex items-center gap-3">
+                          <span className={cn('grid size-5 place-items-center rounded-full ring-2', on ? 'bg-brand-500 ring-brand-500' : 'ring-ink-300')}>{on && <span className="size-2 rounded-full bg-white" />}</span>
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 text-base font-extrabold">{p.id}{p.tag && <span className="rounded-md bg-saffron-100 px-1.5 py-0.5 text-[10px] text-saffron-600">{p.tag}</span>}</div>
+                            <div className="text-xs text-ink-500">{p.blurb}</div>
+                          </div>
+                          <div className="text-right">
+                            <div className="flex items-center justify-end text-xl font-extrabold"><IndianRupee size={16} strokeWidth={2.6} />{price.toLocaleString('en-IN')}</div>
+                            <div className="text-[11px] text-ink-400">{p.price ? 'per month' : 'free forever'}</div>
+                          </div>
+                        </div>
+                        <AnimatePresence initial={false}>
+                          {on && (
+                            <motion.ul initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="grid gap-1.5 overflow-hidden pt-3 pl-8 text-[13px] text-ink-600 sm:grid-cols-2">
+                              {p.features.map((f) => <li key={f} className="flex gap-1.5"><Check size={14} className="mt-0.5 shrink-0 text-brand-500" />{f}</li>)}
+                            </motion.ul>
+                          )}
+                        </AnimatePresence>
+                      </motion.button>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
+
+            {step === 5 && (
+              <section className="space-y-4">
+                <Heading title="Set your POS PIN" body="Staff unlock the counter with a 4-digit PIN instead of a password. This one is yours, the owner." />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Owner PIN" error={err('pin')}><PinInput value={d.pin} onChange={(v) => set('pin', v)} autoFocus /></Field>
+                  <Field label="Confirm PIN" error={err('pin2')}><PinInput value={d.pin2} onChange={(v) => set('pin2', v)} /></Field>
+                </div>
+                <div className="rounded-2xl bg-ink-50 p-4 ring-1 ring-ink-100">
+                  <div className="mb-2 text-sm font-extrabold">Summary</div>
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+                    {[
+                      ['Owner', `${d.name} · +91 ${d.mobile}`],
+                      ['Restaurant', `${d.rName}, ${d.city}`],
+                      ['GSTIN', d.gstRegistered ? d.gstin : 'Not registered'],
+                      ['FSSAI', d.fssai],
+                      ['Serving', [...d.services, ...d.aggregators].join(', ')],
+                      ['Plan', `${d.plan}${d.plan !== 'Starter' ? ' · 14 days free' : ''}`]
+                    ].map(([k, v]) => (
+                      <div key={k} className="contents"><dt className="text-ink-500">{k}</dt><dd className="truncate font-semibold">{v}</dd></div>
+                    ))}
+                  </dl>
+                </div>
+                <label className="flex cursor-pointer items-start gap-3">
+                  <Checkbox on={d.terms} onChange={(v) => set('terms', v)} />
+                  <span className="text-sm text-ink-600">I agree to the BiteChez Terms of Service and Privacy Policy, and confirm the GST and FSSAI details are correct.</span>
+                </label>
+                {err('terms') && <div className="-mt-2 pl-8 text-xs font-semibold text-rose-500">{errors.terms}</div>}
+                <label className="flex cursor-pointer items-start gap-3">
+                  <Checkbox on={d.marketing} onChange={(v) => set('marketing', v)} />
+                  <span className="text-sm text-ink-600">Send me product tips and updates on WhatsApp and email.</span>
+                </label>
+              </section>
+            )}
+          </motion.div>
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {touched && !ok && (
+            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-5 flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-600">
+              <Info size={16} /> Please fix the highlighted fields.
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="mt-7 flex gap-3">
+          {step > 0 && (
+            <button type="button" onClick={back} className="inline-flex h-12 items-center gap-1.5 rounded-xl px-5 text-[15px] font-bold text-ink-700 ring-1 ring-ink-200 transition hover:bg-ink-50"><ArrowLeft size={18} /> Back</button>
+          )}
+          <div className="flex-1">
+            <Primary onClick={next} loading={busy}>{step === steps.length - 1 ? <><Sparkles size={18} /> Create my restaurant</> : <>Continue <ArrowRight size={18} /></>}</Primary>
+          </div>
+        </div>
+        {step === 0 && (
+          <p className="mt-6 text-center text-sm text-ink-500">Already have an account? <button onClick={() => goTo('/login')} className="font-bold text-brand-600 hover:text-brand-700">Log in</button></p>
+        )}
+      </div>
+    </AuthLayout>
+  )
+}
+
+function Heading({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="mb-2">
+      <h1 className="text-[28px] leading-tight font-extrabold tracking-tight">{title}</h1>
+      <p className="mt-1 text-ink-500">{body}</p>
+    </div>
+  )
+}
+
+function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors', on ? 'bg-brand-500' : 'bg-ink-200')}>
+      <motion.span layout transition={{ type: 'spring', stiffness: 500, damping: 30 }} className={cn('absolute top-1 size-5 rounded-full bg-white shadow', on ? 'right-1' : 'left-1')} />
+    </button>
+  )
+}
+
+function Checkbox({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} onClick={() => onChange(!on)} className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-md ring-2 transition', on ? 'bg-brand-500 ring-brand-500' : 'bg-white ring-ink-300')}>
+      <AnimatePresence>{on && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }}><Check size={14} className="text-white" strokeWidth={3} /></motion.span>}</AnimatePresence>
+    </button>
+  )
+}
+
+function PinInput({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+  return (
+    <div className="relative">
+      <input value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" type="password" autoComplete="off" autoFocus={autoFocus} className="absolute inset-0 z-10 size-full cursor-text opacity-0" aria-label="PIN" />
+      <div className="grid grid-cols-4 gap-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className={cn('grid h-13 place-items-center rounded-xl bg-white ring-1 transition', i === value.length ? 'ring-2 ring-brand-400' : 'ring-ink-200')}>
+            <AnimatePresence>{value[i] && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} className="size-3 rounded-full bg-ink-900" />}</AnimatePresence>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- welcome
+
+function Welcome({ account }: { account: Account }) {
+  const bits = useMemo(() => Array.from({ length: 40 }, (_, i) => ({ x: (Math.random() - 0.5) * 700, y: -Math.random() * 500 - 80, r: Math.random() * 540, c: ['#31d17f', '#ffb02e', '#0fb866', '#ffd27a', '#0b4d31'][i % 5], d: Math.random() * 0.3 })), [])
+  const checklist = [
+    ['Restaurant name, address and GSTIN on bills', true],
+    ['Owner PIN set for the counter', true],
+    [`${account.setup.tables} tables ready on the floor`, account.setup.services.includes('Dine In')],
+    ['Add your menu items', false],
+    ['Connect the thermal printer', false]
+  ] as const
+  return (
+    <div className="relative grid min-h-dvh place-items-center overflow-hidden bg-gradient-to-b from-brand-50 to-white px-5">
+      <div className="pointer-events-none absolute top-1/3 left-1/2">
+        {bits.map((b, i) => (
+          <motion.span key={i} initial={{ x: 0, y: 0, opacity: 1, rotate: 0 }} animate={{ x: b.x, y: [0, b.y, b.y + 600], opacity: [1, 1, 0], rotate: b.r }} transition={{ duration: 2.4, delay: b.d, ease: 'easeOut' }} className="absolute size-2.5 rounded-[3px]" style={{ background: b.c }} />
+        ))}
+      </div>
+      <motion.div initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.6, ease }} className="relative w-full max-w-lg rounded-3xl bg-white p-8 text-center shadow-[0_30px_80px_-20px_rgb(11_77_49/0.3)] ring-1 ring-ink-100">
+        <motion.span initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 0.2 }} className="mx-auto grid size-16 place-items-center rounded-2xl bg-brand-500 text-white shadow-(--shadow-glow)"><PartyPopper size={30} /></motion.span>
+        <h1 className="mt-5 text-3xl font-extrabold tracking-tight">{account.restaurant.name} is ready</h1>
+        <p className="mt-2 text-ink-500">
+          Welcome, {account.owner.name.split(' ')[0]}. {account.plan === 'Starter' ? 'You are on the free Starter plan.' : `Your ${account.plan} trial runs until ${new Date(account.trialEnds).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}.`}
+        </p>
+        <ul className="mt-6 space-y-2 text-left">
+          {checklist.map(([t, done], i) => (
+            <motion.li key={t} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.4 + i * 0.08 }} className="flex items-center gap-3 rounded-xl bg-ink-50 px-3.5 py-2.5 text-sm font-semibold">
+              <span className={cn('grid size-6 shrink-0 place-items-center rounded-full', done ? 'bg-brand-500 text-white' : 'ring-2 ring-ink-200')}>{done && <Check size={14} strokeWidth={3} />}</span>
+              <span className={done ? 'text-ink-800' : 'text-ink-500'}>{t}</span>
+            </motion.li>
+          ))}
+        </ul>
+        <div className="mt-7"><Primary onClick={() => goTo('/app')}>Open my POS <ArrowRight size={18} /></Primary></div>
+        <p className="mt-3 text-xs text-ink-400">Unlock the counter with the PIN you just set.</p>
+      </motion.div>
+    </div>
+  )
+}

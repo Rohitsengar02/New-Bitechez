@@ -1,16 +1,69 @@
-import { StrictMode } from 'react'
+import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MotionConfig } from 'motion/react'
 import './styles.css'
-import App from './App'
-import QrApp from './qr/QrApp'
+import { isDesktop } from '@/lib/platform'
+import { useAccount, useAccountReady } from '@/store/account'
+import { goTo } from '@/lib/route'
 
-const qrTable = location.hash.match(/^#\/qr\/([A-Z]{1,2}\d{1,3})/)?.[1]
+const App = lazy(() => import('./App'))
+const QrApp = lazy(() => import('./qr/QrApp'))
+const Landing = lazy(() => import('./site/Landing'))
+const Login = lazy(() => import('./site/Auth').then((m) => ({ default: m.Login })))
+const Register = lazy(() => import('./site/Auth').then((m) => ({ default: m.Register })))
+
+// Hash routes so the same build works on Vercel, the LAN QR server and inside Electron.
+//   #/            landing page (web only)
+//   #/login       sign in          #/register   create a restaurant account
+//   #/app         the POS (needs a session or the live demo)
+//   #/qr/T4       guest QR ordering for a table
+function useHash() {
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const on = () => (setHash(location.hash), window.scrollTo(0, 0))
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  return hash
+}
+
+function Splash() {
+  return (
+    <div className="grid h-dvh place-items-center bg-white">
+      <div className="size-10 animate-spin rounded-full border-[3px] border-brand-100 border-t-brand-500" />
+    </div>
+  )
+}
+
+function Root() {
+  const hash = useHash()
+  const hydrated = useAccountReady()
+  const sessionId = useAccount((s) => s.sessionId)
+  const demo = useAccount((s) => s.demo)
+  const qrTable = hash.match(/^#\/qr\/([A-Z]{1,2}\d{1,3})/)?.[1]
+  if (qrTable) return <QrApp table={qrTable} />
+  if (!hydrated) return <Splash />
+
+  // The desktop app is the counter itself: no marketing page, straight to the POS.
+  if (isDesktop) return <App />
+
+  const route = hash.replace(/^#\/?/, '').split(/[/?]/)[0]
+  if (route === 'login') return <Login />
+  if (route === 'register') return <Register />
+  if (route === 'app') {
+    if (sessionId || demo) return <App />
+    goTo('/login')
+    return <Splash />
+  }
+  return <Landing />
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
-      {qrTable ? <QrApp table={qrTable} /> : <App />}
+      <Suspense fallback={<Splash />}>
+        <Root />
+      </Suspense>
     </MotionConfig>
   </StrictMode>
 )

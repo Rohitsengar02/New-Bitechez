@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, ChevronDown, Search, Wifi, WifiOff, Lock, Store, Check, CornerDownLeft, Maximize2, CheckCircle2, Info, AlertTriangle, Delete } from 'lucide-react'
+import { Bell, ChevronDown, Search, Wifi, WifiOff, Lock, Store, Check, CornerDownLeft, Maximize2, CheckCircle2, Info, AlertTriangle, Delete, LogOut } from 'lucide-react'
+import { useAccount } from '@/store/account'
+import { isDesktop } from '@/lib/platform'
 import { UpdatePill } from './DeviceSettings'
 import { nav, bottomBar } from './nav'
 import { usePos } from '@/store/pos'
@@ -365,16 +367,22 @@ export function PinLock() {
   const [who, setWho] = useState(staffId)
   const [pin, setPin] = useState('')
   const [shake, setShake] = useState(0)
+  const account = useAccount((s) => s.current())
+  const demo = useAccount((s) => s.demo)
+  const logout = useAccount((s) => s.logout)
+  const ownerId = staff.find((s) => s.role === 'Owner')?.id
 
   useEffect(() => {
     if (pin.length < 4) return
-    if (pin === '1234') {
+    // A signed-up owner unlocks with the PIN they chose; the sample staff keep the demo PIN.
+    const expected = account && who === ownerId ? account.pin : '1234'
+    if (pin === expected) {
       setTimeout(() => (unlock(who), setPin('')), 160)
     } else {
       setShake((s) => s + 1)
       setTimeout(() => setPin(''), 300)
     }
-  }, [pin, who, unlock])
+  }, [pin, who, unlock, account, ownerId])
 
   useEffect(() => {
     if (!locked) return
@@ -421,7 +429,14 @@ export function PinLock() {
                 )
               )}
             </div>
-            <p className="mt-4 text-center text-xs text-ink-400">Enter your 4-digit PIN · demo PIN 1234</p>
+            <p className="mt-4 text-center text-xs text-ink-400">
+              {account && who === ownerId ? 'Enter the owner PIN you set at sign-up' : 'Enter your 4-digit PIN · demo PIN 1234'}
+            </p>
+            {!isDesktop && (account || demo) && (
+              <button onClick={() => (logout(), (location.hash = account ? '/login' : '/'))} className="mx-auto mt-3 flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-ink-500 hover:bg-ink-50 hover:text-ink-800">
+                <LogOut size={13} /> {account ? `Sign out of ${account.restaurant.name}` : 'Leave demo'}
+              </button>
+            )}
           </motion.div>
         </motion.div>
       )}
