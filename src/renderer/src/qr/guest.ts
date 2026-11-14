@@ -121,7 +121,7 @@ export function recordVisit(g: Guest, v: Omit<Visit, 'stamp' | 'points'>, redeem
   const today = new Date(v.at).toDateString()
   const stampToday = g.visits.some((x) => x.stamp && new Date(x.at).toDateString() === today)
   const stamp = subtotal >= STAMP_MIN_ORDER && !stampToday // one stamp per day
-  const next: Guest = { ...g, visits: [{ ...v, stamp, points }, ...g.visits].slice(0, 100), ledger: [...g.ledger] }
+  const next: Guest = { ...g, visits: [{ ...v, stamp, points }, ...g.visits].slice(0, 500), ledger: [...g.ledger] }
   if (redeemed) {
     next.points -= redeemed.points
     next.ledger.unshift({ at: v.at, delta: -redeemed.points, note: `Redeemed for ₹${redeemed.value} off` })

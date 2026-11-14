@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Plus, Minus, ShoppingBag, X, BellRing, Receipt, GlassWater, CheckCircle2, ChefHat, Flame, UtensilsCrossed, Star, Sparkles, Clock,
   UtensilsCrossed as MenuIcon, ClipboardList, Gift, User, Phone, ArrowRight, ArrowLeft, Delete, LogOut, Pencil, KeyRound, RotateCcw, Ticket,
-  Crown, Heart, ExternalLink, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight
+  Crown, Heart, ExternalLink, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send
 } from 'lucide-react'
 import { menu as seedMenu, categories, GST_RATE, type MenuItem, type CategoryId } from '@/data/seed'
 import { sendQr, fetchStatus, onStatus, servedByCounter, fetchMenuFromCounter, type QrStage } from '@/lib/qr'
@@ -21,6 +21,8 @@ interface CartLine { key: string; item: MenuItem; variant?: string; price: numbe
 interface Placed { ref: string; at: number; total: number; lines: { name: string; qty: number; price: number }[] }
 
 const ease = [0.22, 1, 0.36, 1] as const
+type ReqKind = 'Service' | 'Bill' | 'Refill' | 'Assistance' | 'Special'
+type RequestFn = (kind: ReqKind, note: string, msg?: string) => void | Promise<void>
 const SESSION_ORDERS = (t: string) => `bitechez-qr-session-${t}`
 const field = 'h-12 w-full rounded-2xl bg-white px-4 text-[15px] ring-1 ring-ink-200 outline-none transition placeholder:text-ink-300 focus:ring-2 focus:ring-brand-400'
 
@@ -402,7 +404,7 @@ function GuestApp({ table, outlet, guest, setGuest }: { table: string; outlet: {
     go('orders')
   }
 
-  const request = async (kind: 'Service' | 'Bill' | 'Refill' | 'Special', note: string, msg?: string) => {
+  const request: RequestFn = async (kind, note, msg) => {
     await sendQr({ type: 'request', table, kind, note, at: Date.now() }).catch(() => false)
     flash(msg ?? (kind === 'Bill' ? 'Your bill is on its way' : 'A waiter is coming to your table'))
   }
@@ -588,6 +590,72 @@ function GuestApp({ table, outlet, guest, setGuest }: { table: string; outlet: {
 
 // ------------------------------------------------------------------ pages
 
+const REQUESTS = [
+  { label: 'Call waiter', Icon: BellRing, kind: 'Service', note: 'Guest needs a waiter', msg: 'A waiter is coming to your table' },
+  { label: 'Water', Icon: GlassWater, kind: 'Refill', note: 'Water please', msg: 'Water is on its way' },
+  { label: 'Get bill', Icon: Receipt, kind: 'Bill', note: 'Guest requested the bill', msg: 'Your bill is on its way' },
+  { label: 'Cutlery', Icon: Utensils, kind: 'Assistance', note: 'Extra cutlery and plates please', msg: 'Cutlery is on its way' },
+  { label: 'Clean table', Icon: SprayCan, kind: 'Assistance', note: 'Please clean the table', msg: 'Someone will clean your table' },
+  { label: 'Pack food', Icon: Package, kind: 'Assistance', note: 'Please pack the leftovers', msg: 'We will pack it for you' },
+  { label: 'Kids chair', Icon: Baby, kind: 'Assistance', note: 'High chair for a child please', msg: 'A kids chair is on its way' },
+  { label: 'Other', Icon: MessageSquareText, kind: 'Special', note: '', msg: 'Your request was sent' }
+] as const
+
+/** Every request a guest can send to the staff. Sent buttons show a tick for a short while. */
+function RequestGrid({ request, title }: { request: RequestFn; title?: string }) {
+  const [sent, setSent] = useState<Record<string, number>>({})
+  const [other, setOther] = useState(false)
+  const [text, setText] = useState('')
+  useEffect(() => {
+    if (!Object.keys(sent).length) return
+    const t = setTimeout(() => setSent((s) => Object.fromEntries(Object.entries(s).filter(([, at]) => Date.now() - at < 20000))), 20000)
+    return () => clearTimeout(t)
+  }, [sent])
+  const fire = (r: (typeof REQUESTS)[number]) => {
+    if (r.kind === 'Special') return setOther((o) => !o)
+    request(r.kind, r.note, r.msg)
+    setSent((s) => ({ ...s, [r.label]: Date.now() }))
+  }
+  const sendOther = () => {
+    if (!text.trim()) return
+    request('Special', text.trim(), 'Your request was sent')
+    setSent((s) => ({ ...s, Other: Date.now() }))
+    setText('')
+    setOther(false)
+  }
+  return (
+    <div className="rounded-3xl bg-white p-3 shadow-(--shadow-card) ring-1 ring-ink-100">
+      {title && <div className="mb-2 px-1 text-sm font-extrabold">{title}</div>}
+      <div className="grid grid-cols-4 gap-1.5">
+        {REQUESTS.map((r, i) => {
+          const done = !!sent[r.label]
+          return (
+            <motion.button key={r.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...softSpring, delay: 0.05 + i * 0.03 }} whileTap={{ scale: 0.92 }} onClick={() => fire(r)}
+              className={cn('flex flex-col items-center gap-1 rounded-2xl px-1 py-2.5 transition', done ? 'bg-brand-50' : other && r.kind === 'Special' ? 'bg-ink-50' : 'active:bg-ink-50')}>
+              <span className={cn('grid size-10 place-items-center rounded-xl transition', done ? 'bg-brand-500 text-white' : 'bg-brand-50 text-brand-600')}>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span key={done ? 'y' : 'n'} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }}>{done ? <Check size={18} strokeWidth={3} /> : <r.Icon size={18} />}</motion.span>
+                </AnimatePresence>
+              </span>
+              <span className={cn('text-[11px] leading-tight font-bold', done ? 'text-brand-700' : 'text-ink-700')}>{done ? 'Sent' : r.label}</span>
+            </motion.button>
+          )
+        })}
+      </div>
+      <AnimatePresence initial={false}>
+        {other && (
+          <motion.form initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease }} onSubmit={(e) => (e.preventDefault(), sendOther())} className="overflow-hidden">
+            <div className="flex gap-2 pt-2">
+              <input autoFocus value={text} onChange={(e) => setText(e.target.value.slice(0, 120))} placeholder="Tell us what you need" className="h-11 flex-1 rounded-xl bg-ink-50 px-3 text-sm ring-1 ring-ink-200 outline-none focus:ring-2 focus:ring-brand-400" />
+              <button type="submit" disabled={!text.trim()} className="grid size-11 place-items-center rounded-xl bg-brand-500 text-white disabled:opacity-40" aria-label="Send request"><Send size={17} /></button>
+            </div>
+          </motion.form>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
 function PageHead({ title, sub, right }: { title: string; sub?: string; right?: React.ReactNode }) {
   return (
     <div className="flex items-end justify-between gap-3 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3">
@@ -599,7 +667,7 @@ function PageHead({ title, sub, right }: { title: string; sub?: string; right?: 
 
 function MenuPage({ table, outlet, guest, menu, qtyOf, add, dec, setPick, request, openRewards, toggleFav, placed, statuses, openOrders }: {
   table: string; outlet: { name: string }; guest: Guest; menu: MenuItem[]; qtyOf: (id: string) => number; add: (m: MenuItem) => void; dec: (id: string) => void
-  setPick: (m: MenuItem) => void; request: (k: 'Service' | 'Bill' | 'Refill', n: string) => void; openRewards: () => void; toggleFav: (id: string) => void
+  setPick: (m: MenuItem) => void; request: RequestFn; openRewards: () => void; toggleFav: (id: string) => void
   placed: Placed[]; statuses: Record<string, QrStage>; openOrders: () => void
 }) {
   const [cat, setCat] = useState<CategoryId | 'all' | 'fav'>('all')
@@ -641,14 +709,7 @@ function MenuPage({ table, outlet, guest, menu, qtyOf, add, dec, setPick, reques
           </motion.button>
         )}
 
-        <div className="grid grid-cols-3 gap-2">
-          {([['Call waiter', BellRing, () => request('Service', 'Guest needs assistance')], ['Water', GlassWater, () => request('Refill', 'Water please')], ['Get bill', Receipt, () => request('Bill', 'Guest requested the bill')]] as const).map(([l, I, fn], i) => (
-            <motion.button key={l} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...softSpring, delay: 0.1 + i * 0.05 }} whileTap={{ scale: 0.94 }} onClick={fn} className="flex flex-col items-center gap-1.5 rounded-2xl bg-white p-3 shadow-(--shadow-card) ring-1 ring-ink-100">
-              <span className="grid size-9 place-items-center rounded-xl bg-brand-50 text-brand-600"><I size={18} /></span>
-              <span className="text-xs font-bold">{l}</span>
-            </motion.button>
-          ))}
-        </div>
+        <RequestGrid request={request} />
 
         <div className="sticky top-0 z-10 -mx-4 space-y-2 bg-ink-50/90 px-4 pt-2 pb-2 backdrop-blur-xl">
           <div className="flex gap-2">
@@ -712,54 +773,90 @@ function MenuPage({ table, outlet, guest, menu, qtyOf, add, dec, setPick, reques
   )
 }
 
-function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }: { table: string; guest: Guest; placed: Placed[]; statuses: Record<string, QrStage>; request: (k: 'Bill', n: string) => void; reorder: (v: Visit) => void; outlet: { name: string; googleReviewUrl?: string; address?: string } }) {
+function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }: { table: string; guest: Guest; placed: Placed[]; statuses: Record<string, QrStage>; request: RequestFn; reorder: (v: Visit) => void; outlet: { name: string; googleReviewUrl?: string; address?: string } }) {
+  const [filter, setFilter] = useState<'all' | 'today' | 'month'>('all')
   const allServed = placed.length > 0 && placed.every((p) => ['served', 'paid'].includes(statuses[p.ref] ?? ''))
   const tableTotal = placed.reduce((a, p) => a + p.total, 0)
-  const past = guest.visits.filter((v) => !placed.some((p) => p.ref === v.ref))
+  const now = new Date()
+  const history = guest.visits.filter((v) => {
+    const d = new Date(v.at)
+    if (filter === 'today') return d.toDateString() === now.toDateString()
+    if (filter === 'month') return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
+    return true
+  })
+  const spent = guest.visits.reduce((a, v) => a + v.total, 0)
+  const liveRefs = new Set(placed.map((p) => p.ref))
   return (
     <>
       <PageHead title="Orders" sub={`Table ${table}`} />
       <div className="space-y-3 px-4">
-        {placed.length === 0 ? (
-          <div className="rounded-3xl bg-white p-8 text-center ring-1 ring-ink-100">
-            <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-600"><ClipboardList size={26} /></span>
-            <div className="mt-3 font-bold">No orders at this table yet</div>
-            <p className="text-sm text-ink-400">Your live order tracking shows up here.</p>
-          </div>
-        ) : (
+        <RequestGrid request={request} title="Need something?" />
+
+        {placed.length > 0 && (
           <>
+            <div className="pt-1 text-sm font-extrabold">Live at this table</div>
             <AnimatePresence>
               {placed.map((p) => <motion.div key={p.ref} layout initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}><Tracker order={p} stage={statuses[p.ref] ?? null} /></motion.div>)}
             </AnimatePresence>
             <div className="flex items-center gap-3 rounded-3xl bg-ink-900 p-4 text-white">
               <div className="flex-1"><div className="text-xs text-white/60">Table total so far</div><div className="text-xl font-extrabold tabular">{inr(tableTotal)}</div></div>
-              <button onClick={() => request('Bill', `Guest requested the bill (${guest.name})`)} className="flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-ink-900"><Receipt size={16} /> Ask for bill</button>
+              <button onClick={() => request('Bill', `Guest requested the bill (${guest.name})`, 'Your bill is on its way')} className="flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-ink-900"><Receipt size={16} /> Ask for bill</button>
             </div>
           </>
         )}
 
         {allServed && <ReviewCard outlet={outlet} table={table} refId={placed[0].ref} />}
 
-        {past.length > 0 && (
-          <div className="pt-3">
-            <div className="mb-2 text-sm font-extrabold">Past orders</div>
+        <div className="pt-2">
+          <div className="mb-2 flex items-end justify-between">
+            <div>
+              <div className="text-sm font-extrabold">All orders</div>
+              <div className="text-xs text-ink-400">{guest.visits.length} order{guest.visits.length === 1 ? '' : 's'} · {inr(spent)} spent</div>
+            </div>
+            <div className="flex rounded-xl bg-white p-0.5 ring-1 ring-ink-100">
+              {([['all', 'All'], ['today', 'Today'], ['month', 'This month']] as const).map(([id, l]) => (
+                <button key={id} onClick={() => setFilter(id)} className={cn('relative rounded-lg px-2.5 py-1 text-xs font-bold transition', filter === id ? 'text-white' : 'text-ink-500')}>
+                  {filter === id && <motion.span layoutId="ofilter" transition={spring} className="absolute inset-0 rounded-lg bg-brand-500" />}
+                  <span className="relative">{l}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          {history.length === 0 ? (
+            <div className="rounded-3xl bg-white p-8 text-center ring-1 ring-ink-100">
+              <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-600"><ClipboardList size={26} /></span>
+              <div className="mt-3 font-bold">{guest.visits.length ? 'No orders in this period' : 'No orders yet'}</div>
+              <p className="text-sm text-ink-400">Every order you place shows up here.</p>
+            </div>
+          ) : (
             <div className="space-y-2">
-              {past.slice(0, 15).map((v) => (
+              {history.map((v) => (
                 <div key={v.ref} className="rounded-2xl bg-white p-3.5 ring-1 ring-ink-100">
                   <div className="flex items-center justify-between text-xs text-ink-400">
-                    <span>{new Date(v.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · Table {v.table}</span>
-                    <span className="flex items-center gap-1.5">{v.stamp && <span className="flex items-center gap-0.5 font-bold text-saffron-600"><Stamp size={12} /> stamp</span>}{v.points > 0 && <span className="font-bold text-brand-600">+{v.points} pts</span>}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="font-bold text-ink-600">#{v.ref.slice(-4).toUpperCase()}</span>
+                      {new Date(v.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: new Date(v.at).getFullYear() === now.getFullYear() ? undefined : 'numeric' })}, {new Date(v.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · Table {v.table}
+                    </span>
+                    {liveRefs.has(v.ref) && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-extrabold text-brand-700">LIVE</span>}
                   </div>
-                  <div className="mt-1 line-clamp-2 text-sm font-semibold">{v.lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}</div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <span className="text-sm font-extrabold tabular">{inr(v.total)}</span>
+                  <div className="mt-1.5 space-y-0.5">
+                    {v.lines.map((l, i) => (
+                      <div key={i} className="flex justify-between text-sm"><span className="font-semibold">{l.qty}× {l.name}{l.variant ? <span className="font-normal text-ink-400"> ({l.variant})</span> : null}</span><span className="text-ink-500 tabular">{inr(l.qty * l.price)}</span></div>
+                    ))}
+                  </div>
+                  <div className="mt-2.5 flex items-center justify-between border-t border-ink-100 pt-2.5">
+                    <span className="flex items-center gap-2">
+                      <span className="text-sm font-extrabold tabular">{inr(v.total)}</span>
+                      {v.stamp && <span className="flex items-center gap-0.5 text-xs font-bold text-saffron-600"><Stamp size={12} /> stamp</span>}
+                      {v.points > 0 && <span className="text-xs font-bold text-brand-600">+{v.points} pts</span>}
+                    </span>
                     <button onClick={() => reorder(v)} className="flex items-center gap-1.5 rounded-xl bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-700"><RotateCcw size={13} /> Order again</button>
                   </div>
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </>
   )
@@ -792,7 +889,7 @@ function GoogleButton({ outlet, className }: { outlet: { name: string; googleRev
   )
 }
 
-function RewardsPage({ guest, setGuest, request, outlet }: { guest: Guest; setGuest: (g: Guest) => void; request: (k: 'Special', n: string, m?: string) => void; outlet: { name: string; googleReviewUrl?: string; address?: string } }) {
+function RewardsPage({ guest, setGuest, request, outlet }: { guest: Guest; setGuest: (g: Guest) => void; request: RequestFn; outlet: { name: string; googleReviewUrl?: string; address?: string } }) {
   const t = tierOf(guest)
   const [show, setShow] = useState<string | null>(null)
   const open = guest.rewards.filter((r) => !r.used)
