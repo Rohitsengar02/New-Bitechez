@@ -3,12 +3,13 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Plus, Minus, ShoppingBag, X, BellRing, Receipt, GlassWater, CheckCircle2, ChefHat, Flame, UtensilsCrossed, Star, Sparkles, Clock,
   UtensilsCrossed as MenuIcon, ClipboardList, Gift, User, Phone, ArrowRight, ArrowLeft, Delete, LogOut, Pencil, KeyRound, RotateCcw, Ticket,
-  Crown, Heart, ExternalLink, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send
+  Crown, Heart, ExternalLink, CreditCard, Loader2, AlertCircle, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send
 } from 'lucide-react'
 import { menu as seedMenu, categories as seedCategories, GST_RATE, type MenuItem, type CategoryId, type Category } from '@/data/seed'
 import { mediaSrc } from '@/lib/media'
 import { sendQr, fetchStatus, onStatus, servedByCounter, fetchMenuFromCounter, cloudOutlet, fetchCloudMenu, type QrStage } from '@/lib/qr'
 import { VegDot, Badge, spring, softSpring } from '@/components/ui'
+import { payFromQr, fetchQrBill, providerName, type QrBill } from '@/lib/gatewayCheckout'
 import { Logo } from '@/components/Shell'
 import { inr, cn } from '@/lib/format'
 import {
@@ -810,6 +811,87 @@ function MenuPage({ table, outlet, guest, menu, qtyOf, add, dec, setPick, reques
   )
 }
 
+/** The table's live bill from the counter, with "Pay online" once the food is served. */
+function BillCard({ table, guest, served, request }: { table: string; guest: Guest; served: boolean; request: RequestFn }) {
+  const outletId = cloudOutlet()!
+  const [bill, setBill] = useState<QrBill | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [open, setOpen] = useState(false)
+  const refresh = () => void fetchQrBill(outletId, table).then((b) => b && setBill(b))
+  useEffect(() => {
+    refresh()
+    const t = setInterval(() => document.visibilityState === 'visible' && refresh(), 8000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outletId, table])
+  if (!bill) return null
+  if (!bill.bill) {
+    if (!bill.paid) return null
+    return (
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-3 rounded-3xl bg-brand-500 p-4 text-white">
+        <span className="grid size-11 place-items-center rounded-2xl bg-white/20"><CheckCircle2 size={24} /></span>
+        <div className="flex-1"><div className="font-extrabold">Bill paid · {inr(bill.paid.amount)}</div><div className="text-xs text-white/80">Thank you! You are all set.</div></div>
+      </motion.div>
+    )
+  }
+  const b = bill.bill
+  const canPay = bill.online && served && !bill.paid && b.total > 0
+  const pay = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await payFromQr(outletId, table, { phone: guest.phone, name: guest.name })
+      if (r.status === 'paid') setBill({ ...bill, paid: { amount: r.amount, at: new Date().toISOString() } })
+      else if (r.status === 'pending') setErr(r.message)
+      refresh()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not start the payment. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="overflow-hidden rounded-3xl bg-ink-900 text-white">
+      <button onClick={() => setOpen((v) => !v)} className="flex w-full items-center gap-3 p-4 text-left">
+        <div className="flex-1">
+          <div className="text-xs text-white/60">{bill.paid ? 'Bill paid' : 'Your bill'} · Table {table}</div>
+          <div className="text-2xl font-extrabold tabular">{inr(b.total)}</div>
+        </div>
+        <span className="flex items-center gap-1 text-xs font-bold text-white/70">{open ? 'Hide' : 'Details'} <ChevronRight size={14} className={cn('transition', open && 'rotate-90')} /></span>
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden">
+            <div className="mx-4 space-y-1 border-t border-white/10 pt-3 text-sm">
+              {b.items.map((l, i) => <div key={i} className="flex justify-between"><span className="text-white/85">{l.qty}× {l.name}</span><span className="tabular text-white/70">{inr(l.amount)}</span></div>)}
+              <div className="flex justify-between pt-2 text-white/60"><span>Subtotal</span><span className="tabular">{inr(b.subtotal)}</span></div>
+              {b.discount > 0 && <div className="flex justify-between text-white/60"><span>Discount</span><span className="tabular">−{inr(b.discount)}</span></div>}
+              <div className="flex justify-between text-white/60"><span>GST</span><span className="tabular">{inr(b.gst)}</span></div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="p-4 pt-3">
+        {bill.paid ? (
+          <div className="flex items-center gap-2 rounded-2xl bg-brand-500 p-3 font-extrabold"><CheckCircle2 size={20} /> Paid {inr(bill.paid.amount)}. Thank you!</div>
+        ) : canPay ? (
+          <motion.button whileTap={{ scale: 0.97 }} disabled={busy} onClick={pay} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 py-3.5 text-base font-extrabold text-white shadow-lg shadow-brand-500/30 disabled:opacity-70">
+            {busy ? <><Loader2 size={20} className="animate-spin" /> Waiting for payment…</> : <><CreditCard size={20} /> Pay {inr(b.total)} online</>}
+          </motion.button>
+        ) : (
+          <div className="flex items-center gap-2">
+            <div className="flex-1 text-xs text-white/60">{!bill.online ? 'Pay at the counter or ask for the bill.' : 'You can pay online here once your food is served.'}</div>
+            <button onClick={() => request('Bill', `Guest requested the bill (${guest.name})`, 'Your bill is on its way')} className="flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-ink-900"><Receipt size={16} /> Ask for bill</button>
+          </div>
+        )}
+        {canPay && !busy && <div className="mt-2 text-center text-[11px] text-white/50">UPI, cards and wallets · secured by {providerName(bill.provider ?? 'cashfree')}</div>}
+        {err && <div className="mt-2 flex items-start gap-2 rounded-xl bg-white/10 p-3 text-xs"><AlertCircle size={14} className="mt-0.5 shrink-0" />{err}</div>}
+      </div>
+    </motion.div>
+  )
+}
+
 function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }: { table: string; guest: Guest; placed: Placed[]; statuses: Record<string, QrStage>; request: RequestFn; reorder: (v: Visit) => void; outlet: { name: string; googleReviewUrl?: string; address?: string } }) {
   const [filter, setFilter] = useState<'all' | 'today' | 'month'>('all')
   const allServed = placed.length > 0 && placed.every((p) => ['served', 'paid'].includes(statuses[p.ref] ?? ''))
@@ -835,12 +917,16 @@ function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }
             <AnimatePresence>
               {placed.map((p) => <motion.div key={p.ref} layout initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}><Tracker order={p} stage={statuses[p.ref] ?? null} /></motion.div>)}
             </AnimatePresence>
-            <div className="flex items-center gap-3 rounded-3xl bg-ink-900 p-4 text-white">
-              <div className="flex-1"><div className="text-xs text-white/60">Table total so far</div><div className="text-xl font-extrabold tabular">{inr(tableTotal)}</div></div>
-              <button onClick={() => request('Bill', `Guest requested the bill (${guest.name})`, 'Your bill is on its way')} className="flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-ink-900"><Receipt size={16} /> Ask for bill</button>
-            </div>
+            {!cloudOutlet() && (
+              <div className="flex items-center gap-3 rounded-3xl bg-ink-900 p-4 text-white">
+                <div className="flex-1"><div className="text-xs text-white/60">Table total so far</div><div className="text-xl font-extrabold tabular">{inr(tableTotal)}</div></div>
+                <button onClick={() => request('Bill', `Guest requested the bill (${guest.name})`, 'Your bill is on its way')} className="flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-ink-900"><Receipt size={16} /> Ask for bill</button>
+              </div>
+            )}
           </>
         )}
+
+        {cloudOutlet() && <BillCard table={table} guest={guest} served={placed.every((p) => ['served', 'paid'].includes(statuses[p.ref] ?? ''))} request={request} />}
 
         {allServed && <ReviewCard outlet={outlet} table={table} refId={placed[0].ref} />}
 

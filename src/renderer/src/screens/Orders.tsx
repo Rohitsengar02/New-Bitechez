@@ -6,6 +6,7 @@ import { Page, Segmented, Badge, Button, Toggle, StatCard, Empty, softSpring } f
 import { inr, ago, cn } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
 import { useAccount } from '@/store/account'
+import { SettleSheet } from '@/components/SettleSheet'
 
 const chMeta: Record<Channel, { color: string; bg: string; icon: typeof Store }> = {
   'Dine In': { color: '#0fb866', bg: 'bg-brand-50', icon: UtensilsCrossed },
@@ -27,6 +28,8 @@ function stageOf(o: Order, kots: ReturnType<typeof usePos.getState>['kots']) {
 
 export default function Orders() {
   const { orders, kots, storeOnline, setStoreOnline, injectOnlineOrder, settleOrder, toast } = usePos()
+  const [paying, setPaying] = useState<string | null>(null)
+  const payingOrder = orders.find((o) => o.id === paying && o.status === 'open')
   const demo = useAccount((s) => s.demo)
   const [ch, setCh] = useState<'all' | 'online' | 'dine' | 'take'>('all')
   const [view, setView] = useState<'live' | 'done'>('live')
@@ -103,7 +106,11 @@ export default function Orders() {
                   {o.status === 'open' && (
                     <div className="flex gap-2">
                       {['Swiggy', 'Zomato', 'Delivery'].includes(o.channel) && stage === 'Ready' && <Button size="sm" tone="soft" onClick={() => toast({ title: 'Rider handover sent', body: `${o.channel} notified for #${o.no}`, tone: 'success' })}><Bike size={13} /> Handover</Button>}
-                      <Button size="sm" tone="primary" onClick={() => settleOrder(o.id, ['Swiggy', 'Zomato'].includes(o.channel) ? 'UPI' : 'Cash')}><CheckCircle2 size={13} /> Complete</Button>
+                      {['Swiggy', 'Zomato'].includes(o.channel) ? (
+                        <Button size="sm" tone="primary" onClick={() => settleOrder(o.id, 'UPI')}><CheckCircle2 size={13} /> Complete</Button>
+                      ) : (
+                        <Button size="sm" tone="primary" onClick={() => setPaying(o.id)}><CheckCircle2 size={13} /> Pay</Button>
+                      )}
                     </div>
                   )}
                   {o.status === 'paid' && <Badge tone="blue">{o.payMode}</Badge>}
@@ -114,6 +121,7 @@ export default function Orders() {
         </AnimatePresence>
       </motion.div>
       {list.length === 0 && <Empty icon={<ShoppingBag size={26} />} title="No orders here" body="New orders from every channel appear here instantly." />}
+      <SettleSheet open={!!payingOrder} order={payingOrder} onClose={() => setPaying(null)} title={payingOrder ? (payingOrder.tableId ? `Settle Table ${payingOrder.tableId}` : `Settle order #${payingOrder.no}`) : 'Settle'} />
     </Page>
   )
 }

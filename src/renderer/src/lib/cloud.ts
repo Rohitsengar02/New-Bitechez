@@ -6,6 +6,7 @@ import { useOps } from '@/store/ops'
 import { useDirectory, hashPin, initialsOf, type StaffMember } from '@/store/directory'
 import { useAccount, applyAccount, type Account } from '@/store/account'
 import type { DiningTable } from '@/data/seed'
+import { useGateways } from './onlinePay'
 
 // Cloud side of the POS for a signed-in restaurant:
 // - a new restaurant starts with an empty outlet (no sample data)
@@ -158,6 +159,9 @@ let pushTimer: ReturnType<typeof setTimeout> | undefined
 let applying = false
 let blocked: string | null = null
 
+/** The cloud outlet this counter syncs with ('' in demo or before sign-in). */
+export const cloudOutletId = () => outletId
+
 export const syncState = { lastOk: 0, error: '' as string, pending: 0 }
 
 async function push() {
@@ -247,6 +251,8 @@ function applyDocs(docs: Doc[]) {
 /** A guest's order or waiter call from the internet. One counter takes it; the others see it marked done. */
 function handleQr(d: Doc) {
   if (d.deleted || !d.data || d.data.processed || meta.qrDone.includes(d.id)) return
+  // A counter's own online payment is settled by that counter (it already did, or will once the bank confirms).
+  if (d.data.type === 'payment' && d.data.source === 'pos' && d.data.device && d.data.device !== deviceId()) return
   meta.qrDone.push(d.id)
   saveMeta()
   const e = d.data as QrEvent & { lines?: unknown[] }
@@ -453,6 +459,7 @@ export function startCloud() {
   meTimer = setInterval(() => void useAccount.getState().refresh(), 120_000)
   void cycle()
   void useAccount.getState().refresh()
+  void useGateways.getState().load(true)
 }
 
 async function switchOutlet(next: string, prev: string) {

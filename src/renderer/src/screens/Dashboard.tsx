@@ -67,7 +67,7 @@ export default function Dashboard() {
     })
 
     const ch = new Map<Channel, number>()
-    for (const o of [...today, ...orders.filter((o) => o.status === 'open')]) ch.set(o.channel, (ch.get(o.channel) ?? 0) + totals(o.lines).total)
+    for (const o of [...today, ...orders.filter((o) => o.status === 'open')]) ch.set(o.channel, (ch.get(o.channel) ?? 0) + totals(o.lines, o.discountPct).total)
     const channels = [...ch].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
 
     const itemCount = new Map<string, number>()
@@ -263,8 +263,8 @@ export default function Dashboard() {
                       <span className="inline-flex items-center gap-1.5 font-medium"><span className="size-2 rounded-full" style={{ background: channelColors[o.channel] }} />{o.channel}{o.tableId && <span className="text-ink-400">· {o.tableId}</span>}</span>
                     </td>
                     <td className="max-w-48 truncate px-2 py-2 text-ink-500">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}</td>
-                    <td className="px-2 py-2"><Badge tone={o.payMode === 'Cash' ? 'amber' : o.payMode === 'Card' ? 'violet' : 'blue'}>{o.payMode}</Badge> <span className="text-xs text-ink-400">{clock(o.paidAt!)}</span></td>
-                    <td className="px-2 py-2 text-right font-bold tabular">{inr(totals(o.lines).total)}</td>
+                    <td className="px-2 py-2"><Badge tone={o.payMode === 'Cash' ? 'amber' : o.payMode === 'Card' ? 'violet' : o.payMode === 'Online' ? 'green' : 'blue'}>{o.payMode}</Badge> <span className="text-xs text-ink-400">{clock(o.paidAt!)}</span></td>
+                    <td className="px-2 py-2 text-right font-bold tabular">{inr(totals(o.lines, o.discountPct).total)}</td>
                   </tr>
                 ))}
               </tbody>

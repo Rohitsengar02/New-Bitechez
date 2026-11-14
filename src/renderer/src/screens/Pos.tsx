@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Heart, Plus, Minus, UtensilsCrossed, ShoppingBag, Bike, Armchair, Users, ChevronDown, StickyNote, BadgePercent, Split, PauseCircle,
-  ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star
+  ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star, Globe, Loader2, AlertCircle
 } from 'lucide-react'
 import { usePos, totals, type Channel, type PayMode, type Order } from '@/store/pos'
 import type { MenuItem, CategoryId } from '@/data/seed'
@@ -11,6 +11,8 @@ import { ItemPhoto } from '@/components/ItemPhoto'
 import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, spring, softSpring, inputCls } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
 import { tableState } from '@/store/pos'
+import { useOnlineGateway, payOrderOnline, providerName } from '@/lib/onlinePay'
+import { errMsg } from '@/lib/api'
 
 type Cat = CategoryId | 'all' | 'fav'
 
@@ -197,19 +199,47 @@ function TablePicker({ open, onClose }: { open: boolean; onClose: () => void }) 
 
 function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void; total: number }) {
   const pay = usePos((s) => s.pay)
+  const gw = useOnlineGateway()
   const [mode, setMode] = useState<PayMode>('UPI')
   const [tendered, setTendered] = useState('')
   const [done, setDone] = useState<Order | null>(null)
+  // Online: the order is sent first (KOT goes to the kitchen), then the gateway collects the money.
+  const [held, setHeld] = useState<Order | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
   useEffect(() => {
-    if (open) (setDone(null), setTendered(''), setMode('UPI'))
+    if (open) (setDone(null), setTendered(''), setMode(gw ? 'Online' : 'UPI'), setHeld(null), setErr(''), setBusy(false))
   }, [open])
-  const change = Number(tendered || 0) - total
-  const confirm = () => {
-    const o = pay(mode)
-    if (o) setDone(o)
+  const due = held ? totals(held.lines, held.discountPct).total : total
+  const change = Number(tendered || 0) - due
+  const confirm = async () => {
+    if (mode !== 'Online') {
+      if (held) {
+        usePos.getState().settleOrder(held.id, mode)
+        return setDone(usePos.getState().orders.find((o) => o.id === held.id) ?? null)
+      }
+      const o = pay(mode)
+      if (o) setDone(o)
+      return
+    }
+    const o = held ?? usePos.getState().prepareBill()
+    if (!o) return
+    setHeld(o)
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await payOrderOnline(o)
+      if (r.status === 'paid') return setDone(usePos.getState().orders.find((x) => x.id === o.id) ?? null)
+      setErr(r.status === 'pending' ? r.message : 'Payment was not completed. Try again, or take Cash, UPI or Card instead. The order is saved and the kitchen has it.')
+    } catch (e) {
+      setErr(errMsg(e))
+    } finally {
+      setBusy(false)
+    }
   }
+  const modeList = ([...(gw ? [['Online', Globe]] : []), ['UPI', Smartphone], ['Cash', Banknote], ['Card', CreditCard]] as [PayMode, typeof Globe][])
   return (
-    <Modal open={open} onClose={onClose} title={done ? 'Payment received' : 'Collect payment'} wide={!!done}>
+    <Modal open={open} onClose={() => !busy && onClose()} title={done ? 'Payment received' : 'Collect payment'} wide={!!done}>
       <AnimatePresence mode="wait">
         {done ? (
           <motion.div key="done" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="grid gap-5 sm:grid-cols-2">
@@ -230,11 +260,11 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
           <motion.div key="pay" exit={{ opacity: 0 }}>
             <div className="mb-4 rounded-2xl bg-ink-900 p-4 text-white">
               <div className="text-xs text-ink-300">Amount due</div>
-              <div className="text-3xl font-extrabold tabular">{inr(total)}</div>
+              <div className="text-3xl font-extrabold tabular">{inr(due)}</div>
             </div>
-            <div className="mb-4 grid grid-cols-3 gap-2">
-              {([['UPI', Smartphone], ['Cash', Banknote], ['Card', CreditCard]] as const).map(([m, Icon]) => (
-                <button key={m} onClick={() => setMode(m)} className={cn('relative flex flex-col items-center gap-1.5 rounded-2xl p-3 ring-1 transition', mode === m ? 'text-brand-700 ring-2 ring-brand-400' : 'text-ink-600 ring-ink-200 hover:ring-ink-300')}>
+            <div className={cn('mb-4 grid gap-2', modeList.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
+              {modeList.map(([m, Icon]) => (
+                <button key={m} disabled={busy} onClick={() => (setMode(m), setErr(''))} className={cn('relative flex flex-col items-center gap-1.5 rounded-2xl p-3 ring-1 transition', mode === m ? 'text-brand-700 ring-2 ring-brand-400' : 'text-ink-600 ring-ink-200 hover:ring-ink-300')}>
                   {mode === m && <motion.span layoutId="pay-mode" transition={spring} className="absolute inset-0 rounded-2xl bg-brand-50" />}
                   <Icon size={22} className="relative" />
                   <span className="relative text-sm font-bold">{m}</span>
@@ -264,14 +294,21 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
                   {tendered && <div className={cn('mt-3 rounded-xl p-3 text-sm font-bold', change >= 0 ? 'bg-brand-50 text-brand-700' : 'bg-rose-50 text-rose-600')}>{change >= 0 ? `Return change ${inr(change)}` : `Short by ${inr(-change)}`}</div>}
                 </motion.div>
               )}
+              {mode === 'Online' && gw && (
+                <motion.div key="online" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden rounded-2xl bg-brand-50 p-4 text-sm text-ink-600 ring-1 ring-brand-100">
+                  <div className="font-bold text-ink-900">Pay with {providerName(gw.provider)}</div>
+                  The customer pays by UPI QR, card, wallet or netbanking on the secure {providerName(gw.provider)} screen. The bill closes by itself once the bank confirms.
+                </motion.div>
+              )}
               {mode === 'Card' && (
                 <motion.div key="card" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden rounded-2xl bg-ink-50 p-4 text-sm text-ink-600 ring-1 ring-ink-100">
                   Amount pushed to the EDC machine. Confirm once the customer taps or swipes.
                 </motion.div>
               )}
             </AnimatePresence>
-            <Button tone="primary" size="lg" className="mt-4 w-full" onClick={confirm} disabled={mode === 'Cash' && !!tendered && change < 0}>
-              <CheckCircle2 size={18} /> Confirm {inr(total)}
+            {err && <div className="mt-3 flex items-start gap-2 rounded-xl bg-saffron-50 p-3 text-sm text-ink-700 ring-1 ring-saffron-100"><AlertCircle size={16} className="mt-0.5 shrink-0 text-saffron-600" />{err}</div>}
+            <Button tone="primary" size="lg" className="mt-4 w-full" onClick={confirm} disabled={busy || (mode === 'Cash' && !!tendered && change < 0)}>
+              {busy ? <><Loader2 size={18} className="animate-spin" /> Waiting for payment…</> : mode === 'Online' ? <><Globe size={18} /> Pay online {inr(due)}</> : <><CheckCircle2 size={18} /> Confirm {inr(due)}</>}
             </Button>
           </motion.div>
         )}

@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Armchair, Users, Clock, Plus, Pencil, LayoutGrid, Check, ArrowRightLeft, Merge, Sparkles, CalendarCheck, CreditCard, QrCode, ChefHat, X, Banknote, Smartphone, CircleDot, Ban, Printer, Trash2 } from 'lucide-react'
-import { usePos, totals, tableState, floorNames, type PayMode } from '@/store/pos'
+import { Armchair, Users, Clock, Plus, Pencil, LayoutGrid, Check, ArrowRightLeft, Merge, Sparkles, CalendarCheck, CreditCard, QrCode, X, CircleDot, Ban, Printer, Trash2 } from 'lucide-react'
+import { usePos, totals, tableState, floorNames } from '@/store/pos'
 import { TableEditor, FloorEditor } from './TablesManage'
 import type { DiningTable, Floor } from '@/data/seed'
 import { type TableStatus } from '@/data/seed'
-import { Page, Segmented, Badge, Button, Modal, Drawer, Empty, VegDot, softSpring, spring } from '@/components/ui'
+import { Page, Segmented, Badge, Button, Modal, Drawer, Empty, VegDot, softSpring } from '@/components/ui'
 import { inr, mins, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
 import { TableQrModal } from '@/components/TableQr'
 import { TableArt } from '@/components/TableArt'
+import { SettleSheet } from '@/components/SettleSheet'
 
 const statusStyle: Record<TableStatus, { card: string; dot: string; label: string; tone: 'green' | 'amber' | 'violet' | 'blue' }> = {
   available: { card: 'bg-gradient-to-b from-brand-50/70 to-white', dot: 'bg-brand-500', label: 'Available', tone: 'green' },
@@ -19,7 +20,7 @@ const statusStyle: Record<TableStatus, { card: string; dot: string; label: strin
 }
 
 export default function Tables() {
-  const { tables, orders, kots, openTable, settleOrder, setTableStatus, moveTable, mergeTables, requests, requestApproval, voidLine, cancelOrder, print } = usePos()
+  const { tables, orders, kots, openTable, setTableStatus, moveTable, mergeTables, requests, requestApproval, voidLine, cancelOrder, print } = usePos()
   const [voidT, setVoidT] = useState<{ key: string; name: string; qty: number; max: number } | 'order' | null>(null)
   const [reason, setReason] = useState('')
   const [qrOpen, setQrOpen] = useState(false)
@@ -162,7 +163,7 @@ export default function Tables() {
                 const st = statusStyle[t.status]
                 const m = t.order ? mins(now - t.order.createdAt) : 0
                 const late = m >= 75 ? 'red' : m >= 45 ? 'amber' : null
-                const value = t.order ? totals(t.order.lines).total : 0
+                const value = t.order ? totals(t.order.lines, t.order.discountPct).total : 0
                 return (
                   <motion.button
                     layout
@@ -275,7 +276,7 @@ export default function Tables() {
             const o = selected!.order!
             const v = voidT!
             setVoidT(null)
-            const by = await requestApproval(v === 'order' ? 'cancel' : 'void', v === 'order' ? `Cancel Table ${selected!.name} order (${inr(totals(o.lines).total)}) · ${reason}` : `Void ${v.qty}× ${v.name} on Table ${selected!.name} · ${reason}`)
+            const by = await requestApproval(v === 'order' ? 'cancel' : 'void', v === 'order' ? `Cancel Table ${selected!.name} order (${inr(totals(o.lines, o.discountPct).total)}) · ${reason}` : `Void ${v.qty}× ${v.name} on Table ${selected!.name} · ${reason}`)
             if (!by) return
             if (v === 'order') (cancelOrder(o.id, reason, by), setSel(null))
             else voidLine(o.id, v.key, v.qty, reason, by)
@@ -285,25 +286,7 @@ export default function Tables() {
         </Button>
       </Modal>
 
-      <Modal open={settle && !!selected?.order} onClose={() => setSettle(false)} title={`Settle Table ${selected?.name ?? ''}`}>
-        {selected?.order && (
-          <>
-            <div className="mb-4 rounded-2xl bg-ink-900 p-4 text-white">
-              <div className="text-xs text-ink-300">Amount due</div>
-              <div className="text-3xl font-extrabold tabular">{inr(totals(selected.order.lines).total)}</div>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {([['UPI', Smartphone], ['Cash', Banknote], ['Card', CreditCard]] as const).map(([m, Icon]) => (
-                <motion.button key={m} whileTap={{ scale: 0.94 }} transition={spring} onClick={() => (settleOrder(selected.order!.id, m as PayMode), setSettle(false))} className="flex flex-col items-center gap-2 rounded-2xl p-4 ring-1 ring-ink-200 hover:bg-brand-50 hover:ring-brand-300">
-                  <Icon size={24} className="text-brand-600" />
-                  <span className="text-sm font-bold">{m}</span>
-                </motion.button>
-              ))}
-            </div>
-            <p className="mt-3 flex items-center gap-1.5 text-xs text-ink-400"><ChefHat size={13} /> Ready KOTs for this table are marked served automatically.</p>
-          </>
-        )}
-      </Modal>
+      <SettleSheet open={settle && !!selected?.order} order={selected?.order} onClose={() => setSettle(false)} title={`Settle Table ${selected?.name ?? ''}`} />
     </div>
   )
 }

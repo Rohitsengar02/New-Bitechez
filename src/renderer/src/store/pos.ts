@@ -50,9 +50,10 @@ export type ScreenId =
   | 'settings'
   | 'ai'
   | 'subscription'
+  | 'payments'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
-export type PayMode = 'Cash' | 'UPI' | 'Card'
+export type PayMode = 'Cash' | 'UPI' | 'Card' | 'Online'
 
 export interface Line {
   key: string
@@ -342,6 +343,8 @@ interface PosState {
   openTable: (tableId: string) => void
   placeOrder: () => void
   pay: (mode: PayMode) => Order | undefined
+  /** Sends anything unsent and returns the order to bill (for online payment, which settles later). */
+  prepareBill: () => Order | undefined
   settleOrder: (orderId: string, mode: PayMode) => void
   toggleFav: (id: string) => void
   reorderLast: () => void
@@ -579,10 +582,9 @@ export const usePos = create<PosState>()(
     get().toast({ title: `KOT sent to kitchen`, body: `${newKots.length} ticket${newKots.length > 1 ? 's' : ''} · ${d.tableId ? `Table ${d.tableId}` : d.channel}`, tone: 'success' })
   },
 
-  pay: (mode) => {
+  prepareBill: () => {
     const s = get()
     const d = s.draft
-    // paying from POS: send anything unsent, then settle the order
     let orderId: string | undefined
     if (d.lines.length) {
       get().placeOrder()
@@ -591,9 +593,15 @@ export const usePos = create<PosState>()(
     } else if (d.tableId) {
       orderId = s.orders.find((o) => o.status === 'open' && o.tableId === d.tableId)?.id
     }
-    if (!orderId) return
-    get().settleOrder(orderId, mode)
-    return get().orders.find((o) => o.id === orderId)
+    return orderId ? get().orders.find((o) => o.id === orderId) : undefined
+  },
+
+  pay: (mode) => {
+    // paying from POS: send anything unsent, then settle the order
+    const o = get().prepareBill()
+    if (!o) return
+    get().settleOrder(o.id, mode)
+    return get().orders.find((x) => x.id === o.id)
   },
 
   settleOrder: (orderId, mode) => {
@@ -764,6 +772,21 @@ export const usePos = create<PosState>()(
     }
     if (e.type === 'feedback') {
       get().log('Feedback', `Table ${e.table} rated ${e.stars}★${e.comment ? ' · ' + e.comment : ''}`, 'Guest')
+      return
+    }
+    if (e.type === 'payment') {
+      // Money confirmed by the restaurant's gateway (guest on the QR page, or another counter).
+      const o = s.orders.find((x) => x.id === e.orderId) ?? (e.table ? s.orders.find((x) => x.status === 'open' && x.tableId === e.table) : undefined)
+      const where = e.table ? `Table ${e.table}` : o ? `#${o.no}` : 'Bill'
+      get().log('Online payment', `${where} · ₹${e.amount} · ${e.provider}${e.paymentId ? ' · ' + e.paymentId : ''}`, e.source === 'qr' ? 'Guest' : 'Counter')
+      if (!o || o.status !== 'open') return
+      const due = totals(o.lines, o.discountPct).total
+      if (e.amount >= due) {
+        get().settleOrder(o.id, 'Online')
+        if (e.source === 'qr') get().toast({ title: `${where} paid online`, body: `₹${e.amount.toLocaleString('en-IN')} received from the guest's phone`, tone: 'success' })
+      } else {
+        get().toast({ title: `${where} paid ₹${e.amount} online`, body: `Bill is now ₹${due}. Collect the remaining ₹${due - e.amount} at the counter.`, tone: 'warn' })
+      }
       return
     }
     if (s.kots.some((k) => k.qrRef === e.ref)) return // already received

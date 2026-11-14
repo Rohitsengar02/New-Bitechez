@@ -7,6 +7,7 @@ import Dashboard from '@/screens/Dashboard'
 import Pos from '@/screens/Pos'
 const Tables = lazy(() => import('@/screens/Tables'))
 const Subscription = lazy(() => import('@/screens/Subscription'))
+const Payments = lazy(() => import('@/screens/Payments'))
 const Kitchen = lazy(() => import('@/screens/Kitchen'))
 const Orders = lazy(() => import('@/screens/Orders'))
 const Requests = lazy(() => import('@/screens/Requests'))
@@ -54,7 +55,8 @@ const screens: Record<ScreenId, ComponentType> = {
   drawer: Drawer,
   settings: Settings,
   ai: Ai,
-  subscription: Subscription
+  subscription: Subscription,
+  payments: Payments
 }
 
 if (typeof window !== 'undefined') (window as unknown as { __go: (s: ScreenId) => void }).__go = (s) => usePos.getState().go(s)

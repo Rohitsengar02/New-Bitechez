@@ -19,6 +19,7 @@ export type QrEvent =
   | { type: 'order'; ref: string; table: string; lines: QrLine[]; name?: string; phone?: string; at: number }
   | { type: 'request'; table: string; kind: 'Service' | 'Refill' | 'Bill' | 'Assistance' | 'Special'; note: string; at: number }
   | { type: 'feedback'; table: string; ref: string; stars: number; comment?: string; at: number }
+  | { type: 'payment'; ref: string; table: string; orderId: string; amount: number; provider: string; paymentId?: string | null; source: 'pos' | 'qr'; device?: string | null; at: number }
 
 export type QrStage = 'received' | 'preparing' | 'ready' | 'served' | 'paid'
 
