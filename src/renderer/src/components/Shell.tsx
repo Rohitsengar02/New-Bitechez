@@ -148,7 +148,7 @@ export function Header() {
 
 export function NavTabs() {
   const { screen, go, requests, kots, staffId } = usePos()
-  const role = staff.find((s) => s.id === staffId)!.role
+  const role = staff.find((s) => s.id === staffId)!
   const counts: Partial<Record<string, number>> = {
     requests: requests.filter((r) => r.status === 'pending').length,
     kitchen: kots.filter((k) => k.status === 'new').length
@@ -174,7 +174,7 @@ export function NavTabs() {
 /** Phone and tablet navigation: a floating bottom bar with a "More" sheet. */
 export function BottomBar() {
   const { screen, go, kots, staffId } = usePos()
-  const role = staff.find((s) => s.id === staffId)!.role
+  const role = staff.find((s) => s.id === staffId)!
   const [more, setMore] = useState(false)
   const visible = nav.filter((n) => canSee(role, n.id))
   const items = visible.filter((n) => bottomBar.includes(n.id))
@@ -264,7 +264,7 @@ export function CommandPalette() {
     const s = q.trim().toLowerCase()
     type R = { id: string; group: string; label: string; hint?: string; icon: React.ReactNode; run: () => void }
     const out: R[] = []
-    const role = staff.find((x) => x.id === usePos.getState().staffId)!.role
+    const role = staff.find((x) => x.id === usePos.getState().staffId)!
     for (const n of nav)
       if (canSee(role, n.id) && (!s || n.label.toLowerCase().includes(s) || n.desc.toLowerCase().includes(s))) {
         const Icon = n.icon

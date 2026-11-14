@@ -224,22 +224,57 @@ export function useAccountReady() {
   return ready
 }
 
-/** Live plans and prices from the admin panel, with the built-in list as a fallback. */
-export function usePlans() {
-  const [list, setList] = useState<PlanInfo[] | null>(livePlans)
-  useEffect(() => {
-    if (livePlans) return
-    let alive = true
-    api<PlanInfo[]>('GET', '/api/public/plans', { timeoutMs: 8000 })
-      .then((p) => {
-        livePlans = p
-        if (alive) setList(p)
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
-  return list
+// Live plans, prices and trial length from the admin panel. Fetched once per page and again whenever
+// the tab comes back into view, so a price changed in the admin panel shows without a hard refresh.
+
+type PublicConfig = { trialDays: number; signupEnabled: boolean; gstOnSubscription: number }
+type PlansState = { list: PlanInfo[] | null; failed: boolean; config: PublicConfig | null }
+let plansState: PlansState = { list: null, failed: false, config: null }
+let plansAt = 0
+let plansLoading: Promise<void> | null = null
+const plansSubs = new Set<() => void>()
+
+function loadPlans(force = false) {
+  if (plansLoading || (!force && plansAt && Date.now() - plansAt < 30_000)) return
+  plansLoading = Promise.all([
+    api<PlanInfo[]>('GET', '/api/public/plans', { timeoutMs: 8000 }),
+    api<PublicConfig>('GET', '/api/public/config', { timeoutMs: 8000 }).catch(() => null)
+  ])
+    .then(([list, config]) => {
+      plansAt = Date.now()
+      plansState = { list, failed: false, config: config ?? plansState.config }
+    })
+    .catch(() => {
+      plansState = { ...plansState, failed: !plansState.list }
+    })
+    .finally(() => {
+      plansLoading = null
+      plansSubs.forEach((f) => f())
+    })
 }
-let livePlans: PlanInfo[] | null = null
+
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && plansSubs.size && loadPlans())
+
+function usePlansState() {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const f = () => tick((n) => n + 1)
+    plansSubs.add(f)
+    loadPlans()
+    return () => void plansSubs.delete(f)
+  }, [])
+  return plansState
+}
+
+/** Live plans and prices from the admin panel (null while loading). */
+export function usePlans() {
+  return usePlansState().list
+}
+/** True when the plans could not be loaded (no server), so the built-in list is shown instead. */
+export function usePlansFailed() {
+  return usePlansState().failed
+}
+/** Free trial length set in the admin panel. */
+export function useTrialDays() {
+  return usePlansState().config?.trialDays ?? 14
+}

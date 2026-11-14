@@ -19,6 +19,7 @@ import {
   Wallet,
   Settings,
   Sparkles,
+  Crown,
   type LucideIcon
 } from 'lucide-react'
 import type { ScreenId } from '@/store/pos'
@@ -53,6 +54,7 @@ export const nav: NavItem[] = [
   { id: 'attendance', label: 'Attendance', short: 'Attendance', icon: CalendarCheck, desc: 'Clock-in and hours', hidden: true },
   { id: 'drawer', label: 'Cash Drawer', short: 'Drawer', icon: Wallet, desc: 'Drawer opens, payouts and float', hidden: true },
   { id: 'settings', label: 'Settings', short: 'Settings', icon: Settings, desc: 'Outlet, bill format, preferences, integrations', hidden: true },
+  { id: 'subscription', label: 'Subscription', short: 'Plan', icon: Crown, desc: 'Your plan, upgrade, renew and payments', hidden: true },
   { id: 'ai', label: 'AI Insights', short: 'AI', icon: Sparkles, desc: 'Menu engineering, forecasts, anomalies', hidden: true }
 ]
 

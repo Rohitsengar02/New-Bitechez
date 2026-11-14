@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import type { TableStatus } from '@/data/seed'
+import type { TableStatus, TableShape } from '@/data/seed'
 
 // Top-down drawing of a table with its chairs. Round for up to 4 seats, long table for more.
 // Occupied chairs and plates fill in with the guest count; reserved tables get a tent card.
@@ -12,28 +12,46 @@ const palette: Record<TableStatus, { top: string; edge: string; chair: string; c
 }
 
 type Seat = { x: number; y: number; r: number }
+type Kind = TableShape
 
-function seatsFor(n: number): { round: boolean; seats: Seat[] } {
-  if (n <= 4) {
+function seatsFor(n: number, shape?: TableShape): { kind: Kind; seats: Seat[] } {
+  const kind: Kind = shape ?? (n <= 4 ? 'round' : 'long')
+  n = Math.max(1, Math.min(n, kind === 'round' ? 10 : 16))
+  if (kind === 'round') {
+    const rad = n > 6 ? 36 : 33
     const seats = Array.from({ length: n }, (_, i) => {
       const a = (i / n) * Math.PI * 2 - Math.PI / 2 + (n === 2 ? 0 : Math.PI / n)
-      return { x: 60 + Math.cos(a) * 33, y: 45 + Math.sin(a) * 33, r: (a * 180) / Math.PI + 90 }
+      return { x: 60 + Math.cos(a) * rad, y: 45 + Math.sin(a) * rad, r: (a * 180) / Math.PI + 90 }
     })
-    return { round: true, seats }
+    return { kind, seats }
   }
-  const side = Math.ceil(n / 2)
+  if (kind === 'square') {
+    // Seats spread over the four sides, top and bottom first.
+    const per = [0, 0, 0, 0]
+    for (let i = 0; i < n; i++) per[[0, 2, 1, 3][i % 4]]++
+    const seats: Seat[] = []
+    const side = (count: number, f: (t: number) => Seat) => { for (let i = 0; i < count; i++) seats.push(f((i + 0.5) / count)) }
+    side(per[0], (t) => ({ x: 42 + 36 * t, y: 14, r: 0 }))
+    side(per[1], (t) => ({ x: 98, y: 27 + 36 * t, r: 90 }))
+    side(per[2], (t) => ({ x: 42 + 36 * t, y: 76, r: 180 }))
+    side(per[3], (t) => ({ x: 22, y: 27 + 36 * t, r: 270 }))
+    return { kind, seats }
+  }
+  const top = Math.ceil(n / 2)
   const span = 76
   const seats: Seat[] = []
-  for (let i = 0; i < side; i++) seats.push({ x: 60 - span / 2 + (span / side) * (i + 0.5), y: 14, r: 0 })
-  for (let i = 0; i < n - side; i++) seats.push({ x: 60 - span / 2 + (span / (n - side)) * (i + 0.5), y: 76, r: 180 })
-  return { round: false, seats }
+  for (let i = 0; i < top; i++) seats.push({ x: 60 - span / 2 + (span / top) * (i + 0.5), y: 14, r: 0 })
+  for (let i = 0; i < n - top; i++) seats.push({ x: 60 - span / 2 + (span / (n - top)) * (i + 0.5), y: 76, r: 180 })
+  return { kind, seats }
 }
 
-export const TableArt = memo(function TableArt({ seats, status, guests = 0, name }: { seats: number; status: TableStatus; guests?: number; name: string }) {
+export const TableArt = memo(function TableArt({ seats, status, guests = 0, name, shape }: { seats: number; status: TableStatus; guests?: number; name: string; shape?: TableShape }) {
   const p = palette[status]
-  const { round, seats: pos } = seatsFor(seats)
-  const filled = status === 'occupied' ? Math.min(guests || 1, seats) : 0
-  const plate = (s: Seat) => ({ x: 60 + (s.x - 60) * (round ? 0.48 : 0.86), y: 45 + (s.y - 45) * (round ? 0.48 : 0.42) })
+  const { kind, seats: pos } = seatsFor(seats, shape)
+  const round = kind === 'round'
+  const filled = status === 'occupied' ? Math.min(guests || 1, pos.length) : 0
+  const plate = (s: Seat) =>
+    kind === 'square' ? { x: 60 + (s.x - 60) * 0.5, y: 45 + (s.y - 45) * 0.5 } : { x: 60 + (s.x - 60) * (round ? 0.48 : 0.86), y: 45 + (s.y - 45) * (round ? 0.48 : 0.42) }
   return (
     <svg viewBox="0 0 120 90" className="h-full w-full" aria-hidden>
       <defs>
@@ -41,16 +59,25 @@ export const TableArt = memo(function TableArt({ seats, status, guests = 0, name
           <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#0b1f17" floodOpacity="0.12" />
         </filter>
       </defs>
-      {pos.map((s, i) => (
-        <g key={i} transform={`translate(${s.x} ${s.y}) rotate(${s.r})`}>
-          <rect x={-8} y={-5} width={16} height={10} rx={4} fill={i < filled ? p.chairOn : p.chair} />
-          <rect x={-6} y={-7.5} width={12} height={3} rx={1.5} fill={i < filled ? p.chairOn : p.edge} opacity={0.9} />
-        </g>
-      ))}
-      {round ? (
-        <circle cx={60} cy={45} r={23} fill={p.top} stroke={p.edge} strokeWidth={2} filter="url(#ta-shadow)" />
+      {kind === 'booth' ? (
+        <>
+          <rect x={16} y={6} width={88} height={14} rx={6} fill={filled ? p.chairOn : p.chair} stroke={p.edge} strokeWidth={1} />
+          <rect x={16} y={70} width={88} height={14} rx={6} fill={filled > Math.ceil(pos.length / 2) ? p.chairOn : p.chair} stroke={p.edge} strokeWidth={1} />
+        </>
       ) : (
-        <rect x={20} y={24} width={80} height={42} rx={12} fill={p.top} stroke={p.edge} strokeWidth={2} filter="url(#ta-shadow)" />
+        pos.map((s, i) => (
+          <g key={i} transform={`translate(${s.x} ${s.y}) rotate(${s.r})`}>
+            <rect x={-8} y={-5} width={16} height={10} rx={4} fill={i < filled ? p.chairOn : p.chair} />
+            <rect x={-6} y={-7.5} width={12} height={3} rx={1.5} fill={i < filled ? p.chairOn : p.edge} opacity={0.9} />
+          </g>
+        ))
+      )}
+      {round ? (
+        <circle cx={60} cy={45} r={pos.length > 6 ? 25 : 23} fill={p.top} stroke={p.edge} strokeWidth={2} filter="url(#ta-shadow)" />
+      ) : kind === 'square' ? (
+        <rect x={34} y={21} width={52} height={48} rx={8} fill={p.top} stroke={p.edge} strokeWidth={2} filter="url(#ta-shadow)" />
+      ) : (
+        <rect x={20} y={24} width={80} height={42} rx={kind === 'booth' ? 6 : 12} fill={p.top} stroke={p.edge} strokeWidth={2} filter="url(#ta-shadow)" />
       )}
       {pos.slice(0, filled).map((s, i) => {
         const c = plate(s)

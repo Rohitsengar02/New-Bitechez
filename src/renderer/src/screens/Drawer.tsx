@@ -30,7 +30,7 @@ export default function Drawer() {
   const submit = async () => {
     const amount = Math.round(Number(amt) || 0)
     if (act !== 'no sale' && amount <= 0) return
-    if (act === 'payout' && !can(me.role, 'cash.move')) {
+    if (act === 'payout' && !can(me, 'cash.move')) {
       const ok = await pos.requestApproval('cash.move', `Pay out ${inr(amount)}${note ? ` (${note})` : ''}`)
       if (!ok) return
     }
@@ -107,7 +107,7 @@ export default function Drawer() {
           <Field label={act === 'no sale' ? 'Reason' : 'Note'}>
             <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder={act === 'payout' ? 'e.g. Vegetable vendor' : act === 'float' ? 'e.g. Change from bank' : 'e.g. Change for customer'} />
           </Field>
-          {act === 'payout' && !can(me.role, 'cash.move') && <p className="text-xs text-saffron-600">A manager PIN is needed for payouts on your role.</p>}
+          {act === 'payout' && !can(me, 'cash.move') && <p className="text-xs text-saffron-600">A manager PIN is needed for payouts on your role.</p>}
         </div>
       </Modal>
 

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell } from 'recharts'
 import { BarChart3, UtensilsCrossed, Receipt, Percent, Users, Building2, Download, IndianRupee, ShoppingBag, TrendingUp } from 'lucide-react'
 import { usePos, totals, type Order } from '@/store/pos'
-import { categories, outlets } from '@/data/seed'
+import { outlets } from '@/data/seed'
 import { Page, Segmented, StatCard, Badge, Button, SectionTitle, Avatar, Empty } from '@/components/ui'
 import { inr, compactInr, clock, cn } from '@/lib/format'
 import { useTab } from '@/lib/useTab'
@@ -28,6 +28,7 @@ export default function Reports() {
   const [tab, setTab] = useTab<Tab>('reports', 'sales')
   const [range, setRange] = useState<Range>('today')
   const { orders, menu, audit, outletId } = usePos()
+  const categories = usePos((s) => s.categories)
   const demo = useAccount((s) => s.demo)
 
   const paid = useMemo(() => {

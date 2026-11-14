@@ -12,11 +12,13 @@ export type Perm =
   | 'cancel' // cancel a whole order
   | 'reprint'
   | 'menu.edit'
+  | 'tables.edit' // add, change or delete floors and tables
+  | 'staff.manage' // add team members, set PINs and permissions
   | 'shift.close'
   | 'cash.move'
   | 'settings'
 
-const all: Perm[] = ['bill', 'pay', 'discount.small', 'discount.large', 'void', 'cancel', 'reprint', 'menu.edit', 'shift.close', 'cash.move', 'settings']
+const all: Perm[] = ['bill', 'pay', 'discount.small', 'discount.large', 'void', 'cancel', 'reprint', 'menu.edit', 'tables.edit', 'staff.manage', 'shift.close', 'cash.move', 'settings']
 
 export const rolePerms: Record<Role, Perm[]> = {
   Owner: all,
@@ -43,13 +45,23 @@ export const permLabel: Record<Perm, string> = {
   cancel: 'Cancel orders',
   reprint: 'Reprint bills',
   'menu.edit': 'Edit menu & prices',
+  'tables.edit': 'Edit floors & tables',
+  'staff.manage': 'Manage team & PINs',
   'shift.close': 'Close shift / day close',
   'cash.move': 'Cash in / out',
   settings: 'Outlet settings'
 }
 
-export const can = (role: Role, p: Perm) => rolePerms[role].includes(p)
-export const canSee = (role: Role, s: ScreenId) => {
-  const r = roleScreens[role]
+/** A role, or a person whose own permissions (set in Staff & roles) override the role's defaults. */
+export type Who = Role | Pick<Staff, 'role' | 'perms' | 'screens'>
+
+export const allPerms = all
+export const permsOf = (who: Who): Perm[] => (typeof who === 'string' ? rolePerms[who] : ((who.perms as Perm[] | undefined) ?? rolePerms[who.role]))
+export const screensOf = (who: Who): ScreenId[] | 'all' => (typeof who === 'string' ? roleScreens[who] : ((who.screens as ScreenId[] | 'all' | undefined) ?? roleScreens[who.role]))
+
+export const can = (who: Who, p: Perm) => (typeof who !== 'string' && who.role === 'Owner') || permsOf(who).includes(p)
+export const canSee = (who: Who, s: ScreenId) => {
+  if (typeof who !== 'string' && who.role === 'Owner') return true
+  const r = screensOf(who)
   return r === 'all' || r.includes(s)
 }

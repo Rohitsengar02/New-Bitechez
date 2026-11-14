@@ -17,6 +17,7 @@ import syncRoutes from './routes/sync.js'
 import waRoutes from './routes/wa.js'
 import billingRoutes from './routes/billing.js'
 import adminRoutes from './routes/admin.js'
+import mediaRoutes from './routes/media.js'
 
 export async function buildApp() {
   const app = Fastify({
@@ -56,6 +57,7 @@ export async function buildApp() {
   await app.register(waRoutes)
   await app.register(billingRoutes)
   await app.register(adminRoutes)
+  await app.register(mediaRoutes)
 
   // The built web app (landing page, POS, guest QR, admin) on the same domain.
   const web = config.webDir ? resolve(config.webDir) : ''

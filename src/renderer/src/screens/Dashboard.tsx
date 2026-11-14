@@ -1,3 +1,4 @@
+import { ItemPhoto } from '@/components/ItemPhoto'
 import { useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -205,7 +206,7 @@ export default function Dashboard() {
             {data.top.map(({ item, qty }, i) => (
               <div key={item.id} className="flex items-center gap-3">
                 <span className="w-3 text-xs font-bold text-ink-300">{i + 1}</span>
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl text-lg" style={{ background: `hsl(${item.hue} 90% 94%)` }}>{item.emoji}</span>
+                <ItemPhoto item={item} className="size-9" emojiClass="text-lg" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 truncate text-[13px] font-semibold"><VegDot veg={item.veg} />{item.name}</div>
                   <div className="text-[11px] text-ink-400">{inr(item.price)}</div>

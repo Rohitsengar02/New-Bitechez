@@ -92,7 +92,7 @@ export function onStatus(cb: (map: Record<string, QrStage>) => void) {
 }
 
 /** Menu and outlet details for an internet QR code. Throws with the server's reason when ordering is closed. */
-export async function fetchCloudMenu(o: string): Promise<{ outlet: { name: string; address: string; gstRate: number; googleReviewUrl: string; qrOrdering: boolean }; menu: unknown[] }> {
+export async function fetchCloudMenu(o: string): Promise<{ outlet: { name: string; address: string; gstRate: number; googleReviewUrl: string; qrOrdering: boolean }; menu: unknown[]; categories?: unknown[] }> {
   const r = await fetch(`${apiBase()}/api/qr/${o}/menu`)
   const data = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(data?.message ?? 'This restaurant is not taking QR orders right now')

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
-import { useAccount, usePlans, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
+import { useAccount, usePlans, usePlansFailed, useTrialDays, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
 import { api, ApiError, needsServerAddress, setServerAddress, apiBase } from '@/lib/api'
 import { BrandMark } from './Landing'
 
@@ -189,11 +189,12 @@ function ServerAddress() {
 
 const sideCopy: Record<string, { title: string; body: string; points: string[] }> = {
   login: { title: 'Welcome back to the counter', body: 'Sign in to open your POS. Your bills, tables and stock are right where you left them.', points: ['Billing keeps working offline', 'Every action logged with staff name', 'Daily encrypted backups'] },
-  register: { title: 'Your restaurant, set up in minutes', body: 'Tell us about your place once. BiteChez prints it on every bill, KOT and report.', points: ['14-day free trial on paid plans', 'No card needed to start', 'GST and FSSAI ready bills'] }
+  register: { title: 'Your restaurant, set up in minutes', body: 'Tell us about your place once. BiteChez prints it on every bill, KOT and report.', points: ['{trial}-day free trial on paid plans', 'No card needed to start', 'GST and FSSAI ready bills'] }
 }
 
 function AuthLayout({ mode, children, aside }: { mode: 'login' | 'register'; children: React.ReactNode; aside?: React.ReactNode }) {
   const c = sideCopy[mode]
+  const trialDays = useTrialDays()
   useEffect(() => {
     document.title = mode === 'login' ? 'Log in · BiteChez' : 'Create account · BiteChez'
   }, [mode])
@@ -210,7 +211,7 @@ function AuthLayout({ mode, children, aside }: { mode: 'login' | 'register'; chi
           <ul className="mt-6 space-y-2.5">
             {c.points.map((p, i) => (
               <motion.li key={p} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + i * 0.1 }} className="flex items-center gap-2.5 text-sm font-semibold">
-                <span className="grid size-6 place-items-center rounded-full bg-brand-500/25 text-brand-300"><Check size={14} /></span>{p}
+                <span className="grid size-6 place-items-center rounded-full bg-brand-500/25 text-brand-300"><Check size={14} /></span>{p.replace('{trial}', String(trialDays))}
               </motion.li>
             ))}
           </ul>
@@ -400,7 +401,10 @@ const DRAFT_KEY = 'bitechez-signup-draft'
 
 export function Register() {
   const live = usePlans()
-  const plans = useMemo(() => (live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id }))), [live])
+  const failed = usePlansFailed()
+  const trialDays = useTrialDays()
+  // Plans and prices come straight from the admin panel. The built-in list only shows when the server cannot be reached.
+  const plans = useMemo(() => (live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : failed ? fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id })) : []), [live, failed])
   const [otpToken, setOtpToken] = useState('')
   const [otpOff, setOtpOff] = useState(false)
   const [serverErr, setServerErr] = useState('')
@@ -437,6 +441,13 @@ export function Register() {
   }, [d])
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
+  // Keep the picked plan valid when the admin renames, hides or adds plans.
+  useEffect(() => {
+    if (!plans.length || plans.some((p) => p.id === d.plan)) return
+    const same = plans.find((p) => p.id.toLowerCase() === String(d.plan).toLowerCase() || p.name.toLowerCase() === String(d.plan).toLowerCase())
+    set('plan', (same ?? plans.find((p) => p.tag) ?? plans[0]).id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plans, d.plan])
   const toggle = (k: 'cuisines' | 'services' | 'aggregators', v: string) => setD((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((y) => y !== v) : [...x[k], v] }))
 
   // GSTIN fills state and PAN for you.
@@ -728,7 +739,7 @@ export function Register() {
 
             {step === 4 && (
               <section className="space-y-4">
-                <Heading title="Pick a plan" body="Paid plans start with 14 days free. No card needed now; you can change plans any time." />
+                <Heading title="Pick a plan" body={`Paid plans start with ${trialDays} days free. No card needed now; you can change plans any time.`} />
                 <div className="flex justify-center">
                   <div className="flex rounded-xl bg-ink-50 p-1 ring-1 ring-ink-100">
                     {(['monthly', 'yearly'] as const).map((b) => (
@@ -740,6 +751,7 @@ export function Register() {
                   </div>
                 </div>
                 <div className="space-y-2.5">
+                  {!plans.length && [0, 1, 2].map((i) => <div key={i} className="h-[76px] animate-pulse rounded-2xl bg-ink-100" />)}
                   {plans.map((p) => {
                     const on = d.plan === p.id
                     const price = d.billing === 'yearly' ? Math.round(p.yearly / 12) : p.price
@@ -786,7 +798,7 @@ export function Register() {
                       ['GSTIN', d.gstRegistered ? d.gstin : 'Not registered'],
                       ['FSSAI', d.fssai],
                       ['Serving', [...d.services, ...d.aggregators].join(', ')],
-                      ['Plan', `${d.plan}${d.plan !== 'Starter' ? ' · 14 days free' : ''}`]
+                      ['Plan', (() => { const p = plans.find((x) => x.id === d.plan); return p ? `${p.name}${p.price ? ` · ${trialDays} days free` : ''}` : d.plan })()]
                     ].map(([k, v]) => (
                       <div key={k} className="contents"><dt className="text-ink-500">{k}</dt><dd className="truncate font-semibold">{v}</dd></div>
                     ))}

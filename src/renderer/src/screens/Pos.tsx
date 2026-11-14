@@ -5,7 +5,9 @@ import {
   ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star
 } from 'lucide-react'
 import { usePos, totals, type Channel, type PayMode, type Order } from '@/store/pos'
-import { categories, type MenuItem, type CategoryId } from '@/data/seed'
+import type { MenuItem, CategoryId } from '@/data/seed'
+import { sortedCategories, floorNames } from '@/store/pos'
+import { ItemPhoto } from '@/components/ItemPhoto'
 import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, spring, softSpring, inputCls } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
 import { tableState } from '@/store/pos'
@@ -37,9 +39,13 @@ function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuIte
       className={cn('group relative cursor-pointer overflow-hidden rounded-2xl bg-white p-2 shadow-(--shadow-card) ring-1 transition-shadow hover:shadow-(--shadow-lift)', qtyInCart ? 'ring-2 ring-brand-400' : 'ring-ink-100', out && 'cursor-not-allowed opacity-50 grayscale')}
     >
       <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl" style={{ background: `radial-gradient(circle at 50% 60%, hsl(${item.hue} 95% 90%), hsl(${item.hue} 80% 96%))` }}>
-        <motion.span className="text-5xl drop-shadow-md select-none sm:text-[54px]" whileHover={{ scale: 1.12, rotate: -6 }} transition={spring}>
-          {item.emoji}
-        </motion.span>
+        {item.image ? (
+          <ItemPhoto item={item} fill className="transition-transform duration-300 group-hover:scale-105" rounded="rounded-none" />
+        ) : (
+          <motion.span className="text-5xl drop-shadow-md select-none sm:text-[54px]" whileHover={{ scale: 1.12, rotate: -6 }} transition={spring}>
+            {item.emoji}
+          </motion.span>
+        )}
         {item.tag && <Badge tone={tagTone[item.tag]} className="absolute top-1.5 left-1.5 !text-[10px]">{item.tag}</Badge>}
         <button onClick={(e) => (e.stopPropagation(), onFav())} className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-white/80 backdrop-blur" aria-label="Favourite">
           <motion.span animate={{ scale: fav ? [1, 1.35, 1] : 1 }} transition={{ duration: 0.3 }}>
@@ -103,7 +109,7 @@ function CustomiseModal({ item, onClose }: { item: MenuItem | null; onClose: () 
       onClose={onClose}
       title={
         <span className="flex items-center gap-2">
-          <span className="text-2xl">{item.emoji}</span>
+          <ItemPhoto item={item} className="size-9" emojiClass="text-xl" />
           {item.name}
         </span>
       }
@@ -157,7 +163,8 @@ function CustomiseModal({ item, onClose }: { item: MenuItem | null; onClose: () 
 
 function TablePicker({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { tables, orders, setDraft } = usePos()
-  const floors = useMemo(() => [...new Set(tables.map((t) => t.floor))], [tables])
+  const floorList = usePos((s) => s.floors)
+  const floors = useMemo(() => floorNames(floorList, tables).filter((f) => tables.some((t) => t.floor === f)), [floorList, tables])
   const [floor, setFloor] = useState(floors[0] ?? '')
   useEffect(() => {
     if (floors.length && !floors.includes(floor)) setFloor(floors[0])
@@ -515,6 +522,8 @@ function NoteEditor({ initial, onSave }: { initial: string; onSave: (v: string) 
 
 export default function Pos() {
   const { menu, favourites, toggleFav, addItem, draft, setDraft, held, resumeHeld, reorderLast, screen } = usePos()
+  const rawCats = usePos((s) => s.categories)
+  const categories = useMemo(() => sortedCategories(rawCats), [rawCats])
   const [cat, setCat] = useState<Cat>('all')
   const [q, setQ] = useState('')
   const [custom, setCustom] = useState<MenuItem | null>(null)

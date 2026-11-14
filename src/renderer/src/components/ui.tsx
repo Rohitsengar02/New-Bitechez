@@ -274,13 +274,15 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
   )
 }
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+/** A labelled input. Use `group` for a set of buttons, so tapping the label does not press the first one. */
+export function Field({ label, children, hint, group }: { label: string; children: ReactNode; hint?: string; group?: boolean }) {
+  const Tag = group ? 'div' : 'label'
   return (
-    <label className="block">
+    <Tag className="block" {...(group ? { role: 'group', 'aria-label': label } : {})}>
       <span className="mb-1 block text-xs font-semibold text-ink-500">{label}</span>
       {children}
       {hint && <span className="mt-1 block text-[11px] text-ink-400">{hint}</span>}
-    </label>
+    </Tag>
   )
 }
 

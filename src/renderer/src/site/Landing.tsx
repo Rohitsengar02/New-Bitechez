@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
-import { useAccount, plans as fallbackPlans, usePlans } from '@/store/account'
+import { useAccount, plans as fallbackPlans, usePlans, usePlansFailed, useTrialDays } from '@/store/account'
 import { RELEASES_URL } from '@/components/DeviceSettings'
 
 const ease = [0.22, 1, 0.36, 1] as const
@@ -196,6 +196,7 @@ function LiveMock() {
 }
 
 function Hero() {
+  const trialDays = useTrialDays()
   const ref = useRef<HTMLDivElement>(null)
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] })
   const y = useTransform(scrollYProgress, [0, 1], [0, 80])
@@ -228,7 +229,7 @@ function Hero() {
           </motion.p>
           <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.24, ease }} className="mt-8 flex flex-wrap gap-3">
             <motion.button whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} onClick={() => goTo('/register')} className="inline-flex h-13 items-center gap-2 rounded-2xl bg-brand-500 px-6 text-base font-bold text-white shadow-(--shadow-glow) transition-colors hover:bg-brand-600">
-              Start 14-day free trial <ArrowRight size={18} />
+              Start {trialDays}-day free trial <ArrowRight size={18} />
             </motion.button>
             <motion.button whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} onClick={() => (startDemo(), goTo('/app'))} className="inline-flex h-13 items-center gap-2 rounded-2xl bg-white px-6 text-base font-bold text-ink-800 shadow-(--shadow-card) ring-1 ring-ink-200 transition hover:ring-ink-300">
               <span className="grid size-7 place-items-center rounded-full bg-brand-50 text-brand-600"><Play size={13} className="fill-current" /></span> Try the live demo
@@ -491,21 +492,29 @@ function Pricing() {
   const [yearly, setYearly] = useState(false)
   // Prices come from the admin panel; the built-in list shows until they load.
   const live = usePlans()
-  const plans = live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id }))
+  const failed = usePlansFailed()
+  const trialDays = useTrialDays()
+  // The built-in list only shows when the server cannot be reached; otherwise cards wait for the real prices.
+  const plans = live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : failed ? fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id })) : []
+  const yearlySave = (() => {
+    const p = plans.find((x) => x.price > 0 && x.yearly > 0)
+    return p ? Math.round(12 - p.yearly / p.price) : 0
+  })()
   return (
     <section id="pricing" className="scroll-mt-20 bg-ink-50/60 py-24">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <SectionHead eyebrow="Pricing" title="Simple plans, no setup fee" body="Every paid plan starts with a 14-day free trial. Prices are per outlet and exclude GST." />
+        <SectionHead eyebrow="Pricing" title="Simple plans, no setup fee" body={`Every paid plan starts with a ${trialDays}-day free trial. Prices are per outlet and exclude GST.`} />
         <div className="mt-8 flex justify-center">
           <div className="relative flex rounded-2xl bg-white p-1 ring-1 ring-ink-200">
             {(['Monthly', 'Yearly'] as const).map((l, i) => (
               <button key={l} onClick={() => setYearly(i === 1)} className={cn('relative z-10 h-10 rounded-xl px-5 text-sm font-bold transition-colors', yearly === (i === 1) ? 'text-white' : 'text-ink-600')}>
                 {yearly === (i === 1) && <motion.span layoutId="bill-cycle" className="absolute inset-0 -z-10 rounded-xl bg-brand-500" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
-                {l} {i === 1 && <span className={cn('ml-1 rounded-md px-1.5 py-0.5 text-[10px]', yearly ? 'bg-white/20' : 'bg-saffron-100 text-saffron-600')}>2 months free</span>}
+                {l} {i === 1 && yearlySave > 0 && <span className={cn('ml-1 rounded-md px-1.5 py-0.5 text-[10px]', yearly ? 'bg-white/20' : 'bg-saffron-100 text-saffron-600')}>{yearlySave} month{yearlySave === 1 ? '' : 's'} free</span>}
               </button>
             ))}
           </div>
         </div>
+        {!plans.length && <div className="mt-10 grid gap-5 lg:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-[480px] animate-pulse rounded-3xl bg-white ring-1 ring-ink-100" />)}</div>}
         <div className={cn('mt-10 grid gap-5', plans.length === 4 ? 'lg:grid-cols-4' : plans.length === 2 ? 'mx-auto max-w-4xl lg:grid-cols-2' : 'lg:grid-cols-3')}>
           {plans.map((p, i) => {
             const hot = !!p.tag

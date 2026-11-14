@@ -5,7 +5,8 @@ import {
   UtensilsCrossed as MenuIcon, ClipboardList, Gift, User, Phone, ArrowRight, ArrowLeft, Delete, LogOut, Pencil, KeyRound, RotateCcw, Ticket,
   Crown, Heart, ExternalLink, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send
 } from 'lucide-react'
-import { menu as seedMenu, categories, GST_RATE, type MenuItem, type CategoryId } from '@/data/seed'
+import { menu as seedMenu, categories as seedCategories, GST_RATE, type MenuItem, type CategoryId, type Category } from '@/data/seed'
+import { mediaSrc } from '@/lib/media'
 import { sendQr, fetchStatus, onStatus, servedByCounter, fetchMenuFromCounter, cloudOutlet, fetchCloudMenu, type QrStage } from '@/lib/qr'
 import { VegDot, Badge, spring, softSpring } from '@/components/ui'
 import { Logo } from '@/components/Shell'
@@ -36,6 +37,20 @@ function loadMenu(): MenuItem[] {
   return seedMenu
 }
 
+function loadCategories(): Category[] {
+  try {
+    const st = JSON.parse(localStorage.getItem('bitechez-pos') ?? 'null')
+    if (Array.isArray(st?.state?.categories)) return st.state.categories
+  } catch {
+    /* ignore */
+  }
+  return seedCategories
+}
+
+/** The restaurant's categories, in their order. Set once the menu is loaded. */
+let categories: Category[] = []
+const setCategories = (list: Category[]) => (categories = [...list].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0)))
+
 function loadOutlet(): { name: string; googleReviewUrl?: string; address?: string } {
   try {
     const o = JSON.parse(localStorage.getItem('bitechez-ops') ?? 'null')?.state?.outlet
@@ -56,8 +71,8 @@ const greeting = () => {
 
 function Food({ item, className }: { item: MenuItem; className?: string }) {
   return (
-    <div className={cn('grid place-items-center rounded-2xl', className)} style={{ background: `radial-gradient(circle at 50% 60%, hsl(${item.hue} 95% 88%), hsl(${item.hue} 80% 95%))` }}>
-      {item.emoji}
+    <div className={cn('grid place-items-center overflow-hidden rounded-2xl', className)} style={{ background: `radial-gradient(circle at 50% 60%, hsl(${item.hue} 95% 88%), hsl(${item.hue} 80% 95%))` }}>
+      {item.image ? <img src={mediaSrc(item.image)} alt={item.name} loading="lazy" className="size-full rounded-[inherit] object-cover" /> : item.emoji}
     </div>
   )
 }
@@ -296,15 +311,16 @@ export default function QrApp({ table }: { table: string }) {
   // Internet QR codes carry the outlet id: menu and orders go through the BiteChez server.
   const cloud = useMemo(cloudOutlet, [])
   const local = useMemo(loadOutlet, [])
-  const [remote, setRemote] = useState<{ outlet: { name: string; googleReviewUrl?: string; address?: string }; menu: MenuItem[] } | null>(null)
+  const [remote, setRemote] = useState<{ outlet: { name: string; googleReviewUrl?: string; address?: string }; menu: MenuItem[]; categories?: Category[] } | null>(null)
   const [closed, setClosed] = useState('')
   useEffect(() => {
     if (!cloud) return
     fetchCloudMenu(cloud)
-      .then((r) => setRemote({ outlet: r.outlet, menu: r.menu as MenuItem[] }))
+      .then((r) => setRemote({ outlet: r.outlet, menu: r.menu as MenuItem[], categories: r.categories as Category[] | undefined }))
       .catch((e: Error) => setClosed(e.message))
   }, [cloud])
   const outlet = remote?.outlet ?? local
+  setCategories(remote?.categories ?? (cloud ? seedCategories : loadCategories()))
   const [guest, setGuest] = useState<Guest | null>(() => {
     const p = sessionPhone()
     return p ? findGuest(p) ?? null : null
@@ -349,7 +365,16 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
   const scroller = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (servedByCounter()) fetchMenuFromCounter().then((m) => Array.isArray(m) && m.length && setMenu(m)).catch(() => {})
+    if (servedByCounter())
+      fetchMenuFromCounter()
+        .then((m: (MenuItem & { _cat?: Category })[]) => {
+          if (!Array.isArray(m) || !m.length) return
+          const cats = new Map<string, Category>()
+          for (const x of m) if (x._cat) cats.set(x._cat.id, x._cat)
+          if (cats.size) setCategories([...cats.values()])
+          setMenu(m)
+        })
+        .catch(() => {})
   }, [])
   useEffect(() => {
     try {
@@ -752,7 +777,7 @@ function MenuPage({ table, outlet, guest, menu, qtyOf, add, dec, setPick, reques
                     <div className="flex items-center gap-1.5"><VegDot veg={m.veg} />{m.tag && <Badge tone={m.tag === 'Bestseller' ? 'amber' : 'green'} className="!text-[10px]">{m.tag}</Badge>}</div>
                     <div className="mt-1 text-[15px] leading-snug font-bold">{m.name}</div>
                     <div className="mt-0.5 text-sm font-bold text-ink-700">{inr(m.price)}{m.variants && <span className="ml-1 text-[11px] font-medium text-ink-400">onwards</span>}</div>
-                    <div className="mt-1 line-clamp-2 text-xs text-ink-400">{m.prepMins} min · {categories.find((c) => c.id === m.category)?.name}</div>
+                    <div className="mt-1 line-clamp-2 text-xs text-ink-400">{m.description ? m.description : <>{m.prepMins} min · {categories.find((c) => c.id === m.category)?.name}</>}</div>
                     <button onClick={() => toggleFav(m.id)} className="mt-1.5 flex items-center gap-1 text-[11px] font-bold text-ink-400" aria-label="Favourite">
                       <motion.span animate={{ scale: fav ? [1, 1.35, 1] : 1 }}><Heart size={14} className={fav ? 'fill-rose-500 text-rose-500' : ''} /></motion.span>{fav ? 'Saved' : 'Save'}
                     </button>

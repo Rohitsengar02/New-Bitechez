@@ -153,7 +153,7 @@ export function AccountBanner() {
   if (!online) (msg = <><CloudOff size={14} /> Offline. Billing keeps working; changes sync when the internet is back.</>), (tone = 'bg-ink-800 text-white')
   else if (ann?.active && ann.text) (msg = <><Megaphone size={14} /> {ann.text}</>), (tone = ann.tone === 'warn' ? 'bg-saffron-400 text-ink-900' : ann.tone === 'success' ? 'bg-brand-600 text-white' : 'bg-brand-900 text-white')
   else if (left !== null && left <= 5 && left >= 0)
-    (msg = <><Info size={14} /> {a.status === 'trial' ? 'Free trial' : 'Your plan'} ends in {left} day{left === 1 ? '' : 's'} ({fmtDate(a.status === 'trial' ? a.trialEnds : a.periodEnd)}). <button onClick={() => (location.hash = '/app', window.dispatchEvent(new CustomEvent('bitechez:go', { detail: ['settings', 'plan'] })))} className="font-extrabold underline">Choose a plan</button></>), (tone = 'bg-saffron-400 text-ink-900')
+    (msg = <><Info size={14} /> {a.status === 'trial' ? 'Free trial' : 'Your plan'} ends in {left} day{left === 1 ? '' : 's'} ({fmtDate(a.status === 'trial' ? a.trialEnds : a.periodEnd)}). <button onClick={() => (location.hash = '/app', window.dispatchEvent(new CustomEvent('bitechez:go', { detail: ['subscription'] })))} className="font-extrabold underline">Choose a plan</button></>), (tone = 'bg-saffron-400 text-ink-900')
   if (!msg) return null
   return <div className={cn('flex shrink-0 items-center justify-center gap-1.5 px-3 py-1.5 text-center text-xs font-semibold', tone)}>{msg}</div>
 }

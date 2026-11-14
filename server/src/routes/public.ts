@@ -49,11 +49,13 @@ export default async function publicRoutes(app: FastifyInstance) {
     const o = await outletOpen(outletId)
     return cached(`c:qrmenu:${outletId}`, 20, async () => {
       const menu = await q<{ data: Record<string, unknown> }>("SELECT data FROM sync_docs WHERE outlet_id = $1 AND store = 'pos' AND coll = 'menu' AND NOT deleted", [outletId])
+      const cats = await q<{ data: Record<string, unknown> }>("SELECT data FROM sync_docs WHERE outlet_id = $1 AND store = 'pos' AND coll = 'categories' AND NOT deleted", [outletId])
       const outlet = await one<{ data: Record<string, unknown> }>("SELECT data FROM sync_docs WHERE outlet_id = $1 AND store = 'ops' AND coll = 'outlet' AND NOT deleted LIMIT 1", [outletId])
       const s = (outlet?.data ?? {}) as { name?: string; address?: string; gstRate?: number; googleReviewUrl?: string; qrOrdering?: boolean }
       return {
         outlet: { name: s.name || o.name, address: s.address ?? o.area, gstRate: s.gstRate ?? 5, googleReviewUrl: s.googleReviewUrl ?? '', qrOrdering: s.qrOrdering !== false },
-        menu: menu.map((m) => m.data).filter((m) => m && m.available !== false)
+        menu: menu.map((m) => m.data).filter((m) => m && m.available !== false),
+        categories: cats.map((c) => c.data).filter(Boolean)
       }
     })
   })

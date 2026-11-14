@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Armchair, Users, Clock, Plus, ArrowRightLeft, Merge, Sparkles, CalendarCheck, CreditCard, QrCode, ChefHat, X, Banknote, Smartphone, CircleDot, Ban, Printer, Trash2 } from 'lucide-react'
-import { usePos, totals, tableState, type PayMode } from '@/store/pos'
+import { Armchair, Users, Clock, Plus, Pencil, LayoutGrid, Check, ArrowRightLeft, Merge, Sparkles, CalendarCheck, CreditCard, QrCode, ChefHat, X, Banknote, Smartphone, CircleDot, Ban, Printer, Trash2 } from 'lucide-react'
+import { usePos, totals, tableState, floorNames, type PayMode } from '@/store/pos'
+import { TableEditor, FloorEditor } from './TablesManage'
+import type { DiningTable, Floor } from '@/data/seed'
 import { type TableStatus } from '@/data/seed'
 import { Page, Segmented, Badge, Button, Modal, Drawer, Empty, VegDot, softSpring, spring } from '@/components/ui'
 import { inr, mins, cn } from '@/lib/format'
@@ -21,7 +23,11 @@ export default function Tables() {
   const [voidT, setVoidT] = useState<{ key: string; name: string; qty: number; max: number } | 'order' | null>(null)
   const [reason, setReason] = useState('')
   const [qrOpen, setQrOpen] = useState(false)
-  const floors = useMemo(() => [...new Set(tables.map((t) => t.floor))], [tables])
+  const floorList = usePos((s) => s.floors)
+  const floors = useMemo(() => floorNames(floorList, tables), [floorList, tables])
+  const [manage, setManage] = useState(false)
+  const [editTable, setEditTable] = useState<DiningTable | 'new' | null>(null)
+  const [editFloor, setEditFloor] = useState<Floor | 'new' | null>(null)
   const [floor, setFloor] = useState(floors[0] ?? '')
   useEffect(() => {
     if (floors.length && !floors.includes(floor)) setFloor(floors[0])
@@ -130,11 +136,25 @@ export default function Tables() {
                 </motion.button>
               ))}
             </div>
-            <div className="ml-auto flex items-center gap-2">
-              <Segmented id="floor" value={floor} onChange={(f) => (setFloor(f), setSel(null))} options={floors.map((f) => ({ value: f, label: f, count: all.filter((t) => t.floor === f && t.status === 'occupied').length }))} />
-              <Button onClick={() => setQrOpen(true)}><QrCode size={16} /> <span className="hidden sm:inline">QR codes</span></Button>
+            <div className="ml-auto flex max-w-full items-center gap-2">
+              {floors.length > 0 && <Segmented id="floor" value={floor} onChange={(f) => (setFloor(f), setSel(null))} options={floors.map((f) => ({ value: f, label: f, count: all.filter((t) => t.floor === f && t.status === 'occupied').length }))} />}
+              {!manage && <Button onClick={() => setQrOpen(true)}><QrCode size={16} /> <span className="hidden sm:inline">QR codes</span></Button>}
+              <Button tone={manage ? 'primary' : 'secondary'} aria-label={manage ? 'Done' : 'Edit layout'} onClick={() => (setManage(!manage), setSel(null), setMoveMode(null))}>{manage ? <><Check size={16} /> Done</> : <><LayoutGrid size={16} /> <span className="hidden sm:inline">Edit layout</span></>}</Button>
             </div>
           </div>
+
+          {manage && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-brand-50/70 p-3 text-sm ring-1 ring-brand-100">
+              <span className="mr-auto font-semibold text-brand-800">Tap a table to change its name, seats or shape.</span>
+              {floor && <Button size="sm" onClick={() => setEditFloor(floorList.find((f) => f.name === floor) ?? { id: `virtual:${floor}`, name: floor, sort: floors.indexOf(floor) + 1 })}><Pencil size={14} /> Rename {floor}</Button>}
+              <Button size="sm" onClick={() => setEditFloor('new')}><Plus size={14} /> Add floor</Button>
+              <Button size="sm" tone="primary" disabled={!floors.length} onClick={() => setEditTable('new')}><Plus size={14} /> Add table</Button>
+            </div>
+          )}
+
+          {!floors.length && (
+            <div className="card"><Empty icon={<Armchair size={26} />} title="Set up your floor plan" body="Add a floor or area, then add your tables with their seats and shape." action={<Button tone="primary" onClick={() => (setManage(true), setEditFloor('new'))}><Plus size={16} /> Add first floor</Button>} /></div>
+          )}
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             <AnimatePresence mode="popLayout" initial={false}>
@@ -153,18 +173,19 @@ export default function Tables() {
                     transition={softSpring}
                     whileHover={{ y: -3 }}
                     whileTap={{ scale: 0.97 }}
-                    onClick={() => (moveMode && sel && sel !== t.id ? (moveMode === 'move' ? moveTable(sel, t.id) : mergeTables(sel, t.id), setMoveMode(null), setSel(t.id)) : setSel(t.id))}
-                    className={cn('group relative flex flex-col overflow-hidden rounded-2xl bg-white text-left shadow-(--shadow-card) ring-1 ring-ink-100 transition-shadow hover:shadow-(--shadow-lift)', sel === t.id && 'ring-2 !ring-brand-500', moveMode && sel !== t.id && 'animate-pulse')}
+                    onClick={() => (manage ? setEditTable(t) : moveMode && sel && sel !== t.id ? (moveMode === 'move' ? moveTable(sel, t.id) : mergeTables(sel, t.id), setMoveMode(null), setSel(t.id)) : setSel(t.id))}
+                    className={cn('group relative flex flex-col overflow-hidden rounded-2xl bg-white text-left shadow-(--shadow-card) ring-1 ring-ink-100 transition-shadow hover:shadow-(--shadow-lift)', sel === t.id && !manage && 'ring-2 !ring-brand-500', moveMode && sel !== t.id && 'animate-pulse', manage && 'ring-2 ring-dashed !ring-brand-300')}
                   >
                     <div className={cn('relative h-28 px-2 pt-2 sm:h-32', st.card)}>
                       <div className="h-full transition-transform duration-300 group-hover:scale-[1.04]">
-                        <TableArt seats={t.seats} status={t.status} guests={t.order?.guests} name={t.name} />
+                        <TableArt seats={t.seats} status={t.status} guests={t.order?.guests} name={t.name} shape={t.shape} />
                       </div>
                       <span className="absolute top-2.5 right-2.5 flex size-2.5">
                         {t.status === 'occupied' && <span className={cn('absolute inline-flex size-full animate-ping rounded-full opacity-60', st.dot)} />}
                         <span className={cn('relative inline-flex size-2.5 rounded-full', st.dot)} />
                       </span>
-                      {qrTables.has(t.id) && (
+                      {manage && <span className="absolute top-2 left-2 grid size-7 place-items-center rounded-full bg-white text-brand-600 shadow ring-1 ring-brand-200"><Pencil size={13} /></span>}
+                      {qrTables.has(t.id) && !manage && (
                         <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-ink-900 px-2 py-0.5 text-[10px] font-bold text-white shadow-lg"><QrCode size={11} /> QR</span>
                       )}
                     </div>
@@ -191,8 +212,16 @@ export default function Tables() {
                   </motion.button>
                 )
               })}
+              {manage && floor && (
+                <motion.button layout key="__add" initial={{ opacity: 0 }} animate={{ opacity: 1 }} onClick={() => setEditTable('new')} className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-200 bg-white/60 text-sm font-bold text-brand-600 hover:bg-brand-50">
+                  <Plus size={22} /> Add table
+                </motion.button>
+              )}
             </AnimatePresence>
           </div>
+          {!manage && floors.length > 0 && !list.length && filter === 'all' && (
+            <div className="card mt-3"><Empty icon={<Armchair size={26} />} title={`No tables on ${floor} yet`} action={<Button tone="primary" onClick={() => (setManage(true), setEditTable('new'))}><Plus size={16} /> Add table</Button>} /></div>
+          )}
 
           <AnimatePresence>
             {moveMode && (
@@ -218,6 +247,8 @@ export default function Tables() {
         <Drawer open={!!selected && !moveMode} onClose={() => setSel(null)}>{detail}</Drawer>
       )}
 
+      <TableEditor table={editTable} floor={floor} floors={floors} onClose={() => setEditTable(null)} />
+      <FloorEditor floor={editFloor} onClose={() => setEditFloor(null)} onSaved={(n) => setFloor(n)} />
       <TableQrModal open={qrOpen} onClose={() => setQrOpen(false)} tables={tables} />
 
       <Modal open={!!voidT && !!selected?.order} onClose={() => setVoidT(null)} title={voidT === 'order' ? `Cancel order on ${selected?.name}` : `Void ${voidT?.name ?? ''}`}>

@@ -1,12 +1,18 @@
 // Demo data for a fresh install. On Day 4 this moves into the local SQLite database
 // and is only used to seed an empty outlet.
 
-export type CategoryId = 'starters' | 'mains' | 'breads' | 'rice' | 'beverages' | 'desserts'
+/** Category ids: the sample menu uses fixed ids, a restaurant's own categories get generated ones. */
+export type CategoryId = string
+
+export type Station = 'Tandoor' | 'Main' | 'Bar' | 'Dessert'
 
 export interface Category {
   id: CategoryId
   name: string
   emoji: string
+  /** Kitchen station its KOTs go to. */
+  station?: Station
+  sort?: number
 }
 
 export interface Variant {
@@ -29,6 +35,9 @@ export interface MenuItem {
   price: number
   veg: boolean
   emoji: string
+  /** Photo of the dish (an uploaded image URL, or a data: URL in the offline demo). Shown instead of the emoji. */
+  image?: string
+  description?: string
   hue: number // tile background hue
   tag?: 'Bestseller' | 'Popular' | 'New' | 'Chef special'
   variants?: Variant[]
@@ -39,12 +48,12 @@ export interface MenuItem {
 }
 
 export const categories: Category[] = [
-  { id: 'starters', name: 'Starters', emoji: '🍢' },
-  { id: 'mains', name: 'Main Course', emoji: '🍛' },
-  { id: 'breads', name: 'Tandoori Breads', emoji: '🫓' },
-  { id: 'rice', name: 'Rice & Biryani', emoji: '🍚' },
-  { id: 'beverages', name: 'Beverages', emoji: '🥤' },
-  { id: 'desserts', name: 'Desserts', emoji: '🍨' }
+  { id: 'starters', name: 'Starters', emoji: '🍢', station: 'Tandoor', sort: 1 },
+  { id: 'mains', name: 'Main Course', emoji: '🍛', station: 'Main', sort: 2 },
+  { id: 'breads', name: 'Tandoori Breads', emoji: '🫓', station: 'Tandoor', sort: 3 },
+  { id: 'rice', name: 'Rice & Biryani', emoji: '🍚', station: 'Main', sort: 4 },
+  { id: 'beverages', name: 'Beverages', emoji: '🥤', station: 'Bar', sort: 5 },
+  { id: 'desserts', name: 'Desserts', emoji: '🍨', station: 'Dessert', sort: 6 }
 ]
 
 const half = (full: number): Variant[] => [
@@ -92,15 +101,26 @@ export const menu: MenuItem[] = [
 
 export type TableStatus = 'available' | 'occupied' | 'reserved' | 'cleaning'
 
+export type TableShape = 'round' | 'square' | 'long' | 'booth'
+
 export interface DiningTable {
   id: string
   name: string
   floor: string
   seats: number
   status: TableStatus
+  /** Drawn shape. Without one: round up to 4 seats, long above. */
+  shape?: TableShape
+}
+
+export interface Floor {
+  id: string
+  name: string
+  sort: number
 }
 
 export const floors = ['Floor 1', 'Floor 2', 'Rooftop']
+export const seedFloors: Floor[] = floors.map((name, i) => ({ id: `fl${i + 1}`, name, sort: i + 1 }))
 
 export const tables: DiningTable[] = [
   ...Array.from({ length: 10 }, (_, i) => ({ id: `T${i + 1}`, name: `T${i + 1}`, floor: 'Floor 1', seats: [2, 4, 4, 6, 2, 4, 8, 4, 2, 6][i], status: 'available' as TableStatus })),
@@ -125,6 +145,10 @@ export interface Staff {
   name: string
   role: 'Owner' | 'Manager' | 'Cashier' | 'Captain' | 'Chef'
   initials: string
+  /** Custom permissions for this person. Without them the role's defaults apply. */
+  perms?: string[]
+  /** Custom screens for this person ('all' or a list). Without them the role's defaults apply. */
+  screens?: string[] | 'all'
 }
 
 export const staff: Staff[] = [

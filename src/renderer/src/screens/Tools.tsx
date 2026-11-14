@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Star, Clock4, UserCog, CalendarCheck, Wallet, FileBarChart, Boxes, Truck, ClipboardEdit, ChefHat, BarChart3, Receipt, Percent, Users, Megaphone,
-  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, type LucideIcon
+  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, type LucideIcon
 } from 'lucide-react'
 import { usePos, type ScreenId } from '@/store/pos'
 import { Page, Badge, Button, Modal, inputCls } from '@/components/ui'
@@ -20,6 +20,16 @@ interface Tool {
 }
 
 const groups: { name: string; color: string; tools: Tool[] }[] = [
+  {
+    name: 'Account',
+    color: 'amber',
+    tools: [
+      { id: 'sub', name: 'Subscription & plan', desc: 'Upgrade, renew and payments', icon: Crown, screen: 'subscription', isNew: true },
+      { id: 'team', name: 'Team & PINs', desc: 'Members, roles and permissions', icon: UserCog, screen: 'staff' },
+      { id: 'menuedit', name: 'Menu & categories', desc: 'Items, photos and prices', icon: UtensilsCrossed, screen: 'menu' },
+      { id: 'layout', name: 'Floors & tables', desc: 'Add floors, tables and shapes', icon: Armchair, screen: 'tables' }
+    ]
+  },
   {
     name: 'Operations',
     color: 'brand',

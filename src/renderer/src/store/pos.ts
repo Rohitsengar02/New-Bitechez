@@ -5,6 +5,10 @@ import { can, canSee, type Perm } from '@/lib/roles'
 import {
   menu as seedMenu,
   tables as seedTables,
+  categories as seedCategories,
+  seedFloors,
+  type Category,
+  type Floor,
   outlets,
   staff,
   GST_RATE,
@@ -45,6 +49,7 @@ export type ScreenId =
   | 'drawer'
   | 'settings'
   | 'ai'
+  | 'subscription'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
 export type PayMode = 'Cash' | 'UPI' | 'Card'
@@ -118,7 +123,8 @@ export function finYear(d = new Date()) {
 }
 
 export type KotStatus = 'new' | 'preparing' | 'ready' | 'served'
-export type Station = 'Tandoor' | 'Main' | 'Bar' | 'Dessert'
+export type { Station } from '@/data/seed'
+import type { Station } from '@/data/seed'
 
 export interface Kot {
   id: string
@@ -162,8 +168,21 @@ export function totals(lines: Line[], discountPct = 0) {
   return { subtotal, discount, gst, total, count: lines.reduce((s, l) => s + l.qty, 0) }
 }
 
-const stationFor = (cat: string): Station =>
+const legacyStation = (cat: string): Station =>
   cat === 'starters' || cat === 'breads' ? 'Tandoor' : cat === 'beverages' ? 'Bar' : cat === 'desserts' ? 'Dessert' : 'Main'
+/** Kitchen station for a category: the one set on the category, else a guess from the sample ids. */
+// The live categories, kept in step with the store below (the demo history is built before the store exists).
+let liveCats: Category[] = seedCategories
+const stationFor = (cat: string): Station => liveCats.find((c) => c.id === cat)?.station ?? legacyStation(cat)
+
+/** Categories in display order. */
+export const sortedCategories = (list: Category[]) => [...list].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
+/** Floors in display order, plus any floor a table names that has no entry yet. */
+export function floorNames(floors: Floor[], tables: { floor: string }[]) {
+  const names = [...new Set([...floors].sort((a, b) => a.sort - b.sort).map((f) => f.name))]
+  for (const t of tables) if (t.floor && !names.includes(t.floor)) names.push(t.floor)
+  return names
+}
 
 const emptyDraft = (channel: Channel = 'Dine In'): Draft => ({
   id: newId('d'),
@@ -271,6 +290,8 @@ interface PosState {
   paletteOpen: boolean
 
   menu: MenuItem[]
+  categories: Category[]
+  floors: Floor[]
   favourites: string[]
   tables: (DiningTable & { reservedFor?: string })[]
   orders: Order[]
@@ -341,6 +362,15 @@ interface PosState {
   // menu
   updateItem: (id: string, p: Partial<MenuItem>) => void
   addMenuItem: (item: MenuItem) => void
+  removeMenuItem: (id: string) => void
+  upsertCategory: (c: Category) => void
+  removeCategory: (id: string) => void
+
+  // floors and tables
+  upsertFloor: (f: Floor) => void
+  removeFloor: (id: string) => void
+  upsertTable: (t: DiningTable) => void
+  removeTable: (id: string) => void
 
   // printers
   updatePrinter: (id: string, p: Partial<Printer>) => void
@@ -368,6 +398,8 @@ export const usePos = create<PosState>()(
   paletteOpen: false,
 
   menu: seedMenu,
+  categories: seedCategories,
+  floors: seedFloors,
   favourites: ['m1', 'm6', 'm15'],
   tables: seedTables.map((t) => (t.id === 'T6' || t.id === 'R3' ? { ...t, status: 'reserved' as TableStatus, reservedFor: t.id === 'T6' ? 'Mehta · 8:30 PM' : 'Kapoor · 9:00 PM' } : t.id === 'T1' || t.id === 'F7' ? { ...t, status: 'cleaning' as TableStatus } : t)),
   orders: history.orders,
@@ -401,7 +433,7 @@ export const usePos = create<PosState>()(
   requestApproval: (perm, reason) => {
     const s = get()
     const me = staff.find((x) => x.id === s.staffId)!
-    if (can(me.role, perm)) return Promise.resolve(me.name)
+    if (can(me, perm)) return Promise.resolve(me.name)
     return new Promise((resolve) => set({ approval: { perm, reason, resolve } }))
   },
   resolveApproval: (approver) => {
@@ -447,7 +479,7 @@ export const usePos = create<PosState>()(
 
   go: (screen, tab) => {
     const me = staff.find((x) => x.id === get().staffId)!
-    if (!canSee(me.role, screen)) return get().toast({ title: `${me.role}s can't open this screen`, body: 'Ask a manager to switch staff', tone: 'warn' })
+    if (!canSee(me, screen)) return get().toast({ title: `${me.role}s can't open this screen`, body: 'Ask a manager to switch staff', tone: 'warn' })
     set({ screen, tab, paletteOpen: false })
   },
   setOutlet: (outletId) => set({ outletId }),
@@ -460,7 +492,7 @@ export const usePos = create<PosState>()(
   lock: () => set({ locked: true }),
   unlock: (staffId) => {
     const me = staff.find((x) => x.id === staffId)!
-    const screen = canSee(me.role, get().screen) ? get().screen : me.role === 'Chef' ? 'kitchen' : 'pos'
+    const screen = canSee(me, get().screen) ? get().screen : me.role === 'Chef' ? 'kitchen' : 'pos'
     set({ locked: false, staffId, screen })
     get().log('Login', `${me.name} (${me.role}) unlocked the terminal`, me.name)
   },
@@ -634,7 +666,63 @@ export const usePos = create<PosState>()(
     queueSync('menu.update', { id, ...p })
     get().refreshSync()
   },
-  addMenuItem: (item) => set((s) => ({ menu: [...s.menu, item] })),
+  addMenuItem: (item) => {
+    set((s) => ({ menu: [...s.menu, item] }))
+    get().log('Menu item added', `${item.name} at ₹${item.price}`)
+  },
+  removeMenuItem: (id) => {
+    const old = get().menu.find((m) => m.id === id)
+    set((s) => ({ menu: s.menu.filter((m) => m.id !== id), favourites: s.favourites.filter((f) => f !== id) }))
+    if (old) get().log('Menu item deleted', old.name)
+  },
+  upsertCategory: (c) => {
+    const old = get().categories.find((x) => x.id === c.id)
+    set((s) => ({ categories: old ? s.categories.map((x) => (x.id === c.id ? c : x)) : [...s.categories, { ...c, sort: c.sort ?? Math.max(0, ...s.categories.map((x) => x.sort ?? 0)) + 1 }] }))
+    get().log(old ? 'Category updated' : 'Category added', c.name)
+  },
+  removeCategory: (id) => {
+    const old = get().categories.find((x) => x.id === id)
+    set((s) => ({ categories: s.categories.filter((x) => x.id !== id) }))
+    if (old) get().log('Category deleted', old.name)
+  },
+
+  upsertFloor: (f) => {
+    // A floor that only exists because tables name it has a 'virtual:<name>' id until it is saved.
+    if (f.id.startsWith('virtual:')) {
+      const oldName = f.id.slice(8)
+      f = { ...f, id: newId('fl') }
+      set((s) => ({ floors: [...s.floors, f], tables: s.tables.map((t) => (t.floor === oldName ? { ...t, floor: f.name } : t)) }))
+      get().log('Floor updated', `${oldName} → ${f.name}`)
+      return
+    }
+    const old = get().floors.find((x) => x.id === f.id)
+    // The first real floor also saves the floors that so far only existed through table names, so they keep their place.
+    const implied = old ? [] : floorNames([], get().tables).filter((n) => !get().floors.some((x) => x.name === n) && n !== f.name)
+    const base = implied.length ? [...get().floors, ...implied.map((name, i) => ({ id: newId('fl'), name, sort: i + 1 }))] : get().floors
+    if (!old && implied.length) f = { ...f, sort: Math.max(f.sort, base.length) }
+    set((s) => ({
+      floors: old ? s.floors.map((x) => (x.id === f.id ? f : x)) : [...base, f],
+      // Tables keep the floor's name, so a rename moves them along.
+      tables: old && old.name !== f.name ? s.tables.map((t) => (t.floor === old.name ? { ...t, floor: f.name } : t)) : s.tables
+    }))
+    get().log(old ? 'Floor updated' : 'Floor added', old && old.name !== f.name ? `${old.name} → ${f.name}` : f.name)
+  },
+  removeFloor: (id) => {
+    const old = id.startsWith('virtual:') ? { id, name: id.slice(8), sort: 0 } : get().floors.find((x) => x.id === id)
+    if (!old) return
+    set((s) => ({ floors: s.floors.filter((x) => x.id !== id), tables: s.tables.filter((t) => t.floor !== old.name) }))
+    get().log('Floor deleted', old.name)
+  },
+  upsertTable: (t) => {
+    const old = get().tables.find((x) => x.id === t.id)
+    set((s) => ({ tables: old ? s.tables.map((x) => (x.id === t.id ? { ...x, ...t, status: x.status } : x)) : [...s.tables, t] }))
+    get().log(old ? 'Table updated' : 'Table added', `${t.name} · ${t.floor} · ${t.seats} seats`)
+  },
+  removeTable: (id) => {
+    const old = get().tables.find((x) => x.id === id)
+    set((s) => ({ tables: s.tables.filter((x) => x.id !== id) }))
+    if (old) get().log('Table deleted', `${old.name} · ${old.floor}`)
+  },
 
   updatePrinter: (id, p) => set((s) => ({ printers: s.printers.map((x) => (x.id === id ? { ...x, ...p } : x)) })),
 
@@ -717,16 +805,30 @@ export const usePos = create<PosState>()(
     {
       // Saved on this device so a refresh or power cut never loses bills, tables or KOTs.
       name: 'bitechez-pos',
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => appStorage),
+      // v1 had fixed categories and floors. Keep the ones the saved menu and tables use, so a real
+      // restaurant does not suddenly get the sample categories.
+      migrate: (old: any, v) => {
+        if (v < 2 && old) {
+          const used = new Set<string>((old.menu ?? []).map((m: MenuItem) => m.category))
+          old.categories = seedCategories.filter((c) => used.has(c.id))
+          const names: string[] = [...new Set<string>((old.tables ?? []).map((t: DiningTable) => t.floor))]
+          old.floors = names.map((name, i) => ({ id: newId('fl'), name, sort: i + 1 }))
+        }
+        return old
+      },
       partialize: (s) => ({
-        outletId: s.outletId, staffId: s.staffId, menu: s.menu, favourites: s.favourites, tables: s.tables, orders: s.orders, kots: s.kots,
+        outletId: s.outletId, staffId: s.staffId, menu: s.menu, categories: s.categories, floors: s.floors, favourites: s.favourites, tables: s.tables, orders: s.orders, kots: s.kots,
         draft: s.draft, held: s.held, customers: s.customers, requests: s.requests, printers: s.printers, shifts: s.shifts,
         nextNo: s.nextNo, nextKot: s.nextKot, storeOnline: s.storeOnline, terminalId: s.terminalId, billSeq: s.billSeq, audit: s.audit
       })
     }
   )
 )
+
+liveCats = usePos.getState().categories
+usePos.subscribe((s) => (liveCats = s.categories))
 
 // ---------- selectors ----------
 

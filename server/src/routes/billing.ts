@@ -123,6 +123,22 @@ export default async function billingRoutes(app: FastifyInstance) {
     return { gateway: 'cashfree', mode: config.cashfree.env, orderId: order.order_id, paymentSessionId: order.payment_session_id, paymentId: p!.id, price, plan: { id: plan.id, name: plan.name } }
   })
 
+  /** Owner moves the restaurant to a free plan. Any paid time left is given up, so the app asks first. */
+  app.post('/api/billing/free', async (req) => {
+    const user = await requireUser(req)
+    if (user.role !== 'owner') throw new HttpError(403, 'forbidden', 'Only the owner can change the plan')
+    const b = parse(z.object({ planId: z.string() }), req.body)
+    const plan = await planById(b.planId)
+    if (!plan || plan.archived || !plan.is_public || plan.price_monthly > 0) throw bad('That plan is not a free plan')
+    const r = await one<{ status: string; plan_id: string }>('SELECT status, plan_id FROM restaurants WHERE id = $1', [user.restaurantId])
+    if (!r) throw bad('Restaurant not found')
+    if (r.status === 'suspended' || r.status === 'cancelled') throw new HttpError(403, 'forbidden', 'This account is not active. Contact BiteChez support.')
+    await q("UPDATE restaurants SET plan_id = $2, status = 'active', current_period_end = NULL, updated_at = now() WHERE id = $1", [user.restaurantId, plan.id])
+    await bustRestaurant(user.restaurantId)
+    await audit(null, { actorType: 'user', actorId: user.id, actorName: user.name, restaurantId: user.restaurantId, action: 'plan.free', target: plan.id, detail: { from: r.plan_id }, ip: req.ip })
+    return { ok: true }
+  })
+
   /** Called by the app after the checkout closes. Status comes from Cashfree, not from the browser. */
   app.post('/api/billing/verify', async (req) => {
     const user = await requireUser(req)

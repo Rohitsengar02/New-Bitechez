@@ -1,10 +1,12 @@
 import { Activity, Suspense, lazy, useEffect, type ComponentType } from 'react'
+import { useDirectory } from '@/store/directory'
 import { usePos, type ScreenId } from '@/store/pos'
 import { nav } from '@/components/nav'
 import { Header, NavTabs, BottomBar, CommandPalette, Toasts, PinLock } from '@/components/Shell'
 import Dashboard from '@/screens/Dashboard'
 import Pos from '@/screens/Pos'
 const Tables = lazy(() => import('@/screens/Tables'))
+const Subscription = lazy(() => import('@/screens/Subscription'))
 const Kitchen = lazy(() => import('@/screens/Kitchen'))
 const Orders = lazy(() => import('@/screens/Orders'))
 const Requests = lazy(() => import('@/screens/Requests'))
@@ -51,14 +53,16 @@ const screens: Record<ScreenId, ComponentType> = {
   attendance: Attendance,
   drawer: Drawer,
   settings: Settings,
-  ai: Ai
+  ai: Ai,
+  subscription: Subscription
 }
 
 if (typeof window !== 'undefined') (window as unknown as { __go: (s: ScreenId) => void }).__go = (s) => usePos.getState().go(s)
 
 export default function App() {
   const screen = usePos((s) => s.screen)
-  const role = usePos((s) => staffList.find((x) => x.id === s.staffId)?.role ?? 'Owner')
+  const role = usePos((s) => staffList.find((x) => x.id === s.staffId) ?? ('Owner' as const))
+  useDirectory((d) => d.staff) // re-check screens when someone's permissions change
 
   useEffect(() => usePos.getState().refreshSync(), [])
 
@@ -90,10 +94,12 @@ export default function App() {
       publishStatus(map)
     }
     push(usePos.getState())
-    publishMenu(usePos.getState().menu)
+    // Guests on the LAN QR page get each item's category with it, so their menu shows the same sections.
+    const menuForGuests = (s: ReturnType<typeof usePos.getState>) => s.menu.map((m) => ({ ...m, _cat: s.categories.find((c) => c.id === m.category) }))
+    publishMenu(menuForGuests(usePos.getState()))
     const unsub = usePos.subscribe((s, prev) => {
       if (s.kots !== prev.kots || s.orders !== prev.orders) push(s)
-      if (s.menu !== prev.menu) publishMenu(s.menu)
+      if (s.menu !== prev.menu || s.categories !== prev.categories) publishMenu(menuForGuests(s))
     })
     const stopAuto = startAutomations()
     return () => (off(), unsub(), stopAuto())

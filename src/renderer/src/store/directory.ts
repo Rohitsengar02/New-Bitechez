@@ -29,7 +29,7 @@ const sampleStaff = staffList.map((x) => ({ ...x }))
 /** Screens that read the plain `staff` list from data/seed see the live directory (or the sample team in the demo). */
 function mirror(list: StaffMember[]) {
   if (!list.length) return void staffList.splice(0, staffList.length, ...sampleStaff.map((x) => ({ ...x })))
-  staffList.splice(0, staffList.length, ...list.filter((m) => m.active).map(({ id, name, role, initials }) => ({ id, name, role, initials })))
+  staffList.splice(0, staffList.length, ...list.filter((m) => m.active).map(({ id, name, role, initials, perms, screens }) => ({ id, name, role, initials, perms, screens })))
 }
 
 export const useDirectory = create<State>()(
