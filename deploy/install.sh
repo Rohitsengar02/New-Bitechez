@@ -37,10 +37,10 @@ OPENWA_API_KEY=$(rnd 24)
 OPENWA_WEBHOOK_SECRET=$(rnd 24)
 OPENWA_PEPPER=$(rnd 24)
 # OPENWA_ENGINE=baileys        # or whatsapp-web.js (heavier, about 300 MB per linked number)
-# Razorpay (Dashboard > Account & Settings > API keys, and Webhooks):
-RAZORPAY_KEY_ID=
-RAZORPAY_KEY_SECRET=
-RAZORPAY_WEBHOOK_SECRET=
+# Cashfree Payments (Dashboard > Developers > API keys). sandbox for test keys, production for live:
+CASHFREE_APP_ID=
+CASHFREE_SECRET_KEY=
+CASHFREE_ENV=production
 # Only if the website is also hosted somewhere else (for example Vercel), its address:
 # CORS_ORIGINS=https://your-site.vercel.app
 ENV

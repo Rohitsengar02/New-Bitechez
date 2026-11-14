@@ -21,7 +21,7 @@ export const config = {
   production: env.NODE_ENV === 'production',
   port: num('PORT', 8080),
   host: env.HOST ?? '0.0.0.0',
-  /** Public URL of this API, used for webhooks from OpenWA and Razorpay. */
+  /** Public URL of this API, used for webhooks from OpenWA and Cashfree. */
   publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:8080').replace(/\/$/, ''),
   /** Comma separated list of web origins allowed to call the API (the site, the admin panel). */
   corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
@@ -43,10 +43,14 @@ export const config = {
     /** URL OpenWA uses to reach this API (inside Docker this is the service name). */
     callbackUrl: (env.OPENWA_CALLBACK_URL || env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:8080').replace(/\/$/, '')
   },
-  razorpay: {
-    keyId: env.RAZORPAY_KEY_ID ?? '',
-    keySecret: env.RAZORPAY_KEY_SECRET ?? '',
-    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? ''
+  /** Cashfree Payment Gateway (Developers > API keys). Webhooks are signed with the same secret key. */
+  cashfree: {
+    appId: env.CASHFREE_APP_ID ?? '',
+    secretKey: env.CASHFREE_SECRET_KEY ?? '',
+    /** 'production' for real money, 'sandbox' for test keys. */
+    env: (env.CASHFREE_ENV === 'sandbox' ? 'sandbox' : 'production') as 'sandbox' | 'production',
+    /** Only for tests: point the API at a mock server. */
+    apiUrl: env.CASHFREE_API_URL ?? ''
   },
   /** Folder with the built web app (landing, POS, guest QR, admin). Served on the same domain. */
   webDir: env.WEB_DIR ?? '',

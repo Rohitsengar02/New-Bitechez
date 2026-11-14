@@ -25,7 +25,7 @@ export async function buildApp() {
     bodyLimit: 2 * 1024 * 1024
   })
 
-  // Keep the raw body: webhooks from OpenWA and Razorpay are signed over the exact bytes.
+  // Keep the raw body: webhooks from OpenWA and Cashfree are signed over the exact bytes.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
     ;(req as unknown as { rawBody: string }).rawBody = body as string
     try {

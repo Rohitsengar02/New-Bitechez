@@ -5,10 +5,11 @@ import { q, one, tx } from '../db.js'
 import { config } from '../config.js'
 import { parse, bad, unauthorized, HttpError } from '../lib/http.js'
 import { requireUser } from '../lib/auth.js'
-import { hmac, safeEqual } from '../lib/security.js'
+import { createHmac } from 'node:crypto'
+import { safeEqual } from '../lib/security.js'
 import { planById, settings, bustRestaurant, audit } from '../lib/platform.js'
 
-const razorpayOn = () => !!(config.razorpay.keyId && config.razorpay.keySecret)
+const cashfreeOn = () => !!(config.cashfree.appId && config.cashfree.secretKey)
 
 export function priceFor(plan: { price_monthly: number; price_yearly: number }, cycle: 'monthly' | 'yearly', gstPct: number) {
   const base = cycle === 'yearly' ? plan.price_yearly : plan.price_monthly
@@ -17,7 +18,7 @@ export function priceFor(plan: { price_monthly: number; price_yearly: number }, 
 }
 
 /** Marks a payment paid and moves the restaurant's plan period forward. Safe to call twice. */
-export async function activatePayment(c: pg.PoolClient, paymentId: string, extra: { razorpayPaymentId?: string; actor: string }) {
+export async function activatePayment(c: pg.PoolClient, paymentId: string, extra: { gatewayPaymentId?: string; actor: string }) {
   const p = await one('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [paymentId], c)
   if (!p || p.status === 'paid') return p
   const r = await one('SELECT id, status, current_period_end FROM restaurants WHERE id = $1 FOR UPDATE', [p.restaurant_id], c)
@@ -25,7 +26,7 @@ export async function activatePayment(c: pg.PoolClient, paymentId: string, extra
   const to = new Date(from)
   if (p.cycle === 'yearly') to.setFullYear(to.getFullYear() + 1)
   else to.setMonth(to.getMonth() + 1)
-  await q("UPDATE payments SET status = 'paid', paid_at = now(), razorpay_payment_id = COALESCE($2, razorpay_payment_id), period_start = $3, period_end = $4 WHERE id = $1", [paymentId, extra.razorpayPaymentId ?? null, from, to], c)
+  await q("UPDATE payments SET status = 'paid', paid_at = now(), gateway_payment_id = COALESCE($2, gateway_payment_id), period_start = $3, period_end = $4 WHERE id = $1", [paymentId, extra.gatewayPaymentId ?? null, from, to], c)
   // An admin suspension stays in place even after a payment; everything else becomes active.
   await q(
     `UPDATE restaurants SET plan_id = $2, billing_cycle = $3, current_period_end = $4,
@@ -38,61 +39,108 @@ export async function activatePayment(c: pg.PoolClient, paymentId: string, extra
   return p
 }
 
-async function rzp<T>(path: string, body: unknown): Promise<T> {
-  const r = await fetch(`https://api.razorpay.com/v1${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${Buffer.from(`${config.razorpay.keyId}:${config.razorpay.keySecret}`).toString('base64')}` },
-    body: JSON.stringify(body)
-  })
-  const data = (await r.json()) as T & { error?: { description?: string } }
-  if (!r.ok) throw new HttpError(502, 'payment_gateway', data.error?.description ?? 'Payment gateway error')
+const cfBase = () => config.cashfree.apiUrl || (config.cashfree.env === 'sandbox' ? 'https://sandbox.cashfree.com/pg' : 'https://api.cashfree.com/pg')
+
+/** Cashfree PG REST API (version 2023-08-01). */
+async function cf<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  let r: Response
+  try {
+    r = await fetch(`${cfBase()}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-version': '2023-08-01',
+        'x-client-id': config.cashfree.appId,
+        'x-client-secret': config.cashfree.secretKey
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(20_000)
+    })
+  } catch {
+    throw new HttpError(502, 'payment_gateway', 'Could not reach Cashfree. Please try again.')
+  }
+  const data = (await r.json().catch(() => ({}))) as T & { message?: string }
+  if (!r.ok) throw new HttpError(502, 'payment_gateway', data.message ?? 'Payment gateway error')
   return data
+}
+
+type CfOrder = { order_id: string; order_status: 'ACTIVE' | 'PAID' | 'EXPIRED' | 'TERMINATED' | 'TERMINATION_REQUESTED'; payment_session_id: string; order_amount: number }
+type CfPayment = { cf_payment_id: number | string; payment_status: string }
+
+/** Asks Cashfree for the order's real status and activates the plan when it is paid. The browser is never trusted. */
+async function settle(orderId: string, actor: string) {
+  const p = await one<{ id: string; status: string; amount: number }>('SELECT id, status, amount FROM payments WHERE gateway_order_id = $1', [orderId])
+  if (!p) return { status: 'unknown' as const }
+  if (p.status === 'paid') return { status: 'paid' as const }
+  const o = await cf<CfOrder>('GET', `/orders/${encodeURIComponent(orderId)}`)
+  if (o.order_status === 'PAID') {
+    if (Math.round(Number(o.order_amount)) !== p.amount) throw new HttpError(409, 'amount_mismatch', 'Paid amount does not match the plan price. Contact BiteChez support.')
+    const pays = await cf<CfPayment[]>('GET', `/orders/${encodeURIComponent(orderId)}/payments`).catch(() => [] as CfPayment[])
+    const ok = pays.find((x) => x.payment_status === 'SUCCESS')
+    await tx((c) => activatePayment(c, p.id, { gatewayPaymentId: ok ? String(ok.cf_payment_id) : undefined, actor }))
+    return { status: 'paid' as const }
+  }
+  if (o.order_status === 'EXPIRED' || o.order_status === 'TERMINATED') {
+    await q("UPDATE payments SET status = 'failed' WHERE id = $1 AND status = 'pending'", [p.id])
+    return { status: 'failed' as const }
+  }
+  return { status: 'pending' as const }
+}
+
+/** Cashfree signs webhooks as base64(HMAC-SHA256(timestamp + raw body, secret key)). */
+export function cashfreeSignature(timestamp: string, raw: string, secret = config.cashfree.secretKey) {
+  return createHmac('sha256', secret).update(timestamp + raw).digest('base64')
 }
 
 export default async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing', async (req) => {
     const user = await requireUser(req)
     const payments = await q('SELECT id, plan_id, cycle, amount, status, method, period_start, period_end, created_at, paid_at FROM payments WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT 50', [user.restaurantId])
-    return { razorpay: razorpayOn(), keyId: config.razorpay.keyId || null, payments }
+    return { gateway: 'cashfree', enabled: cashfreeOn(), mode: config.cashfree.env, payments }
   })
 
-  /** Starts a Razorpay payment for a plan. The app opens Razorpay Checkout with the returned order. */
+  /** Creates a Cashfree order for a plan. The app opens Cashfree Checkout with the returned session id. */
   app.post('/api/billing/checkout', async (req) => {
     const user = await requireUser(req)
-    if (!razorpayOn()) throw new HttpError(503, 'payments_off', 'Online payment is not set up yet. Contact BiteChez to renew.')
+    if (!cashfreeOn()) throw new HttpError(503, 'payments_off', 'Online payment is not set up yet. Contact BiteChez to renew.')
     const b = parse(z.object({ planId: z.string(), cycle: z.enum(['monthly', 'yearly']) }), req.body)
     const plan = await planById(b.planId)
     if (!plan || plan.archived) throw bad('That plan is not available')
     const price = priceFor(plan, b.cycle, (await settings()).gstOnSubscription ?? 18)
     if (price.total <= 0) throw bad('This plan is free. No payment needed.')
-    const p = await one<{ id: string }>("INSERT INTO payments (restaurant_id, plan_id, cycle, amount, method, created_by) VALUES ($1,$2,$3,$4,'razorpay',$5) RETURNING id", [user.restaurantId, plan.id, b.cycle, price.total, user.id])
-    const order = await rzp<{ id: string; amount: number; currency: string }>('/orders', { amount: price.total * 100, currency: 'INR', receipt: p!.id, notes: { restaurant: user.restaurantId, plan: plan.id, cycle: b.cycle } })
-    await q('UPDATE payments SET razorpay_order_id = $2 WHERE id = $1', [p!.id, order.id])
-    return { keyId: config.razorpay.keyId, orderId: order.id, amount: order.amount, currency: order.currency, paymentId: p!.id, price, plan: { id: plan.id, name: plan.name }, prefill: { name: user.name, email: user.email, contact: user.mobile } }
+    const p = await one<{ id: string }>("INSERT INTO payments (restaurant_id, plan_id, cycle, amount, method, created_by) VALUES ($1,$2,$3,$4,'cashfree',$5) RETURNING id", [user.restaurantId, plan.id, b.cycle, price.total, user.id])
+    const orderId = `bc_${p!.id.replace(/-/g, '')}`
+    const order = await cf<CfOrder>('POST', '/orders', {
+      order_id: orderId,
+      order_amount: price.total,
+      order_currency: 'INR',
+      customer_details: { customer_id: `u_${user.id.replace(/-/g, '')}`, customer_name: user.name, customer_email: user.email || undefined, customer_phone: user.mobile },
+      order_meta: { notify_url: `${config.publicUrl}/api/billing/webhook` },
+      order_note: `${plan.name} plan, ${b.cycle}`,
+      order_tags: { restaurant: user.restaurantId, plan: plan.id, cycle: b.cycle }
+    })
+    await q('UPDATE payments SET gateway_order_id = $2 WHERE id = $1', [p!.id, order.order_id])
+    return { gateway: 'cashfree', mode: config.cashfree.env, orderId: order.order_id, paymentSessionId: order.payment_session_id, paymentId: p!.id, price, plan: { id: plan.id, name: plan.name } }
   })
 
+  /** Called by the app after the checkout closes. Status comes from Cashfree, not from the browser. */
   app.post('/api/billing/verify', async (req) => {
     const user = await requireUser(req)
-    const b = parse(z.object({ razorpay_order_id: z.string(), razorpay_payment_id: z.string(), razorpay_signature: z.string() }), req.body)
-    if (!safeEqual(hmac(config.razorpay.keySecret, `${b.razorpay_order_id}|${b.razorpay_payment_id}`), b.razorpay_signature)) throw bad('Payment could not be verified', 'bad_signature')
-    const p = await one<{ id: string; restaurant_id: string }>('SELECT id, restaurant_id FROM payments WHERE razorpay_order_id = $1', [b.razorpay_order_id])
+    const b = parse(z.object({ orderId: z.string().max(60) }), req.body)
+    const p = await one<{ restaurant_id: string }>('SELECT restaurant_id FROM payments WHERE gateway_order_id = $1', [b.orderId])
     if (!p || p.restaurant_id !== user.restaurantId) throw bad('Payment not found')
-    await tx((c) => activatePayment(c, p.id, { razorpayPaymentId: b.razorpay_payment_id, actor: 'Razorpay checkout' }))
-    return { ok: true }
+    return settle(b.orderId, 'Cashfree checkout')
   })
 
-  /** Razorpay webhook (payment.captured / order.paid): activates the plan even if the browser closed. */
+  /** Cashfree webhook: activates the plan even if the browser was closed. URL: https://DOMAIN/api/billing/webhook */
   app.post('/api/billing/webhook', async (req) => {
     const raw = (req as unknown as { rawBody?: string }).rawBody ?? ''
-    const sig = String(req.headers['x-razorpay-signature'] ?? '')
-    if (!config.razorpay.webhookSecret || !safeEqual(hmac(config.razorpay.webhookSecret, raw), sig)) throw unauthorized('Bad signature')
-    const e = req.body as { event?: string; payload?: { payment?: { entity?: { id: string; order_id: string } } } }
-    const pay = e.payload?.payment?.entity
-    if ((e.event === 'payment.captured' || e.event === 'order.paid') && pay?.order_id) {
-      const p = await one<{ id: string }>('SELECT id FROM payments WHERE razorpay_order_id = $1', [pay.order_id])
-      if (p) await tx((c) => activatePayment(c, p.id, { razorpayPaymentId: pay.id, actor: 'Razorpay webhook' }))
-    }
-    if (e.event === 'payment.failed' && pay?.order_id) await q("UPDATE payments SET status = 'failed' WHERE razorpay_order_id = $1 AND status = 'pending'", [pay.order_id])
+    const ts = String(req.headers['x-webhook-timestamp'] ?? '')
+    const sig = String(req.headers['x-webhook-signature'] ?? '')
+    if (!cashfreeOn() || !ts || !safeEqual(cashfreeSignature(ts, raw), sig)) throw unauthorized('Bad signature')
+    const e = req.body as { type?: string; data?: { order?: { order_id?: string } } }
+    const orderId = e.data?.order?.order_id
+    if (orderId && /PAYMENT_(SUCCESS|FAILED|USER_DROPPED)/.test(e.type ?? '')) await settle(orderId, 'Cashfree webhook')
     return { ok: true }
   })
 }

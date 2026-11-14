@@ -343,12 +343,12 @@ export function PaymentModal({ open, onClose, restaurantId, planId, cycle, plans
   const base = p ? (cyc === 'yearly' ? p.price_yearly : p.price_monthly) : 0
   return (
     <Modal open={open} onClose={onClose} title="Record a payment" footer={<Button tone="primary" onClick={async () => (await act(() => aapi('POST', '/payments', { restaurantId, planId: plan, cycle: cyc, amount: amount === '' ? undefined : Number(amount), method, note }), 'Payment recorded and plan extended')) && onDone()}>Record payment</Button>}>
-      <p className="mb-3 text-sm text-ink-500">For money received outside Razorpay. The plan is switched and extended by one {cyc === 'yearly' ? 'year' : 'month'}.</p>
+      <p className="mb-3 text-sm text-ink-500">For money received outside Cashfree. The plan is switched and extended by one {cyc === 'yearly' ? 'year' : 'month'}.</p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Plan"><select value={plan} onChange={(e) => setPlan(e.target.value)} className={inputCls}>{plans.filter((x) => !x.archived).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
         <Field label="Cycle"><select value={cyc} onChange={(e) => setCyc(e.target.value)} className={inputCls}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></Field>
         <Field label="Amount received (₹)" hint={`Empty = ${rupees(base)} + GST`}><input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} placeholder="Auto" className={inputCls} /></Field>
-        <Field label="Method"><select value={method} onChange={(e) => setMethod(e.target.value)} className={inputCls}>{['upi', 'bank', 'cash', 'cheque', 'razorpay', 'free'].map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}</select></Field>
+        <Field label="Method"><select value={method} onChange={(e) => setMethod(e.target.value)} className={inputCls}>{['upi', 'bank', 'cash', 'cheque', 'cashfree', 'free'].map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}</select></Field>
       </div>
       <div className="mt-3"><Field label="Note"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="UTR / reference" className={inputCls} /></Field></div>
     </Modal>

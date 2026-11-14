@@ -4,7 +4,7 @@ import { Button, Modal, StatCard } from '@/components/ui'
 import { useQuery, useDebounced, qs, aapi, act, can, date, rupees, Status, Select, Pager, Loading, ErrorBox, PageHead, DataTable, adminGo, SearchBox } from './kit'
 import { PaymentModal, usePlansList } from './Restaurants'
 
-type Pay = { id: string; restaurant_id: string; restaurant: string; plan_id: string; cycle: string; amount: number; status: string; method: string; note: string; razorpay_payment_id: string | null; created_by: string | null; created_at: string; paid_at: string | null; period_end: string | null }
+type Pay = { id: string; restaurant_id: string; restaurant: string; plan_id: string; cycle: string; amount: number; status: string; method: string; note: string; gateway_payment_id: string | null; created_by: string | null; created_at: string; paid_at: string | null; period_end: string | null }
 
 export default function Payments() {
   const [status, setStatus] = useState('')
@@ -15,11 +15,11 @@ export default function Payments() {
   useEffect(() => setPage(1), [status])
   const { data, error, loading, reload } = useQuery<{ total: number; rows: Pay[]; sums: { paid: number; month: number } }>(`/payments${qs({ status, page, pageSize: 25 })}`)
   const refund = async (p: Pay) => {
-    if (await act(() => aapi('POST', `/payments/${p.id}/refund`), 'Marked refunded. Send the money back from Razorpay or your bank.')) reload()
+    if (await act(() => aapi('POST', `/payments/${p.id}/refund`), 'Marked refunded. Send the money back from the Cashfree dashboard or your bank.')) reload()
   }
   return (
     <>
-      <PageHead title="Payments" sub="Razorpay and manual payments for BiteChez subscriptions." actions={can('manager') && <Button tone="primary" onClick={() => setPick(true)}><Plus size={16} /> Record payment</Button>} />
+      <PageHead title="Payments" sub="Cashfree and manual payments for BiteChez subscriptions." actions={can('manager') && <Button tone="primary" onClick={() => setPick(true)}><Plus size={16} /> Record payment</Button>} />
       {data && (
         <div className="mb-4 grid grid-cols-2 gap-3">
           <StatCard label="Collected this month" value={data.sums.month} format={rupees} icon={<CalendarDays size={20} />} />
@@ -33,7 +33,7 @@ export default function Payments() {
       <div className="card mt-2 overflow-hidden">
         {loading && !data ? <Loading /> : (
           <DataTable rows={data?.rows ?? []} keyOf={(p) => p.id} onRow={(p) => adminGo('restaurants', p.restaurant_id)} empty="No payments yet." cols={[
-            { h: 'Restaurant', cell: (p) => <div><div className="font-bold">{p.restaurant}</div><div className="text-xs text-ink-400">{p.note || p.razorpay_payment_id || ''}</div></div> },
+            { h: 'Restaurant', cell: (p) => <div><div className="font-bold">{p.restaurant}</div><div className="text-xs text-ink-400">{p.note || p.gateway_payment_id || ''}</div></div> },
             { h: 'Amount', cell: (p) => <span className="font-bold">{rupees(p.amount)}</span> },
             { h: 'Status', cell: (p) => <Status s={p.status} /> },
             { h: 'Plan', cell: (p) => <span className="capitalize">{p.plan_id} · {p.cycle}</span> },

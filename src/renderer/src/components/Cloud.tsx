@@ -11,52 +11,44 @@ import { Button, Badge } from './ui'
 const fmtDate = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 const daysLeft = (ms: number | null) => (ms ? Math.ceil((ms - Date.now()) / 86400_000) : null)
 
-// ------------------------------------------------------------------ Razorpay
+// ------------------------------------------------------------------ Cashfree
 
-let rzpLoading: Promise<void> | null = null
-function loadRazorpay() {
-  if ((window as unknown as { Razorpay?: unknown }).Razorpay) return Promise.resolve()
-  rzpLoading ??= new Promise((res, rej) => {
+type CashfreeSdk = { checkout(o: { paymentSessionId: string; redirectTarget: '_modal' }): Promise<{ error?: { message?: string }; paymentDetails?: unknown }> }
+let cfLoading: Promise<void> | null = null
+function loadCashfree() {
+  if ((window as unknown as { Cashfree?: unknown }).Cashfree) return Promise.resolve()
+  cfLoading ??= new Promise((res, rej) => {
     const s = document.createElement('script')
-    s.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    s.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'
     s.onload = () => res()
-    s.onerror = () => ((rzpLoading = null), rej(new Error('Could not load Razorpay')))
+    s.onerror = () => ((cfLoading = null), rej(new Error('Could not load Cashfree. Check the internet connection.')))
     document.head.appendChild(s)
   })
-  return rzpLoading
+  return cfLoading
 }
 
-/** Opens Razorpay Checkout for a plan. Resolves true when the payment is verified and the plan is active. */
+/** Opens Cashfree Checkout for a plan. Resolves true when the server has confirmed the payment and the plan is active. */
 export async function payForPlan(planId: string, cycle: 'monthly' | 'yearly'): Promise<boolean> {
   const a = useAccount.getState().account
   if (!a) return false
   const o = await api('POST', '/api/billing/checkout', { token: a.token, body: { planId, cycle } })
-  await loadRazorpay()
-  return new Promise((resolve, reject) => {
-    const R = (window as unknown as { Razorpay: new (opts: unknown) => { open(): void; on(e: string, cb: (r: unknown) => void): void } }).Razorpay
-    const rzp = new R({
-      key: o.keyId,
-      order_id: o.orderId,
-      amount: o.amount,
-      currency: o.currency,
-      name: 'BiteChez',
-      description: `${o.plan.name} plan (${cycle})`,
-      prefill: o.prefill,
-      theme: { color: '#0fb866' },
-      handler: async (resp: Record<string, string>) => {
-        try {
-          await api('POST', '/api/billing/verify', { token: a.token, body: resp })
-          await useAccount.getState().refresh()
-          resolve(true)
-        } catch (e) {
-          reject(e)
-        }
-      },
-      modal: { ondismiss: () => resolve(false) }
-    })
-    rzp.on('payment.failed', () => resolve(false))
-    rzp.open()
-  })
+  await loadCashfree()
+  const make = (window as unknown as { Cashfree: (opts: { mode: 'sandbox' | 'production' }) => CashfreeSdk }).Cashfree
+  const result = await make({ mode: o.mode === 'sandbox' ? 'sandbox' : 'production' }).checkout({ paymentSessionId: o.paymentSessionId, redirectTarget: '_modal' })
+  if (result.error && !result.paymentDetails) {
+    // Closed by the user or failed: still ask the server once, in case the money went through.
+    const v = await api<{ status: string }>('POST', '/api/billing/verify', { token: a.token, body: { orderId: o.orderId } }).catch(() => ({ status: 'pending' }))
+    if (v.status === 'paid') return (await useAccount.getState().refresh(), true)
+    return false
+  }
+  // The bank can take a few seconds to confirm, so check a few times.
+  for (let i = 0; i < 6; i++) {
+    const v = await api<{ status: string }>('POST', '/api/billing/verify', { token: a.token, body: { orderId: o.orderId } })
+    if (v.status === 'paid') return (await useAccount.getState().refresh(), true)
+    if (v.status === 'failed') return false
+    await new Promise((r) => setTimeout(r, 2500))
+  }
+  throw new Error('Payment is still being confirmed by the bank. Your plan will turn on by itself within a few minutes.')
 }
 
 export function PlanCards({ current, onDone, compact }: { current?: string; onDone?: () => void; compact?: boolean }) {

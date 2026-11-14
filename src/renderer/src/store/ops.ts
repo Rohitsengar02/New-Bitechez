@@ -171,7 +171,7 @@ export const useOps = create<OpsState>()(
         { id: 'zomato', name: 'Zomato', desc: 'Orders, menu and stock sync via UrbanPiper', enabled: false, needs: 'UrbanPiper store ID' },
         { id: 'ondc', name: 'ONDC', desc: 'Seller app through a network participant', enabled: false, needs: 'Seller NP credentials' },
         { id: 'whatsapp', name: 'WhatsApp Business', desc: 'Bills, order updates, campaigns', enabled: false, needs: 'Cloud API phone number ID + token' },
-        { id: 'razorpay', name: 'Razorpay UPI', desc: 'Dynamic UPI QR, auto-mark paid', enabled: false, needs: 'Key ID + secret' },
+        { id: 'cashfree', name: 'Cashfree UPI', desc: 'Dynamic UPI QR, auto-mark paid', enabled: false, needs: 'App ID + secret key' },
         { id: 'pinelabs', name: 'Pine Labs EDC', desc: 'Push amount to card machine', enabled: false, needs: 'Terminal ID' },
         { id: 'tally', name: 'Tally', desc: 'Daily sales & purchase vouchers export', enabled: false, needs: 'Company name' },
         { id: 'gbp', name: 'Google Business Profile', desc: 'Menu and review sync', enabled: false, needs: 'Google sign-in' }

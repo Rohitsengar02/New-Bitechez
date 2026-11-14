@@ -29,7 +29,7 @@ export default async function publicRoutes(app: FastifyInstance) {
 
   app.get('/api/public/config', async () => {
     const s = await settings()
-    return { signupEnabled: s.signupEnabled, trialDays: s.trialDays, announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, gstOnSubscription: s.gstOnSubscription, razorpay: !!config.razorpay.keyId }
+    return { signupEnabled: s.signupEnabled, trialDays: s.trialDays, announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, gstOnSubscription: s.gstOnSubscription, payments: !!(config.cashfree.appId && config.cashfree.secretKey) }
   })
 
   // ---------- Guest QR ordering over the internet ----------

@@ -41,13 +41,13 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # Fill in later from the Razorpay dashboard (Environment tab of this service).
-      - key: RAZORPAY_KEY_ID
+      # Cashfree Payments (Dashboard > Developers > API keys). Fill in later in this service's Environment tab.
+      - key: CASHFREE_APP_ID
         sync: false
-      - key: RAZORPAY_KEY_SECRET
+      - key: CASHFREE_SECRET_KEY
         sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
-        sync: false
+      - key: CASHFREE_ENV
+        value: production
 
   - type: pserv
     name: bitechez-openwa

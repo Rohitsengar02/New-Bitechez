@@ -36,7 +36,7 @@ export type Account = {
   outlets: CloudOutlet[]
   access: Access
   wa: { status: string; phone: string | null; limit: number; used: number }
-  platform: { announcement: { text: string; tone: 'info' | 'warn' | 'success'; active: boolean }; supportPhone: string; supportEmail: string; razorpayKeyId: string | null }
+  platform: { announcement: { text: string; tone: 'info' | 'warn' | 'success'; active: boolean }; supportPhone: string; supportEmail: string; payments?: boolean }
   syncedAt: number
 }
 

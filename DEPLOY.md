@@ -9,11 +9,11 @@ PostgreSQL, the Valkey cache and the WhatsApp gateway (OpenWA). HTTPS is automat
 2. Render dashboard → **New → Blueprint** → pick `New-Bitechez`. Render reads `render.yaml` and creates:
    the website + API (`bitechez`), the WhatsApp gateway (`bitechez-openwa`, with a 5 GB disk),
    a Key Value cache and a PostgreSQL database, all in Singapore.
-3. When asked, type your **ADMIN_EMAIL** and an **ADMIN_PASSWORD** (10+ characters). Leave the Razorpay fields empty for now.
+3. When asked, type your **ADMIN_EMAIL** and an **ADMIN_PASSWORD** (10+ characters). Leave the Cashfree fields empty for now.
 4. Click **Apply**. The first build takes about 8–10 minutes. Your site is `https://bitechez.onrender.com`
    (or similar), admin panel at `/#/admin`.
 5. Your own domain: service `bitechez` → Settings → **Custom Domains** → add `pos.yourbrand.in` and create the CNAME it shows.
-6. Then do steps 3–5 below (link WhatsApp, Razorpay keys in the `bitechez` service's Environment tab, plans).
+6. Then do steps 3–5 below (link WhatsApp, Cashfree keys in the `bitechez` service's Environment tab, plans).
 
 Cost on Render (paid plans, needed so nothing sleeps or loses data): web $7, OpenWA $7 + disk $1.25,
 Key Value $10, PostgreSQL $6, about **$31 / month (≈ ₹2,700)**. Upgrade OpenWA to Standard ($25) when many restaurants link WhatsApp.
@@ -26,7 +26,7 @@ Key Value $10, PostgreSQL $6, about **$31 / month (≈ ₹2,700)**. Upgrade Open
 | --- | --- | --- |
 | A VPS with **Ubuntu 24.04, 2 vCPU, 4 GB RAM, 50 GB disk** | Hetzner, DigitalOcean (Bangalore), AWS Lightsail Mumbai, Hostinger VPS | about ₹800–1,500 / month |
 | A domain or subdomain, for example `pos.yourbrand.in` | any registrar (GoDaddy, Namecheap, Hostinger) | you may already have one |
-| A Razorpay account with KYC done | razorpay.com | 2% per payment |
+| A Cashfree Payments account with KYC done | cashfree.com | about 1.9% per payment |
 | A spare phone number with WhatsApp (or WhatsApp Business) for BiteChez login codes | any SIM | — |
 
 4 GB of RAM holds roughly 50–100 restaurants with their own linked WhatsApp numbers. Move to 8 GB when you pass that.
@@ -60,12 +60,12 @@ Admin panel → **WhatsApp** → **Link with QR**. On the BiteChez phone open Wh
 Link a device, and scan. This number sends signup codes, login codes and password resets to restaurant owners.
 Until it is linked, signups still work but mobile numbers are not verified.
 
-## Step 4. Turn on payments
+## Step 4. Turn on payments (Cashfree)
 
-1. Razorpay Dashboard → Account & Settings → **API keys** → generate live keys.
-2. Razorpay Dashboard → **Webhooks** → add `https://YOUR_DOMAIN/api/billing/webhook`, events `payment.captured` and `order.paid`, and choose a secret.
-3. On the server, edit `.env` (`nano .env`) and fill `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`.
-4. Restart: `docker compose up -d`.
+1. Cashfree Merchant Dashboard → Payment Gateway → **Developers → API keys** → generate production keys (App ID and Secret key).
+2. Cashfree Dashboard → Developers → **Webhooks** → add `https://YOUR_DOMAIN/api/billing/webhook` (webhook version 2023-08-01, payment events).
+3. Set `CASHFREE_APP_ID` and `CASHFREE_SECRET_KEY` (and `CASHFREE_ENV=production`). On Render: service `bitechez` → Environment. On a VPS: `nano .env`, then `docker compose up -d`.
+4. To test first, use the sandbox keys with `CASHFREE_ENV=sandbox`, then switch to production keys.
 
 ## Step 5. Check your plans and settings
 

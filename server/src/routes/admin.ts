@@ -428,11 +428,11 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { total, page: f.page, pageSize: f.pageSize, rows, sums }
   })
 
-  /** Record a payment taken outside Razorpay (UPI, bank transfer, cash) and extend the plan. */
+  /** Record a payment taken outside Cashfree (UPI, bank transfer, cash) and extend the plan. */
   app.post('/api/admin/payments', async (req) => {
     const a = await requireAdmin(req, 'manager')
     const b = parse(
-      z.object({ restaurantId: z.string().uuid(), planId: z.string(), cycle: z.enum(['monthly', 'yearly']), amount: z.number().int().min(0).optional(), method: z.enum(['upi', 'bank', 'cash', 'cheque', 'razorpay', 'free']), note: z.string().max(300).default('') }),
+      z.object({ restaurantId: z.string().uuid(), planId: z.string(), cycle: z.enum(['monthly', 'yearly']), amount: z.number().int().min(0).optional(), method: z.enum(['upi', 'bank', 'cash', 'cheque', 'cashfree', 'free']), note: z.string().max(300).default('') }),
       req.body
     )
     const plan = (await allPlans()).find((p) => p.id === b.planId)
@@ -453,7 +453,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     const { id } = parse(Uuid, req.params)
     const p = await one<{ restaurant_id: string; amount: number }>("UPDATE payments SET status = 'refunded' WHERE id = $1 AND status = 'paid' RETURNING restaurant_id, amount", [id])
     if (!p) throw bad('Only paid payments can be marked refunded')
-    await log(a, req, 'payment.refund', p.restaurant_id, id, { amount: p.amount, note: 'Marked refunded. Refund the money from the Razorpay dashboard or your bank.' })
+    await log(a, req, 'payment.refund', p.restaurant_id, id, { amount: p.amount, note: 'Marked refunded. Refund the money from the Cashfree dashboard or your bank.' })
     return { ok: true }
   })
 

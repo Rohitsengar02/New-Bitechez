@@ -27,7 +27,7 @@ export async function bootstrap(userId: string) {
     plan,
     access: gate ? accessState(gate) : { ok: false, reason: 'Restaurant not found' },
     wa: { status: wa?.status ?? 'not_connected', phone: wa?.phone ?? null, ...(await waQuota(r!.id)) },
-    platform: { announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, razorpayKeyId: config.razorpay.keyId || null }
+    platform: { announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, payments: !!(config.cashfree.appId && config.cashfree.secretKey) }
   }
 }
 
