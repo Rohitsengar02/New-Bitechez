@@ -102,7 +102,7 @@ export default function App() {
   }, [])
 
   return (
-    <div className="flex h-dvh flex-col overflow-x-hidden">
+    <div className="flex h-dvh flex-col overflow-hidden select-none">
       <Header />
       <NavTabs />
       <main className="relative min-h-0 flex-1">

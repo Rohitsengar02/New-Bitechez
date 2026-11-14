@@ -50,8 +50,6 @@
     @apply bg-ink-50 text-ink-900 font-sans antialiased;
     font-feature-settings: 'tnum' 0;
     -webkit-font-smoothing: antialiased;
-    overflow: hidden;
-    user-select: none;
   }
   input,
   textarea {
