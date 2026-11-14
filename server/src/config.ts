@@ -10,6 +10,8 @@ function required(name: string, devDefault?: string): string {
   throw new Error(`Missing required environment variable ${name}`)
 }
 
+const withScheme = (v: string) => (v && !/^https?:\/\//.test(v) ? `http://${v}` : v)
+
 const num = (name: string, d: number) => {
   const v = Number(env[name])
   return Number.isFinite(v) && env[name] !== '' && env[name] !== undefined ? v : d
@@ -20,7 +22,7 @@ export const config = {
   port: num('PORT', 8080),
   host: env.HOST ?? '0.0.0.0',
   /** Public URL of this API, used for webhooks from OpenWA and Razorpay. */
-  publicUrl: (env.PUBLIC_URL ?? 'http://localhost:8080').replace(/\/$/, ''),
+  publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:8080').replace(/\/$/, ''),
   /** Comma separated list of web origins allowed to call the API (the site, the admin panel). */
   corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   databaseUrl: required('DATABASE_URL', 'postgres://postgres:postgres@localhost:5432/bitechez'),
@@ -34,11 +36,12 @@ export const config = {
   adminEmail: env.ADMIN_EMAIL ?? '',
   adminPassword: env.ADMIN_PASSWORD ?? '',
   openwa: {
-    url: (env.OPENWA_URL ?? '').replace(/\/$/, ''),
+    // Render hands over a private service as host:port, so add http:// when the scheme is missing.
+    url: withScheme(env.OPENWA_URL ?? '').replace(/\/$/, ''),
     apiKey: env.OPENWA_API_KEY ?? '',
     webhookSecret: env.OPENWA_WEBHOOK_SECRET ?? '',
     /** URL OpenWA uses to reach this API (inside Docker this is the service name). */
-    callbackUrl: (env.OPENWA_CALLBACK_URL ?? env.PUBLIC_URL ?? 'http://localhost:8080').replace(/\/$/, '')
+    callbackUrl: (env.OPENWA_CALLBACK_URL || env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:8080').replace(/\/$/, '')
   },
   razorpay: {
     keyId: env.RAZORPAY_KEY_ID ?? '',

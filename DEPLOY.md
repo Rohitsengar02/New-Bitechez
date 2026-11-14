@@ -3,6 +3,23 @@
 One server runs everything: the website, the POS, the guest QR pages, the admin panel, the API,
 PostgreSQL, the Valkey cache and the WhatsApp gateway (OpenWA). HTTPS is automatic.
 
+## Option A: Render (no server to manage)
+
+1. Push this repo to GitHub (already done) and sign in at render.com with GitHub.
+2. Render dashboard → **New → Blueprint** → pick `New-Bitechez`. Render reads `render.yaml` and creates:
+   the website + API (`bitechez`), the WhatsApp gateway (`bitechez-openwa`, with a 5 GB disk),
+   a Key Value cache and a PostgreSQL database, all in Singapore.
+3. When asked, type your **ADMIN_EMAIL** and an **ADMIN_PASSWORD** (10+ characters). Leave the Razorpay fields empty for now.
+4. Click **Apply**. The first build takes about 8–10 minutes. Your site is `https://bitechez.onrender.com`
+   (or similar), admin panel at `/#/admin`.
+5. Your own domain: service `bitechez` → Settings → **Custom Domains** → add `pos.yourbrand.in` and create the CNAME it shows.
+6. Then do steps 3–5 below (link WhatsApp, Razorpay keys in the `bitechez` service's Environment tab, plans).
+
+Cost on Render (paid plans, needed so nothing sleeps or loses data): web $7, OpenWA $7 + disk $1.25,
+Key Value $10, PostgreSQL $6, about **$31 / month (≈ ₹2,700)**. Upgrade OpenWA to Standard ($25) when many restaurants link WhatsApp.
+
+## Option B: your own VPS (cheaper, one command)
+
 ## What you need (once)
 
 | Item | Where | Cost |
