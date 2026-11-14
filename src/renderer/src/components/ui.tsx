@@ -274,11 +274,12 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
   )
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label className="block">
       <span className="mb-1 block text-xs font-semibold text-ink-500">{label}</span>
       {children}
+      {hint && <span className="mt-1 block text-[11px] text-ink-400">{hint}</span>}
     </label>
   )
 }

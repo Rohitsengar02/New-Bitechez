@@ -118,6 +118,7 @@ export default function Settings() {
                   </Field>
                   <Field label="Service charge (%)"><input inputMode="numeric" value={o.serviceCharge} onChange={(e) => set('serviceCharge', Math.min(20, Number(e.target.value.replace(/\D/g, '')) || 0))} className={inputCls} /></Field>
                   <div className="sm:col-span-2"><Field label="Bill footer"><input value={o.billFooter} onChange={(e) => set('billFooter', e.target.value)} className={inputCls} /></Field></div>
+                  <div className="sm:col-span-2"><Field label="Google review link" hint="Google Business Profile › Ask for reviews › copy link. Shown to guests on the QR app."><input value={o.googleReviewUrl ?? ''} onChange={(e) => set('googleReviewUrl', e.target.value.trim())} placeholder="https://g.page/r/…/review" className={inputCls} /></Field></div>
                 </div>
                 <div className="mt-2 divide-y divide-ink-100">
                   <Row title="Round off bill total" desc="To the nearest rupee"><Toggle on={o.roundOff} onChange={(v) => set('roundOff', v)} label="Round off" /></Row>

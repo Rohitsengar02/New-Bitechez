@@ -26,6 +26,8 @@ export interface Coupon { id: string; code: string; kind: 'percent' | 'flat'; va
 export interface OutletSettings {
   name: string; address: string; phone: string; gstin: string; fssai: string; billFooter: string
   gstRate: number; serviceCharge: number; roundOff: boolean; autoPrintKot: boolean; autoAcceptOnline: boolean; qrOrdering: boolean
+  /** Link guests open to leave a Google review (from Google Business Profile › Ask for reviews). */
+  googleReviewUrl?: string
 }
 export interface Prefs { sound: boolean; language: 'English' | 'हिन्दी'; compact: boolean; autoLockMins: number; reduceMotion: boolean }
 export interface Integration { id: string; name: string; desc: string; enabled: boolean; needs: string; config?: string }
