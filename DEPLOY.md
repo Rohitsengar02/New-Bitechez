@@ -1,0 +1,101 @@
+# Putting BiteChez live
+
+One server runs everything: the website, the POS, the guest QR pages, the admin panel, the API,
+PostgreSQL, the Valkey cache and the WhatsApp gateway (OpenWA). HTTPS is automatic.
+
+## What you need (once)
+
+| Item | Where | Cost |
+| --- | --- | --- |
+| A VPS with **Ubuntu 24.04, 2 vCPU, 4 GB RAM, 50 GB disk** | Hetzner, DigitalOcean (Bangalore), AWS Lightsail Mumbai, Hostinger VPS | about ₹800–1,500 / month |
+| A domain or subdomain, for example `pos.yourbrand.in` | any registrar (GoDaddy, Namecheap, Hostinger) | you may already have one |
+| A Razorpay account with KYC done | razorpay.com | 2% per payment |
+| A spare phone number with WhatsApp (or WhatsApp Business) for BiteChez login codes | any SIM | — |
+
+4 GB of RAM holds roughly 50–100 restaurants with their own linked WhatsApp numbers. Move to 8 GB when you pass that.
+
+## Step 1. Point the domain at the server
+
+At your domain provider add an **A record**: name `pos` (or `@` for the bare domain), value = your server's IP address.
+Wait 5–10 minutes.
+
+## Step 2. Run the installer
+
+Log in to the server (`ssh root@YOUR_SERVER_IP`) and run:
+
+```bash
+git clone https://github.com/Rohitsengar02/New-Bitechez.git bitechez
+cd bitechez
+sudo ./deploy/install.sh
+```
+
+It asks for your domain and your admin email, creates strong random passwords in `.env`, installs Docker,
+starts everything and prints your **admin password**. Write it down.
+
+When it finishes:
+
+- Website and POS: `https://YOUR_DOMAIN`
+- Admin panel: `https://YOUR_DOMAIN/#/admin`
+
+## Step 3. Link the BiteChez WhatsApp number
+
+Admin panel → **WhatsApp** → **Link with QR**. On the BiteChez phone open WhatsApp → Settings → Linked devices →
+Link a device, and scan. This number sends signup codes, login codes and password resets to restaurant owners.
+Until it is linked, signups still work but mobile numbers are not verified.
+
+## Step 4. Turn on payments
+
+1. Razorpay Dashboard → Account & Settings → **API keys** → generate live keys.
+2. Razorpay Dashboard → **Webhooks** → add `https://YOUR_DOMAIN/api/billing/webhook`, events `payment.captured` and `order.paid`, and choose a secret.
+3. On the server, edit `.env` (`nano .env`) and fill `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`.
+4. Restart: `docker compose up -d`.
+
+## Step 5. Check your plans and settings
+
+Admin panel → **Plans & pricing**: set prices, outlet, staff and WhatsApp message limits.
+Admin panel → **Settings**: trial length, support phone and email (shown to locked-out restaurants), announcement banner.
+
+## Updating to a new version
+
+```bash
+cd bitechez && git pull && sudo ./deploy/install.sh
+```
+
+Data and settings are kept. Counters pick up the new version on their next reload.
+
+## The Windows app
+
+The desktop app needs your server address. In GitHub: **Settings → Secrets and variables → Actions → Variables**,
+add `BITECHEZ_API_URL` = `https://YOUR_DOMAIN`, then run the **Windows installer** workflow (or push a tag like `v1.1.0`).
+Older installers ask for the server address once on the login screen.
+
+## Vercel (optional)
+
+The server already hosts the website, so Vercel is not needed. If you keep the Vercel site too, set the Vercel
+environment variable `VITE_API_URL=https://YOUR_DOMAIN`, redeploy, and add the Vercel address to `CORS_ORIGINS` in `.env`.
+
+## Backups
+
+The installer adds a daily database backup at 03:30 to `bitechez/backups/` (kept 14 days).
+Copy that folder off the server now and then (or enable your VPS provider's snapshot backups, about ₹100–200 / month).
+
+Restore: `docker compose exec -T postgres pg_restore -U bitechez -d bitechez --clean < backups/bitechez-DATE.dump`
+
+## Useful commands
+
+```bash
+docker compose ps                 # is everything running?
+docker compose logs -f api        # API log
+docker compose logs -f openwa     # WhatsApp gateway log
+docker compose restart api        # restart the API
+```
+
+## WhatsApp: read this before running ads
+
+OpenWA links a normal WhatsApp account the same way WhatsApp Web does. It is not Meta's official Business API, so
+WhatsApp can ban a number that looks like spam. To keep numbers safe:
+
+- Use a dedicated number for BiteChez login codes, not your personal one.
+- Restaurants should send bills, order updates and offers only to their own customers who gave their number.
+- New numbers: keep the daily cap in Admin → Settings → WhatsApp safety pacing (200 a day by default) for the first weeks.
+- Bulk promotional blasts to people who never messaged the restaurant are the fastest way to get banned.

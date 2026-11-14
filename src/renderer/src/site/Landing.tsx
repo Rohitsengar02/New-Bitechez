@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
-import { useAccount, plans } from '@/store/account'
+import { useAccount, plans as fallbackPlans, usePlans } from '@/store/account'
 import { RELEASES_URL } from '@/components/DeviceSettings'
 
 const ease = [0.22, 1, 0.36, 1] as const
@@ -489,6 +489,9 @@ function How() {
 
 function Pricing() {
   const [yearly, setYearly] = useState(false)
+  // Prices come from the admin panel; the built-in list shows until they load.
+  const live = usePlans()
+  const plans = live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id }))
   return (
     <section id="pricing" className="scroll-mt-20 bg-ink-50/60 py-24">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
@@ -503,7 +506,7 @@ function Pricing() {
             ))}
           </div>
         </div>
-        <div className="mt-10 grid gap-5 lg:grid-cols-3">
+        <div className={cn('mt-10 grid gap-5', plans.length === 4 ? 'lg:grid-cols-4' : plans.length === 2 ? 'mx-auto max-w-4xl lg:grid-cols-2' : 'lg:grid-cols-3')}>
           {plans.map((p, i) => {
             const hot = !!p.tag
             const price = yearly ? Math.round(p.yearly / 12) : p.price
@@ -511,7 +514,7 @@ function Pricing() {
               <Reveal key={p.id} delay={i * 0.08}>
                 <motion.div whileHover={{ y: -6 }} className={cn('relative flex h-full flex-col rounded-3xl p-7', hot ? 'bg-brand-900 text-white shadow-[0_30px_60px_-20px_rgb(11_77_49/0.5)]' : 'bg-white ring-1 ring-ink-200')}>
                   {p.tag && <span className="absolute -top-3 left-7 rounded-full bg-saffron-400 px-3 py-1 text-xs font-extrabold text-ink-900">{p.tag}</span>}
-                  <div className="text-lg font-extrabold">{p.id}</div>
+                  <div className="text-lg font-extrabold">{p.name}</div>
                   <div className={cn('text-sm', hot ? 'text-brand-100/80' : 'text-ink-500')}>{p.blurb}</div>
                   <div className="mt-5 flex items-end gap-1">
                     <span className="flex items-center text-5xl font-extrabold tracking-tight"><IndianRupee size={34} strokeWidth={2.6} />{price.toLocaleString('en-IN')}</span>

@@ -1,3 +1,4 @@
+import { apiBase } from './api'
 // Messages between the customer's QR ordering page and the POS.
 //
 // Three transports, picked automatically:
@@ -40,7 +41,18 @@ export const servedByCounter = () => location.port === '7777'
 
 // ---------- customer side ----------
 
+/** Outlet id printed in internet QR codes (#/qr/T4?o=<outlet>). Orders then go through the BiteChez server. */
+export function cloudOutlet(): string | null {
+  const m = location.hash.match(/[?&]o=([0-9a-f-]{36})/i)
+  return m ? m[1] : null
+}
+
 export async function sendQr(e: QrEvent): Promise<boolean> {
+  const o = cloudOutlet()
+  if (o) {
+    const r = await fetch(`${apiBase()}/api/qr/${o}/event`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) }).catch(() => null)
+    return !!r?.ok
+  }
   if (servedByCounter()) {
     const r = await fetch(e.type === 'order' ? '/api/qr/order' : '/api/qr/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) })
     return r.ok
@@ -57,6 +69,11 @@ export async function sendQr(e: QrEvent): Promise<boolean> {
 }
 
 export async function fetchStatus(ref: string): Promise<QrStage | null> {
+  const o = cloudOutlet()
+  if (o) {
+    const r = await fetch(`${apiBase()}/api/qr/${o}/status`).catch(() => null)
+    return r?.ok ? (((await r.json()) as Record<string, QrStage>)[ref] ?? null) : null
+  }
   if (servedByCounter()) {
     const r = await fetch(`/api/qr/status?ref=${encodeURIComponent(ref)}`)
     return r.ok ? ((await r.json()).stage as QrStage | null) : null
@@ -72,6 +89,14 @@ export function onStatus(cb: (map: Record<string, QrStage>) => void) {
   const h = (m: MessageEvent) => m.data?.kind === 'status' && cb(m.data.map)
   chan?.addEventListener('message', h)
   return () => chan?.removeEventListener('message', h)
+}
+
+/** Menu and outlet details for an internet QR code. Throws with the server's reason when ordering is closed. */
+export async function fetchCloudMenu(o: string): Promise<{ outlet: { name: string; address: string; gstRate: number; googleReviewUrl: string; qrOrdering: boolean }; menu: unknown[] }> {
+  const r = await fetch(`${apiBase()}/api/qr/${o}/menu`)
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(data?.message ?? 'This restaurant is not taking QR orders right now')
+  return data
 }
 
 export async function fetchMenuFromCounter() {
@@ -102,7 +127,14 @@ export function listenQr(cb: (e: QrEvent) => void) {
   return () => chan?.removeEventListener('message', h)
 }
 
+let cloudStatusHook: ((map: Record<string, QrStage>) => void) | null = null
+/** The cloud sync sends order stages to guests who ordered over the internet. */
+export function setCloudStatusHook(fn: typeof cloudStatusHook) {
+  cloudStatusHook = fn
+}
+
 export function publishStatus(map: Record<string, QrStage>) {
+  cloudStatusHook?.(map)
   const json = JSON.stringify(map)
   try {
     localStorage.setItem(STATUS, json)

@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Armchair, Users, Clock, Plus, ArrowRightLeft, Merge, Sparkles, CalendarCheck, CreditCard, QrCode, ChefHat, X, Banknote, Smartphone, CircleDot, Ban, Printer, Trash2 } from 'lucide-react'
 import { usePos, totals, tableState, type PayMode } from '@/store/pos'
-import { floors, type TableStatus } from '@/data/seed'
+import { type TableStatus } from '@/data/seed'
 import { Page, Segmented, Badge, Button, Modal, Drawer, Empty, VegDot, softSpring, spring } from '@/components/ui'
 import { inr, mins, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
@@ -21,7 +21,11 @@ export default function Tables() {
   const [voidT, setVoidT] = useState<{ key: string; name: string; qty: number; max: number } | 'order' | null>(null)
   const [reason, setReason] = useState('')
   const [qrOpen, setQrOpen] = useState(false)
-  const [floor, setFloor] = useState(floors[0])
+  const floors = useMemo(() => [...new Set(tables.map((t) => t.floor))], [tables])
+  const [floor, setFloor] = useState(floors[0] ?? '')
+  useEffect(() => {
+    if (floors.length && !floors.includes(floor)) setFloor(floors[0])
+  }, [floors, floor])
   const [filter, setFilter] = useState<TableStatus | 'all'>('all')
   const [sel, setSel] = useState<string | null>(null)
   const [moveMode, setMoveMode] = useState<'move' | 'merge' | null>(null)

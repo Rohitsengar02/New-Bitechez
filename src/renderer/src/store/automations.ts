@@ -1,11 +1,13 @@
 import { usePos, totals, type Order } from './pos'
 import { useOps, fillTemplate } from './ops'
 import { staff } from '@/data/seed'
+import { useAccount } from './account'
 
 // Background rules that react to what happens at the counter. They run on the terminal itself,
 // so they keep working offline; WhatsApp messages wait in the queue until the API is connected.
 
-const OWNER_PHONE = '+91 95990 00000'
+/** The owner's own number (from sign-up) gets the daily report and low-stock alerts. */
+const ownerPhone = () => useAccount.getState().account?.owner.mobile ?? ''
 
 function automation(name: string) {
   return useOps.getState().automations.find((a) => a.name === name && a.enabled)
@@ -27,7 +29,7 @@ function onBillSettled(o: Order) {
     const was = before.get(r.id) ?? r.stock
     if (was >= r.min && r.stock < r.min) {
       pos.toast({ title: `Low stock: ${r.name}`, body: `${r.stock} ${r.unit} left (min ${r.min})`, tone: 'warn' })
-      if (a5) ops.queueMessage({ to: OWNER_PHONE, name: 'Owner', automation: a5.name, text: fillTemplate(a5.template, { item: r.name, stock: `${r.stock} ${r.unit}`, min: `${r.min} ${r.unit}` }) })
+      if (a5) ops.queueMessage({ to: ownerPhone(), name: 'Owner', automation: a5.name, text: fillTemplate(a5.template, { item: r.name, stock: `${r.stock} ${r.unit}`, min: `${r.min} ${r.unit}` }) })
     }
   }
 
@@ -53,7 +55,7 @@ export function startAutomations() {
     if (s.shifts !== prev.shifts) {
       const closed = s.shifts.find((x) => x.end && !prev.shifts.find((p) => p.id === x.id)?.end)
       const a4 = automation('Daily sales report to owner')
-      if (closed && a4) useOps.getState().queueMessage({ to: OWNER_PHONE, name: 'Owner', automation: a4.name, text: fillTemplate(a4.template, { amount: closed.sales.toLocaleString('en-IN'), orders: closed.orders }) })
+      if (closed && a4) useOps.getState().queueMessage({ to: ownerPhone(), name: 'Owner', automation: a4.name, text: fillTemplate(a4.template, { amount: closed.sales.toLocaleString('en-IN'), orders: closed.orders }) })
     }
     if (s.tables !== prev.tables) {
       const a8 = automation('Table booking confirmation')

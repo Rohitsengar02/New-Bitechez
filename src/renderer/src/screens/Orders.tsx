@@ -5,6 +5,7 @@ import { usePos, totals, type Channel, type Order } from '@/store/pos'
 import { Page, Segmented, Badge, Button, Toggle, StatCard, Empty, softSpring } from '@/components/ui'
 import { inr, ago, cn } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
+import { useAccount } from '@/store/account'
 
 const chMeta: Record<Channel, { color: string; bg: string; icon: typeof Store }> = {
   'Dine In': { color: '#0fb866', bg: 'bg-brand-50', icon: UtensilsCrossed },
@@ -26,6 +27,7 @@ function stageOf(o: Order, kots: ReturnType<typeof usePos.getState>['kots']) {
 
 export default function Orders() {
   const { orders, kots, storeOnline, setStoreOnline, injectOnlineOrder, settleOrder, toast } = usePos()
+  const demo = useAccount((s) => s.demo)
   const [ch, setCh] = useState<'all' | 'online' | 'dine' | 'take'>('all')
   const [view, setView] = useState<'live' | 'done'>('live')
   const [autoAccept, setAutoAccept] = useState(true)
@@ -50,7 +52,7 @@ export default function Orders() {
       toolbar={<><Segmented id="ord-view" value={view} onChange={setView} options={[{ value: 'live', label: 'Live', count: live.length }, { value: 'done', label: 'Completed today' }]} /><Segmented id="ord-ch" value={ch} onChange={setCh} options={[{ value: 'all', label: 'All' }, { value: 'online', label: 'Online' }, { value: 'dine', label: 'Dine-in' }, { value: 'take', label: 'Takeaway' }]} /></>}
       actions={
         <>
-          <Button onClick={() => injectOnlineOrder(Math.random() > 0.5 ? 'Swiggy' : 'Zomato')}><Plus size={16} /> Simulate online order</Button>
+          {demo && <Button onClick={() => injectOnlineOrder(Math.random() > 0.5 ? 'Swiggy' : 'Zomato')}><Plus size={16} /> Simulate online order</Button>}
           <motion.button
             whileTap={{ scale: 0.96 }}
             onClick={() => (setStoreOnline(!storeOnline), toast({ title: storeOnline ? 'Store paused on all apps' : 'Store is live on all apps', body: 'Swiggy, Zomato, ONDC and website', tone: storeOnline ? 'warn' : 'success' }))}

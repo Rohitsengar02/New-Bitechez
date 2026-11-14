@@ -58,8 +58,12 @@ export default function Dashboard() {
       return { hour: h > 12 ? `${h - 12} PM` : h === 12 ? '12 PM' : `${h} AM`, today: h <= nowH ? cT : null, yesterday: cY }
     })
 
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-    const weekly = days.map((d, i) => ({ day: d, 'this week': [64, 72, 58, 91, 120, 108, 86][i], 'last week': [52, 61, 63, 74, 98, 112, 79][i] }))
+    // Paid bills per day for the last 7 days (ending today), with the same weekday a week earlier.
+    const weekly = Array.from({ length: 7 }, (_, i) => {
+      const d0 = t0 - (6 - i) * 86400000
+      const count = (from: number) => paid.filter((o) => o.paidAt! >= from && o.paidAt! < from + 86400000).length
+      return { day: new Date(d0).toLocaleDateString('en-IN', { weekday: 'short' }), 'this week': count(d0), 'last week': count(d0 - 7 * 86400000), today: i === 6 }
+    })
 
     const ch = new Map<Channel, number>()
     for (const o of [...today, ...orders.filter((o) => o.status === 'open')]) ch.set(o.channel, (ch.get(o.channel) ?? 0) + totals(o.lines).total)
@@ -145,12 +149,12 @@ export default function Dashboard() {
               <BarChart data={data.weekly} margin={{ left: -24, right: 4, top: 10 }} barGap={3}>
                 <CartesianGrid vertical={false} stroke="#e9edeb" strokeDasharray="4 4" />
                 <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} />
-                <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} />
+                <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} />
                 <Tooltip content={<ChartTip />} cursor={{ fill: '#f4f6f5', radius: 8 }} />
                 {range === 'week' && <Bar dataKey="last week" fill="#ffeac6" radius={[6, 6, 6, 6]} animationDuration={500} />}
                 <Bar dataKey="this week" radius={[6, 6, 6, 6]} animationDuration={600}>
                   {data.weekly.map((d) => (
-                    <Cell key={d.day} fill={d.day === 'Fri' ? '#059652' : '#6ce6a5'} />
+                    <Cell key={d.day} fill={d.today ? '#059652' : '#6ce6a5'} />
                   ))}
                 </Bar>
               </BarChart>

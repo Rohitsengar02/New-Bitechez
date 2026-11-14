@@ -6,6 +6,8 @@ import { useOps, fillTemplate, type Automation, type Coupon } from '@/store/ops'
 import { Page, Segmented, StatCard, Badge, Button, Modal, Field, Toggle, inputCls, Empty, SectionTitle } from '@/components/ui'
 import { inr, ago, cn } from '@/lib/format'
 import { useTab } from '@/lib/useTab'
+import { useAccount } from '@/store/account'
+import { WhatsAppConnect } from '@/components/Cloud'
 
 type Tab = 'automations' | 'outbox' | 'campaigns' | 'cards' | 'coupons'
 const RATE = { Utility: 0.115, Marketing: 0.86 }
@@ -13,6 +15,7 @@ const RATE = { Utility: 0.115, Marketing: 0.86 }
 export default function Marketing() {
   const [tab, setTab] = useTab<Tab>('marketing', 'automations')
   const ops = useOps()
+  const account = useAccount((s) => s.account)
   const { customers, toast, go } = usePos()
   const [tpl, setTpl] = useState<Automation | null>(null)
   const [camp, setCamp] = useState(false)
@@ -34,8 +37,9 @@ export default function Marketing() {
         { value: 'campaigns', label: <><Megaphone size={14} /> Campaigns</> },
         { value: 'cards', label: <><Gift size={14} /> Gift cards & wallets</> },
         { value: 'coupons', label: <><Ticket size={14} /> Coupons</> }
-      ]} />} title="Marketing" subtitle="WhatsApp automations, campaigns, gift cards, wallets and coupons. Everything runs from this terminal and is saved locally.">
-      {!wa.enabled && (
+      ]} />} title="Marketing" subtitle="WhatsApp automations, campaigns, gift cards, wallets and coupons.">
+      {account && <WhatsAppConnect />}
+      {!account && !wa.enabled && (
         <div className="mb-4 flex flex-col gap-2 rounded-2xl bg-saffron-50 p-3 text-sm text-saffron-600 ring-1 ring-saffron-100 sm:flex-row sm:items-center">
           <PlugZap size={18} className="shrink-0" />
           <span className="flex-1">WhatsApp isn't connected yet. Messages are prepared and kept in the outbox; they go out once you add the WhatsApp Cloud API number in Settings.</span>

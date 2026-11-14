@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Store, SlidersHorizontal, Plug, Database, Save, Download, Upload, RotateCcw, ShieldCheck, Lock, CheckCircle2, Monitor } from 'lucide-react'
+import { Store, SlidersHorizontal, Plug, Database, Save, Download, Upload, RotateCcw, ShieldCheck, Lock, CheckCircle2, Monitor, Crown } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { useOps, type OutletSettings, type Integration } from '@/store/ops'
 import { Page, Segmented, Button, Field, Toggle, inputCls, Badge, Modal, SectionTitle } from '@/components/ui'
@@ -8,8 +8,9 @@ import { cn } from '@/lib/format'
 import { useTab } from '@/lib/useTab'
 import { isDesktop, bridge } from '@/lib/platform'
 import { DeviceSettings } from '@/components/DeviceSettings'
+import { Subscription } from '@/components/Cloud'
 
-type Tab = 'outlet' | 'prefs' | 'integrations' | 'data' | 'device'
+type Tab = 'outlet' | 'plan' | 'prefs' | 'integrations' | 'data' | 'device'
 
 function Row({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return (
@@ -94,6 +95,7 @@ export default function Settings() {
   return (
     <Page toolbar={<Segmented id="set-tab" value={tab} onChange={setTab} options={[
         { value: 'outlet', label: <><Store size={14} /> Outlet & bill</> },
+        { value: 'plan', label: <><Crown size={14} /> Plan & billing</> },
         { value: 'prefs', label: <><SlidersHorizontal size={14} /> Preferences</> },
         { value: 'integrations', label: <><Plug size={14} /> Integrations</>, count: ops.integrations.filter((i) => i.enabled).length || undefined },
         { value: 'data', label: <><Database size={14} /> Data</> },
@@ -219,6 +221,7 @@ export default function Settings() {
           )}
 
           {tab === 'device' && <DeviceSettings />}
+          {tab === 'plan' && <Subscription />}
 
           {tab === 'data' && (
             <div className="grid gap-4 lg:grid-cols-2">

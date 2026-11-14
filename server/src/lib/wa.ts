@@ -14,7 +14,7 @@ const nameFor = (owner: string) => (owner === PLATFORM ? 'bitechez-platform' : `
 export const getWa = (owner: string) => one<WaRow>('SELECT * FROM wa_sessions WHERE owner_key = $1', [owner])
 
 /** Creates (once) and starts the OpenWA session for a restaurant or the platform, then returns its row. */
-export async function connectWa(owner: string, restaurantId: string | null): Promise<WaRow> {
+export async function connectWa(owner: string, restaurantId: string | null, retried = false): Promise<WaRow> {
   if (!openwaConfigured()) throw new HttpError(503, 'wa_not_configured', 'WhatsApp is not set up on the server yet. Ask BiteChez support.')
   let row = await getWa(owner)
   const name = nameFor(owner)
@@ -34,7 +34,15 @@ export async function connectWa(owner: string, restaurantId: string | null): Pro
       [owner, restaurantId, s.id, name, s.status]
     )
   }
-  const cur = await openwa.get(row!.openwa_id!).catch(() => null)
+  const cur = await openwa.get(row!.openwa_id!).catch(async (e) => {
+    // OpenWA lost the session (for example its data volume was reset): forget it and create a fresh one.
+    if ((e as HttpError).code === 'wa_not_found' && !retried) {
+      await q('UPDATE wa_sessions SET openwa_id = NULL WHERE owner_key = $1', [owner])
+      return 'recreate' as const
+    }
+    return null
+  })
+  if (cur === 'recreate') return connectWa(owner, restaurantId, true)
   if (!cur || ['created', 'disconnected', 'failed'].includes(cur.status)) await openwa.start(row!.openwa_id!).catch((e) => console.warn('[wa] start', (e as Error).message))
   return (await refreshWa(owner)) ?? row!
 }
@@ -58,7 +66,7 @@ export async function refreshWa(owner: string): Promise<WaRow | undefined> {
 export async function setWaStatus(owner: string, status: string, phone?: string | null, pushName?: string | null) {
   return one<WaRow>(
     `UPDATE wa_sessions SET status = $2, phone = COALESCE($3, phone), push_name = COALESCE($4, push_name),
-       connected_at = CASE WHEN $2 = 'ready' AND status <> 'ready' THEN now() ELSE connected_at END, updated_at = now()
+       connected_at = CASE WHEN $2 = 'ready' AND connected_at IS NULL THEN now() ELSE connected_at END, updated_at = now()
      WHERE owner_key = $1 RETURNING *`,
     [owner, status, phone ?? null, pushName ?? null]
   )
@@ -124,14 +132,14 @@ async function tick() {
   if (running || !openwaConfigured()) return
   running = true
   try {
-    const pacing = (await settings()).waPacing ?? { minGapSec: 4, maxGapSec: 9 }
+    const pacing = (await settings()).waPacing ?? { minGapSec: 4, maxGapSec: 9, dailyCapNewNumber: 200 }
     const c = await pool.connect()
-    let batch: { id: number; owner_key: string; to_phone: string; body: string; attempts: number }[] = []
+    let batch: Msg[] = []
     try {
       await c.query('BEGIN')
       const due = (
         await c.query(
-          `SELECT id, owner_key, to_phone, body, attempts FROM wa_messages
+          `SELECT id, owner_key, to_phone, body, attempts, kind FROM wa_messages
            WHERE status = 'queued' AND send_after <= now() ORDER BY send_after, id FOR UPDATE SKIP LOCKED LIMIT 100`
         )
       ).rows as typeof batch
@@ -152,7 +160,12 @@ async function tick() {
   }
 }
 
-async function sendOne(m: { id: number; owner_key: string; to_phone: string; body: string; attempts: number }, pacing: { minGapSec: number; maxGapSec: number }) {
+type Msg = { id: number; owner_key: string; to_phone: string; body: string; attempts: number; kind: string }
+
+/** A number linked in the last 14 days is warming up: it sends at most dailyCapNewNumber messages a day (login codes excepted). */
+const WARMUP_DAYS = 14
+
+async function sendOne(m: Msg, pacing: { minGapSec: number; maxGapSec: number; dailyCapNewNumber?: number }) {
   const gateKey = `wa:next:${m.owner_key}`
   const next = Number((await redis.get(gateKey).catch(() => null)) ?? 0)
   if (next > Date.now()) {
@@ -168,8 +181,19 @@ async function sendOne(m: { id: number; owner_key: string; to_phone: string; bod
     else await fail(m, 'WhatsApp is not connected')
     return
   }
+  const day = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10) // India date
+  const dayKey = `wa:day:${m.owner_key}:${day}`
+  const warming = !wa.connected_at || Date.now() - new Date(wa.connected_at).getTime() < WARMUP_DAYS * 86400_000
+  if (warming && m.kind !== 'otp' && pacing.dailyCapNewNumber) {
+    const sentToday = Number((await redis.get(dayKey).catch(() => null)) ?? 0)
+    if (sentToday >= pacing.dailyCapNewNumber) {
+      await q("UPDATE wa_messages SET status = 'queued', attempts = attempts - 1, send_after = now() + interval '1 hour', error = 'Daily limit for a newly linked number reached; sending continues later' WHERE id = $1", [m.id])
+      return
+    }
+  }
   try {
     const r = await openwa.sendText(wa.openwa_id, m.to_phone, m.body)
+    await redis.multi().incr(dayKey).expire(dayKey, 2 * 86400).exec().catch(() => {})
     await q("UPDATE wa_messages SET status = 'sent', sent_at = now(), openwa_msg_id = $2, error = NULL WHERE id = $1", [m.id, r.messageId ?? null])
   } catch (e) {
     const err = (e as Error).message

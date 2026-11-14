@@ -7,6 +7,7 @@ import { categories, outlets } from '@/data/seed'
 import { Page, Segmented, StatCard, Badge, Button, SectionTitle, Avatar, Empty } from '@/components/ui'
 import { inr, compactInr, clock, cn } from '@/lib/format'
 import { useTab } from '@/lib/useTab'
+import { useAccount } from '@/store/account'
 
 type Tab = 'sales' | 'items' | 'gst' | 'discounts' | 'staff' | 'outlets'
 type Range = 'today' | 'yesterday' | 'all'
@@ -26,7 +27,8 @@ const Tip = ({ active, payload, label }: { active?: boolean; payload?: { value: 
 export default function Reports() {
   const [tab, setTab] = useTab<Tab>('reports', 'sales')
   const [range, setRange] = useState<Range>('today')
-  const { orders, menu, audit } = usePos()
+  const { orders, menu, audit, outletId } = usePos()
+  const demo = useAccount((s) => s.demo)
 
   const paid = useMemo(() => {
     const t0 = new Date().setHours(0, 0, 0, 0)
@@ -163,16 +165,23 @@ export default function Reports() {
 
           {tab === 'outlets' && (
             <div>
-              <div className="mb-3 rounded-xl bg-saffron-50 p-3 text-xs text-saffron-600 ring-1 ring-saffron-100">Other outlets' figures come from the cloud once multi-outlet sync is connected. Until then only this outlet is live; the others show sample figures.</div>
+              {demo && <div className="mb-3 rounded-xl bg-saffron-50 p-3 text-xs text-saffron-600 ring-1 ring-saffron-100">Live demo: only this outlet is live; the others show sample figures.</div>}
               <div className="grid gap-3 md:grid-cols-3">
                 {outlets.map((o, i) => {
-                  const v = i === 0 ? gross : Math.round(gross * [0, 0.82, 0.57][i])
+                  const live = demo ? i === 0 : o.id === outletId
+                  const v = live ? gross : demo ? Math.round(gross * ([0, 0.82, 0.57][i] ?? 0.5)) : null
                   return (
-                    <motion.div key={o.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }} className={cn('card p-4', i === 0 && 'ring-2 ring-brand-300')}>
-                      <div className="flex items-center justify-between"><div className="font-bold">{o.name}</div>{i === 0 ? <Badge tone="green" dot>Live</Badge> : <Badge>Sample</Badge>}</div>
+                    <motion.div key={o.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }} className={cn('card p-4', live && 'ring-2 ring-brand-300')}>
+                      <div className="flex items-center justify-between"><div className="font-bold">{o.name}</div>{live ? <Badge tone="green" dot>This outlet</Badge> : demo ? <Badge>Sample</Badge> : null}</div>
                       <div className="text-xs text-ink-400">{o.area}</div>
-                      <div className="mt-3 text-2xl font-extrabold tabular">{inr(v)}</div>
-                      <div className="mt-2 h-2 overflow-hidden rounded-full bg-ink-100"><motion.div initial={{ width: 0 }} animate={{ width: `${(v / Math.max(gross, 1)) * 100}%` }} transition={{ duration: 0.8 }} className="h-full rounded-full bg-brand-500" /></div>
+                      {v === null ? (
+                        <div className="mt-3 text-xs text-ink-400">Switch to this outlet from the top bar to see its figures.</div>
+                      ) : (
+                        <>
+                          <div className="mt-3 text-2xl font-extrabold tabular">{inr(v)}</div>
+                          <div className="mt-2 h-2 overflow-hidden rounded-full bg-ink-100"><motion.div initial={{ width: 0 }} animate={{ width: `${(v / Math.max(gross, 1)) * 100}%` }} transition={{ duration: 0.8 }} className="h-full rounded-full bg-brand-500" /></div>
+                        </>
+                      )}
                     </motion.div>
                   )
                 })}

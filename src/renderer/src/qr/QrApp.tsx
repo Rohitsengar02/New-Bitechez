@@ -6,7 +6,7 @@ import {
   Crown, Heart, ExternalLink, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send
 } from 'lucide-react'
 import { menu as seedMenu, categories, GST_RATE, type MenuItem, type CategoryId } from '@/data/seed'
-import { sendQr, fetchStatus, onStatus, servedByCounter, fetchMenuFromCounter, type QrStage } from '@/lib/qr'
+import { sendQr, fetchStatus, onStatus, servedByCounter, fetchMenuFromCounter, cloudOutlet, fetchCloudMenu, type QrStage } from '@/lib/qr'
 import { VegDot, Badge, spring, softSpring } from '@/components/ui'
 import { Logo } from '@/components/Shell'
 import { inr, cn } from '@/lib/format'
@@ -106,8 +106,6 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
   const [birthday, setBirthday] = useState('')
   const [shake, setShake] = useState(0)
   const [err, setErr] = useState('')
-  const [otp, setOtp] = useState<string | null>(null)
-  const [otpIn, setOtpIn] = useState('')
   const existing = findGuest(phone)
   const valid = /^[6-9]\d{9}$/.test(phone)
 
@@ -210,16 +208,8 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
               )}
               {step === 'forgot' && (
                 <div className="space-y-4">
-                  <p className="text-sm text-ink-500">We'll send a code to <b className="text-ink-800">+91 {phone}</b>.</p>
-                  {!otp ? (
-                    <button onClick={() => setOtp(String(Math.floor(100000 + Math.random() * 900000)))} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 font-bold text-white">Send code</button>
-                  ) : (
-                    <>
-                      <div className="flex items-start gap-2 rounded-xl bg-saffron-50 p-3 text-xs text-saffron-600 ring-1 ring-saffron-100"><MessageSquareText size={15} className="mt-0.5 shrink-0" /><span>SMS is not connected yet, so here is your code: <b className="font-mono text-sm text-ink-900">{otp}</b></span></div>
-                      <input autoFocus value={otpIn} onChange={(e) => setOtpIn(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder="6-digit code" className={cn(field, 'text-center font-mono text-xl tracking-[0.5em]')} />
-                      <button disabled={otpIn !== otp} onClick={() => go('forgot-pin')} className="flex h-13 w-full items-center justify-center rounded-2xl bg-brand-500 font-bold text-white disabled:opacity-40">Verify</button>
-                    </>
-                  )}
+                  <p className="text-sm text-ink-500">Your stamp card for <b className="text-ink-800">+91 {phone}</b> is saved on this phone. Choose a new PIN to keep using it.</p>
+                  <button onClick={() => go('forgot-pin')} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 font-bold text-white">Choose a new PIN <ArrowRight size={18} /></button>
                 </div>
               )}
             </motion.div>
@@ -303,7 +293,18 @@ function StampCard({ g, big }: { g: Guest; big?: boolean }) {
 type Tab = 'menu' | 'orders' | 'rewards' | 'profile'
 
 export default function QrApp({ table }: { table: string }) {
-  const outlet = useMemo(loadOutlet, [])
+  // Internet QR codes carry the outlet id: menu and orders go through the BiteChez server.
+  const cloud = useMemo(cloudOutlet, [])
+  const local = useMemo(loadOutlet, [])
+  const [remote, setRemote] = useState<{ outlet: { name: string; googleReviewUrl?: string; address?: string }; menu: MenuItem[] } | null>(null)
+  const [closed, setClosed] = useState('')
+  useEffect(() => {
+    if (!cloud) return
+    fetchCloudMenu(cloud)
+      .then((r) => setRemote({ outlet: r.outlet, menu: r.menu as MenuItem[] }))
+      .catch((e: Error) => setClosed(e.message))
+  }, [cloud])
+  const outlet = remote?.outlet ?? local
   const [guest, setGuest] = useState<Guest | null>(() => {
     const p = sessionPhone()
     return p ? findGuest(p) ?? null : null
@@ -312,13 +313,24 @@ export default function QrApp({ table }: { table: string }) {
     document.title = `${outlet.name} · Table ${table}`
   }, [outlet.name, table])
 
+  if (cloud && closed)
+    return (
+      <div className="grid h-dvh place-items-center bg-ink-50 p-6 text-center">
+        <div className="max-w-xs">
+          <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white text-ink-400 shadow-(--shadow-card)"><UtensilsCrossed size={26} /></span>
+          <div className="mt-4 text-lg font-extrabold">Ordering is closed</div>
+          <p className="mt-1 text-sm text-ink-500">{closed}. Please ask a member of staff to take your order.</p>
+        </div>
+      </div>
+    )
+  if (cloud && !remote) return <div className="grid h-dvh place-items-center bg-white"><div className="size-10 animate-spin rounded-full border-[3px] border-brand-100 border-t-brand-500" /></div>
   if (!guest) return <Gate table={table} outlet={outlet} onIn={setGuest} />
-  return <GuestApp table={table} outlet={outlet} guest={guest} setGuest={setGuest} />
+  return <GuestApp table={table} outlet={outlet} guest={guest} setGuest={setGuest} initialMenu={remote?.menu} />
 }
 
-function GuestApp({ table, outlet, guest, setGuest }: { table: string; outlet: { name: string; googleReviewUrl?: string; address?: string }; guest: Guest; setGuest: (g: Guest | null) => void }) {
+function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: string; outlet: { name: string; googleReviewUrl?: string; address?: string }; guest: Guest; setGuest: (g: Guest | null) => void; initialMenu?: MenuItem[] }) {
   const [tab, setTab] = useState<Tab>('menu')
-  const [menu, setMenu] = useState<MenuItem[]>(loadMenu)
+  const [menu, setMenu] = useState<MenuItem[]>(() => initialMenu ?? loadMenu())
   const [cart, setCart] = useState<CartLine[]>([])
   const [sheet, setSheet] = useState(false)
   const [pick, setPick] = useState<MenuItem | null>(null)

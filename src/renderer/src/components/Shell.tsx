@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, ChevronDown, Search, Wifi, WifiOff, Lock, Store, Check, CornerDownLeft, Maximize2, CheckCircle2, Info, AlertTriangle, Delete, LogOut } from 'lucide-react'
 import { useAccount } from '@/store/account'
+import { useDirectory, checkPin, hashPin } from '@/store/directory'
 import { isDesktop } from '@/lib/platform'
 import { UpdatePill } from './DeviceSettings'
 import { nav, bottomBar } from './nav'
@@ -80,11 +81,12 @@ function OutletSwitcher() {
 
 function SyncChip() {
   const { online, setOnline, syncPending } = usePos()
+  const cloud = useAccount((s) => !!s.account && !s.demo)
   return (
     <motion.button
       layout
-      onClick={() => setOnline(!online)}
-      title="Click to simulate going offline / online"
+      onClick={() => (cloud ? undefined : setOnline(!online))}
+      title={cloud ? (online ? 'Synced with BiteChez cloud' : 'Offline: billing continues, changes upload when the internet is back') : 'Click to simulate going offline / online'}
       className={cn('flex h-9 items-center gap-2 rounded-full px-3 text-xs max-sm:px-2.5 font-bold ring-1 transition-colors', online ? 'bg-brand-50 text-brand-700 ring-brand-100' : 'bg-saffron-50 text-saffron-600 ring-saffron-100')}
     >
       <span className="relative flex size-2">
@@ -361,28 +363,56 @@ export function Toasts() {
   )
 }
 
-/** Staff PIN lock screen. Demo PIN for everyone is 1234. */
+/** Staff PIN lock screen. The live demo uses 1234 for everyone. */
 export function PinLock() {
   const { locked, unlock, staffId } = usePos()
   const [who, setWho] = useState(staffId)
   const [pin, setPin] = useState('')
+  const [first, setFirst] = useState('')
   const [shake, setShake] = useState(0)
   const account = useAccount((s) => s.current())
   const demo = useAccount((s) => s.demo)
   const logout = useAccount((s) => s.logout)
-  const ownerId = staff.find((s) => s.role === 'Owner')?.id
+  const dir = useDirectory((s) => s.staff)
+  const team = account ? dir.filter((m) => m.active) : staff
+  const member = account ? dir.find((m) => m.id === who) : undefined
+  // The owner on a new device (or after a reset) picks a PIN here; the account login already proved who they are.
+  const settingPin = !!account && !!member && !member.pinHash && member.role === 'Owner'
+
+  useEffect(() => {
+    if (account && team.length && !team.some((m) => m.id === who)) setWho(team.find((m) => m.role === 'Owner')?.id ?? team[0].id)
+  }, [account, team, who])
 
   useEffect(() => {
     if (pin.length < 4) return
-    // A signed-up owner unlocks with the PIN they chose; the sample staff keep the demo PIN.
-    const expected = account && who === ownerId ? account.pin : '1234'
-    if (pin === expected) {
-      setTimeout(() => (unlock(who), setPin('')), 160)
-    } else {
-      setShake((s) => s + 1)
+    let alive = true
+    const fail = () => {
+      setShake((x) => x + 1)
       setTimeout(() => setPin(''), 300)
     }
-  }, [pin, who, unlock, account, ownerId])
+    void (async () => {
+      if (settingPin && member) {
+        if (!first) {
+          if (/^(\d)\1{3}$/.test(pin) || pin === '1234') return fail()
+          setFirst(pin)
+          setPin('')
+          return
+        }
+        if (pin !== first) return (setFirst(''), fail())
+        useDirectory.getState().upsert({ ...member, pinHash: await hashPin(useDirectory.getState().salt, member.id, pin) })
+        setFirst('')
+        setTimeout(() => (unlock(who), setPin('')), 160)
+        return
+      }
+      const ok = await checkPin(who, pin, !account)
+      if (!alive) return
+      if (ok) setTimeout(() => (unlock(who), setPin('')), 160)
+      else fail()
+    })()
+    return () => {
+      alive = false
+    }
+  }, [pin, who, unlock, account, settingPin, member, first])
 
   useEffect(() => {
     if (!locked) return
@@ -405,8 +435,8 @@ export function PinLock() {
               <Logo />
             </div>
             <div className="no-scrollbar -mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
-              {staff.map((s) => (
-                <button key={s.id} onClick={() => (setWho(s.id), setPin(''))} className={cn('flex w-[72px] shrink-0 flex-col items-center gap-1.5 rounded-2xl p-2 transition', who === s.id ? 'bg-brand-50 ring-2 ring-brand-400' : 'hover:bg-ink-50')}>
+              {team.map((s) => (
+                <button key={s.id} onClick={() => (setWho(s.id), setPin(''), setFirst(''))} className={cn('flex w-[72px] shrink-0 flex-col items-center gap-1.5 rounded-2xl p-2 transition', who === s.id ? 'bg-brand-50 ring-2 ring-brand-400' : 'hover:bg-ink-50')}>
                   <Avatar name={s.name} className="size-11 text-sm" />
                   <span className="w-full truncate text-[11px] font-semibold">{s.name.split(' ')[0]}</span>
                   <span className="text-[10px] text-ink-400">{s.role}</span>
@@ -430,9 +460,9 @@ export function PinLock() {
               )}
             </div>
             <p className="mt-4 text-center text-xs text-ink-400">
-              {account && who === ownerId ? 'Enter the owner PIN you set at sign-up' : 'Enter your 4-digit PIN · demo PIN 1234'}
+              {settingPin ? (first ? 'Enter the same PIN again to confirm' : 'Choose a 4-digit PIN for this counter') : account ? 'Enter your 4-digit PIN' : 'Enter your 4-digit PIN · demo PIN 1234'}
             </p>
-            {!isDesktop && (account || demo) && (
+            {(account || (demo && !isDesktop)) && (
               <button onClick={() => (logout(), (location.hash = account ? '/login' : '/'))} className="mx-auto mt-3 flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-ink-500 hover:bg-ink-50 hover:text-ink-800">
                 <LogOut size={13} /> {account ? `Sign out of ${account.restaurant.name}` : 'Leave demo'}
               </button>

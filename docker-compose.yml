@@ -1,0 +1,133 @@
+# BiteChez production stack. On the server:   ./deploy/install.sh   (first time)   or   docker compose up -d --build
+#   caddy     HTTPS for your domain (free certificates from Let's Encrypt, renewed automatically)
+#   api       BiteChez website + POS + admin panel + API (this repo's Dockerfile)
+#   postgres  database (PostgreSQL 16)
+#   valkey    cache (Valkey 8, the free open-source Redis)
+#   openwa    WhatsApp gateway (github.com/rmyndharis/OpenWA)
+# Everything reads its secrets from .env next to this file. See DEPLOY.md.
+
+name: bitechez
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build: .
+    image: bitechez-api:latest
+    init: true
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      PUBLIC_URL: https://${DOMAIN}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      DATABASE_URL: postgres://bitechez:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/bitechez
+      REDIS_URL: redis://:${VALKEY_PASSWORD:?Set VALKEY_PASSWORD in .env}@valkey:6379
+      APP_SECRET: ${APP_SECRET:?Set APP_SECRET in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      OPENWA_URL: http://openwa:2785
+      OPENWA_API_KEY: ${OPENWA_API_KEY:?Set OPENWA_API_KEY in .env}
+      OPENWA_WEBHOOK_SECRET: ${OPENWA_WEBHOOK_SECRET:?Set OPENWA_WEBHOOK_SECRET in .env}
+      # OpenWA refuses webhooks to private addresses, so it calls back through the public HTTPS address.
+      OPENWA_CALLBACK_URL: https://${DOMAIN}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/api/health']
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bitechez
+      POSTGRES_USER: bitechez
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U bitechez -d bitechez']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ['valkey-server', '--requirepass', '${VALKEY_PASSWORD}', '--appendonly', 'yes', '--maxmemory', '256mb', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'valkey-cli -a "$$VALKEY_PASSWORD" --no-auth-warning ping | grep PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
+
+  openwa:
+    image: rmyndharis/openwa:${OPENWA_VERSION:-latest}
+    restart: unless-stopped
+    stop_grace_period: 75s
+    security_opt:
+      - 'no-new-privileges:true'
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    read_only: true
+    tmpfs:
+      - /tmp
+    pids_limit: 2048
+    mem_limit: ${OPENWA_MEM_LIMIT:-2g}
+    environment:
+      NODE_ENV: production
+      TZ: UTC
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp/.config
+      XDG_CACHE_HOME: /tmp/.cache
+      PORT: 2785
+      LOG_LEVEL: warn
+      API_MASTER_KEY: ${OPENWA_API_KEY}
+      API_KEY_PEPPER: ${OPENWA_PEPPER:-}
+      # baileys needs no Chrome per number, so one small server can hold many restaurants' numbers.
+      # Switch to whatsapp-web.js only if baileys gives trouble (it uses about 300 MB per linked number).
+      ENGINE_TYPE: ${OPENWA_ENGINE:-baileys}
+      AUTO_START_SESSIONS: 'true'
+      STATUS_SEED_ON_READY: 'false'
+      SESSION_DATA_PATH: /app/data/sessions
+      BAILEYS_AUTH_DIR: /app/data/baileys
+      SERVE_DASHBOARD: 'false'
+    volumes:
+      - openwa-data:/app/data
+
+volumes:
+  caddy-data:
+  caddy-config:
+  pg-data:
+  valkey-data:
+  openwa-data:

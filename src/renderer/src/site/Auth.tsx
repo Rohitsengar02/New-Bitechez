@@ -6,9 +6,8 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
-import { useOps } from '@/store/ops'
-import { usePos } from '@/store/pos'
-import { useAccount, hashPassword, newSalt, valid, states, plans, passwordScore, type Account, type RestaurantType, type Plan } from '@/store/account'
+import { useAccount, usePlans, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
+import { api, ApiError, needsServerAddress, setServerAddress, apiBase } from '@/lib/api'
 import { BrandMark } from './Landing'
 
 const ease = [0.22, 1, 0.36, 1] as const
@@ -102,20 +101,29 @@ function Primary({ children, disabled, onClick, type = 'button', loading }: { ch
   )
 }
 
-/** SMS is not connected yet, so the code is shown on screen. Swap `sendOtp` for the SMS gateway later. */
+/** Codes are sent on WhatsApp from the BiteChez number. `code` is set once a code is on its way. */
 function useOtp() {
   const [code, setCode] = useState<string | null>(null)
+  const [devCode, setDevCode] = useState<string | null>(null)
   const [left, setLeft] = useState(0)
+  const [sending, setSending] = useState(false)
   useEffect(() => {
     if (left <= 0) return
     const t = setTimeout(() => setLeft(left - 1), 1000)
     return () => clearTimeout(t)
   }, [left])
-  const send = () => {
-    setCode(String(Math.floor(100000 + Math.random() * 900000)))
-    setLeft(30)
+  const send = async (mobile: string, purpose: 'signup' | 'login' | 'reset') => {
+    setSending(true)
+    try {
+      const r = await useAccount.getState().sendOtp(mobile, purpose)
+      setCode('sent')
+      setDevCode(r.devCode ?? null)
+      setLeft(30)
+    } finally {
+      setSending(false)
+    }
   }
-  return { code, left, send, reset: () => setCode(null) }
+  return { code, devCode, left, sending, send, reset: () => (setCode(null), setDevCode(null)) }
 }
 
 function OtpBoxes({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -147,12 +155,33 @@ function OtpBoxes({ value, onChange }: { value: string; onChange: (v: string) =>
   )
 }
 
-function DemoSms({ code }: { code: string }) {
+function DemoSms({ code }: { code: string | null }) {
   return (
-    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-2.5 rounded-xl bg-saffron-50 p-3 text-xs text-saffron-600 ring-1 ring-saffron-100">
+    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-2.5 rounded-xl bg-brand-50 p-3 text-xs text-brand-800 ring-1 ring-brand-100">
       <MessageSquareText size={16} className="mt-0.5 shrink-0" />
-      <span>SMS sending is not connected yet, so here is your code: <b className="font-mono text-sm tracking-widest text-ink-900">{code}</b></span>
+      {code ? (
+        <span>Test server: your code is <b className="font-mono text-sm tracking-widest text-ink-900">{code}</b></span>
+      ) : (
+        <span>We sent a 6-digit code to this number on <b>WhatsApp</b>. It expires in 10 minutes.</span>
+      )}
     </motion.div>
+  )
+}
+
+/** Desktop app only: where the BiteChez server is, when the build does not have it built in. */
+function ServerAddress() {
+  const [need] = useState(needsServerAddress)
+  const [v, setV] = useState(apiBase() || 'https://')
+  const [saved, setSaved] = useState(false)
+  if (!need) return null
+  return (
+    <div className="mt-4 rounded-xl bg-saffron-50 p-3 ring-1 ring-saffron-100">
+      <div className="mb-1.5 text-xs font-bold text-saffron-600">Server address (once per computer)</div>
+      <div className="flex gap-2">
+        <input value={v} onChange={(e) => (setV(e.target.value), setSaved(false))} placeholder="https://pos.yourdomain.com" className={cn(inputBase, 'h-10 text-sm')} />
+        <button type="button" onClick={() => (setServerAddress(v), setSaved(true))} className="h-10 shrink-0 rounded-xl bg-ink-900 px-3 text-sm font-bold text-white">{saved ? 'Saved' : 'Save'}</button>
+      </div>
+    </div>
   )
 }
 
@@ -216,38 +245,52 @@ export function Login() {
   const idOk = valid.mobile(id.replace(/\D/g, '').slice(-10)) || valid.email(id)
   const switchTab = (t: typeof tab) => (setTab(t), setErr(''), otp.reset(), setCode(''), setDone(false))
 
-  const submitPassword = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const mobile = id.replace(/\D/g, '').slice(-10)
+  const run = async (fn: () => Promise<void>) => {
     setBusy(true)
-    const r = await account.login(id, pw)
-    setBusy(false)
-    if (r === 'ok') goTo('/app')
-    else setErr(r === 'no-account' ? 'No account with that mobile or email. Create one below.' : 'That password is not right. Try again or reset it.')
+    setErr('')
+    try {
+      await fn()
+    } catch (e) {
+      setErr(e instanceof ApiError && e.code === 'no_account' ? 'No account with that mobile or email. Create one below.' : errMsg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const submitPassword = (e: React.FormEvent) => {
+    e.preventDefault()
+    void run(async () => {
+      await account.login(id, pw)
+      goTo('/app')
+    })
   }
   const sendCode = () => {
-    if (!account.findByLogin(id)) return setErr('No account with that mobile or email.')
-    setErr('')
-    otp.send()
+    if (id.includes('@') || !valid.mobile(mobile)) return setErr('Enter your registered mobile number to get a code.')
+    void run(() => otp.send(mobile, tab === 'forgot' ? 'reset' : 'login'))
   }
   const submitOtp = (e: React.FormEvent) => {
     e.preventDefault()
-    if (code !== otp.code) return setErr('That code does not match.')
-    account.loginTrusted(id)
-    goTo('/app')
+    void run(async () => {
+      const t = await account.verifyOtp(mobile, 'login', code)
+      await account.loginWithOtp(t)
+      goTo('/app')
+    })
   }
-  const submitReset = async (e: React.FormEvent) => {
+  const submitReset = (e: React.FormEvent) => {
     e.preventDefault()
-    if (code !== otp.code) return setErr('That code does not match.')
     if (!valid.password(newPw)) return setErr('Use at least 8 characters with a letter and a number.')
-    await account.resetPassword(id, newPw)
-    setDone(true)
-    setErr('')
+    void run(async () => {
+      const t = await account.verifyOtp(mobile, 'reset', code)
+      await account.resetPassword(t, newPw)
+      setDone(true)
+    })
   }
 
   return (
     <AuthLayout mode="login">
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }} className="w-full max-w-[420px]">
         <h1 className="text-3xl font-extrabold tracking-tight">{tab === 'forgot' ? 'Reset your password' : 'Log in'}</h1>
+        <ServerAddress />
         <p className="mt-1.5 text-ink-500">{tab === 'forgot' ? "We'll send a code to your registered mobile." : 'Use the mobile number or email you signed up with.'}</p>
 
         {tab !== 'forgot' && (
@@ -282,10 +325,10 @@ export function Login() {
                 )}
                 {tab !== 'password' && otp.code && (
                   <>
-                    <DemoSms code={otp.code} />
+                    <DemoSms code={otp.devCode} />
                     <Field group label="Enter the 6-digit code"><OtpBoxes value={code} onChange={(v) => (setCode(v), setErr(''))} /></Field>
                     <div className="text-right text-xs">
-                      {otp.left > 0 ? <span className="text-ink-400">Resend in {otp.left}s</span> : <button type="button" onClick={otp.send} className="font-bold text-brand-600">Resend code</button>}
+                      {otp.left > 0 ? <span className="text-ink-400">Resend in {otp.left}s</span> : <button type="button" onClick={sendCode} className="font-bold text-brand-600">Resend code</button>}
                     </div>
                     {tab === 'forgot' && (
                       <Field label="New password" hint="At least 8 characters with a letter and a number.">
@@ -302,9 +345,9 @@ export function Login() {
                     <Primary type="submit" disabled={!idOk || !pw} loading={busy}><LogIn size={18} /> Log in</Primary>
                   </>
                 ) : otp.code ? (
-                  <Primary type="submit" disabled={code.length < 6 || (tab === 'forgot' && !newPw)}>{tab === 'forgot' ? 'Set new password' : 'Verify and log in'}</Primary>
+                  <Primary type="submit" disabled={code.length < 6 || (tab === 'forgot' && !newPw)} loading={busy}>{tab === 'forgot' ? 'Set new password' : 'Verify and log in'}</Primary>
                 ) : (
-                  <Primary onClick={sendCode} disabled={!idOk}>Send code <ArrowRight size={18} /></Primary>
+                  <Primary onClick={sendCode} disabled={!idOk} loading={busy || otp.sending}>Send code <ArrowRight size={18} /></Primary>
                 )}
                 {tab === 'forgot' && <button type="button" onClick={() => switchTab('password')} className="w-full text-center text-sm font-bold text-ink-500 hover:text-ink-800">Back to log in</button>}
               </>
@@ -356,8 +399,15 @@ const steps = [
 const DRAFT_KEY = 'bitechez-signup-draft'
 
 export function Register() {
-  const register = useAccount((s) => s.register)
-  const accounts = useAccount((s) => s.accounts)
+  const live = usePlans()
+  const plans = useMemo(() => (live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id }))), [live])
+  const [otpToken, setOtpToken] = useState('')
+  const [otpOff, setOtpOff] = useState(false)
+  const [serverErr, setServerErr] = useState('')
+  const [codeErr, setCodeErr] = useState('')
+  useEffect(() => {
+    api<{ available: boolean }>('GET', '/api/auth/otp/available').then((r) => setOtpOff(!r.available)).catch(() => {})
+  }, [])
   const [step, setStep] = useState(0)
   const [dir, setDir] = useState(1)
   const [d, setD] = useState<Draft>(() => {
@@ -368,7 +418,7 @@ export function Register() {
     } catch {
       /* private mode */
     }
-    return { ...blank, ...saved, password: '', pin: '', pin2: '', ...(planParam && plans.some((p) => p.id === planParam) ? { plan: planParam } : {}) }
+    return { ...blank, ...saved, password: '', pin: '', pin2: '', mobileVerified: false, ...(planParam ? { plan: planParam.toLowerCase() } : {}) }
   })
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -403,8 +453,8 @@ export function Register() {
     })
   }
 
-  const mobileTaken = accounts.some((a) => a.owner.mobile === d.mobile)
-  const emailTaken = accounts.some((a) => a.owner.email.toLowerCase() === d.email.trim().toLowerCase())
+  const mobileTaken = false
+  const emailTaken = false
 
   const errors = useMemo(() => {
     const e: Record<string, string> = {}
@@ -412,7 +462,7 @@ export function Register() {
       if (!valid.name(d.name)) e.name = 'Enter your full name.'
       if (!valid.mobile(d.mobile)) e.mobile = 'Enter a 10-digit Indian mobile number.'
       else if (mobileTaken) e.mobile = 'This number already has an account. Log in instead.'
-      else if (!d.mobileVerified) e.mobileVerified = 'Verify your mobile number to continue.'
+      else if (!d.mobileVerified && !otpOff) e.mobileVerified = 'Verify your mobile number to continue.'
       if (!valid.email(d.email)) e.email = 'Enter a valid email address.'
       else if (emailTaken) e.email = 'This email already has an account.'
       if (!valid.password(d.password)) e.password = 'Use at least 8 characters with a letter and a number.'
@@ -448,7 +498,7 @@ export function Register() {
       if (!d.terms) e.terms = 'Please accept the terms to create your account.'
     }
     return e
-  }, [d, step, mobileTaken, emailTaken])
+  }, [d, step, mobileTaken, emailTaken, otpOff])
 
   const ok = Object.keys(errors).length === 0
   const err = (k: string) => touched && errors[k]
@@ -463,43 +513,41 @@ export function Register() {
       return
     }
     setBusy(true)
-    const salt = newSalt()
-    const now = Date.now()
-    const a: Account = {
-      id: `acc_${now.toString(36)}`,
-      createdAt: now,
-      trialEnds: now + 14 * 86400000,
-      owner: { name: d.name.trim(), mobile: d.mobile, email: d.email.trim().toLowerCase(), mobileVerified: d.mobileVerified },
-      passwordHash: await hashPassword(d.password, salt),
-      salt,
-      restaurant: { name: d.rName.trim(), type: d.rType, cuisines: d.cuisines, seats: d.seats, address: d.address.trim(), city: d.city.trim(), state: d.state, pincode: d.pincode },
-      business: { gstRegistered: d.gstRegistered, gstin: d.gstRegistered ? d.gstin : '', gstScheme: d.gstScheme, fssai: d.fssai, pan: d.pan, legalName: d.legalName.trim(), pricesIncludeTax: d.pricesIncludeTax },
-      setup: { services: d.services, aggregators: d.aggregators, tables: d.tables, outlets: d.outlets, billPrinter: d.billPrinter, kotPrinter: d.kotPrinter },
-      plan: d.plan,
-      billing: d.billing,
-      pin: d.pin,
-      marketing: d.marketing
-    }
-    register(a)
-    // Put the restaurant on every bill and KOT straight away.
-    useOps.getState().setOutlet({
-      name: a.restaurant.name,
-      address: `${a.restaurant.address}, ${a.restaurant.city}, ${a.restaurant.state} ${a.restaurant.pincode}`,
-      phone: `+91 ${a.owner.mobile.slice(0, 5)} ${a.owner.mobile.slice(5)}`,
-      gstin: a.business.gstin,
-      fssai: a.business.fssai,
-      gstRate: a.business.gstRegistered && a.business.gstScheme === 'Regular' ? 5 : 0,
-      autoAcceptOnline: a.setup.aggregators.length > 0,
-      qrOrdering: a.setup.services.includes('QR ordering')
-    })
-    usePos.getState().log?.('Account created', `${a.restaurant.name} · ${a.plan} plan`)
+    setServerErr('')
     try {
-      sessionStorage.removeItem(DRAFT_KEY)
-    } catch {
-      /* ignore */
+      const r = await api('POST', '/api/auth/register', {
+        body: {
+          owner: { name: d.name.trim(), mobile: d.mobile, email: d.email.trim().toLowerCase() },
+          password: d.password,
+          otpToken: otpToken || undefined,
+          restaurant: { name: d.rName.trim(), type: d.rType, cuisines: d.cuisines, seats: d.seats, address: d.address.trim(), city: d.city.trim(), state: d.state, pincode: d.pincode },
+          business: { gstRegistered: d.gstRegistered, gstin: d.gstRegistered ? d.gstin : '', gstScheme: d.gstScheme, fssai: d.fssai, pan: d.pan, legalName: d.legalName.trim(), pricesIncludeTax: d.pricesIncludeTax },
+          setup: { services: d.services, aggregators: d.aggregators, tables: d.services.includes('Dine In') ? d.tables : 0, outlets: d.outlets, billPrinter: d.billPrinter, kotPrinter: d.kotPrinter },
+          plan: d.plan,
+          billing: d.billing,
+          marketing: d.marketing
+        },
+        timeoutMs: 30_000
+      })
+      await useAccount.getState().signedIn(r, { ownerPin: d.pin })
+      try {
+        sessionStorage.removeItem(DRAFT_KEY)
+      } catch {
+        /* ignore */
+      }
+      setCreated(useAccount.getState().account)
+    } catch (e) {
+      // Send them back to the step with the problem.
+      if (e instanceof ApiError && ['mobile_taken', 'email_taken', 'mobile_unverified', 'otp_token_expired', 'bad_mobile'].includes(e.code)) {
+        if (e.code !== 'email_taken') setD((x) => ({ ...x, mobileVerified: false }))
+        setOtpToken('')
+        setDir(-1)
+        setStep(0)
+      }
+      setServerErr(errMsg(e))
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
-    setCreated(a)
   }
   const back = () => (setDir(-1), setTouched(false), setStep(Math.max(0, step - 1)))
 
@@ -540,7 +588,7 @@ export function Register() {
               <section className="space-y-4">
                 <Heading title="Create your account" body="You'll use this to log in and get bills and reports." />
                 <Field label="Full name" error={err('name')}><IconInput icon={<User size={17} />} value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="Your full name" autoComplete="name" autoFocus /></Field>
-                <Field label="Mobile number" error={err('mobile') || err('mobileVerified')} hint={d.mobileVerified ? undefined : "We'll text a code to verify it."}>
+                <Field label="Mobile number" error={err('mobile') || err('mobileVerified')} hint={d.mobileVerified || otpOff ? undefined : "We'll send a code on WhatsApp to verify it."}>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
                       <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[15px] font-bold text-ink-500">+91</span>
@@ -548,7 +596,7 @@ export function Register() {
                       {d.mobileVerified && <span className="absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-1 text-xs font-bold text-brand-600"><ShieldCheck size={15} /> Verified</span>}
                     </div>
                     {!d.mobileVerified && (
-                      <button type="button" disabled={!valid.mobile(d.mobile) || mobileTaken || otp.left > 0} onClick={() => (otp.send(), setCode(''))} className="h-12 shrink-0 rounded-xl bg-ink-900 px-4 text-sm font-bold text-white transition hover:bg-ink-800 disabled:opacity-40">
+                      <button type="button" hidden={otpOff} disabled={!valid.mobile(d.mobile) || otp.left > 0 || otp.sending} onClick={() => (setCode(''), setCodeErr(''), setServerErr(''), otp.send(d.mobile, 'signup').catch((e) => setServerErr(errMsg(e))))} className="h-12 shrink-0 rounded-xl bg-ink-900 px-4 text-sm font-bold text-white transition hover:bg-ink-800 disabled:opacity-40">
                         {otp.code ? (otp.left > 0 ? `Resend ${otp.left}s` : 'Resend') : 'Send code'}
                       </button>
                     )}
@@ -557,12 +605,14 @@ export function Register() {
                 <AnimatePresence>
                   {otp.code && !d.mobileVerified && (
                     <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="space-y-3 overflow-hidden">
-                      <DemoSms code={otp.code} />
+                      <DemoSms code={otp.devCode} />
                       <OtpBoxes value={code} onChange={(v) => {
                         setCode(v)
-                        if (v.length === 6 && v === otp.code) setD((x) => ({ ...x, mobileVerified: true }))
+                        setCodeErr('')
+                        if (v.length === 6)
+                          useAccount.getState().verifyOtp(d.mobile, 'signup', v).then((t) => (setOtpToken(t), setD((x) => ({ ...x, mobileVerified: true })))).catch((e) => setCodeErr(errMsg(e)))
                       }} />
-                      {code.length === 6 && code !== otp.code && <div className="text-xs font-semibold text-rose-500">That code does not match.</div>}
+                      {codeErr && <div className="text-xs font-semibold text-rose-500">{codeErr}</div>}
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -698,7 +748,7 @@ export function Register() {
                         <div className="flex items-center gap-3">
                           <span className={cn('grid size-5 place-items-center rounded-full ring-2', on ? 'bg-brand-500 ring-brand-500' : 'ring-ink-300')}>{on && <span className="size-2 rounded-full bg-white" />}</span>
                           <div className="flex-1">
-                            <div className="flex items-center gap-2 text-base font-extrabold">{p.id}{p.tag && <span className="rounded-md bg-saffron-100 px-1.5 py-0.5 text-[10px] text-saffron-600">{p.tag}</span>}</div>
+                            <div className="flex items-center gap-2 text-base font-extrabold">{p.name}{p.tag && <span className="rounded-md bg-saffron-100 px-1.5 py-0.5 text-[10px] text-saffron-600">{p.tag}</span>}</div>
                             <div className="text-xs text-ink-500">{p.blurb}</div>
                           </div>
                           <div className="text-right">
@@ -764,6 +814,7 @@ export function Register() {
           )}
         </AnimatePresence>
 
+        <AnimatePresence>{serverErr && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mt-5 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-600">{serverErr}</motion.div>}</AnimatePresence>
         <div className="mt-7 flex gap-3">
           {step > 0 && (
             <button type="button" onClick={back} className="inline-flex h-12 items-center gap-1.5 rounded-xl px-5 text-[15px] font-bold text-ink-700 ring-1 ring-ink-200 transition hover:bg-ink-50"><ArrowLeft size={18} /> Back</button>
@@ -842,7 +893,7 @@ function Welcome({ account }: { account: Account }) {
         <motion.span initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 0.2 }} className="mx-auto grid size-16 place-items-center rounded-2xl bg-brand-500 text-white shadow-(--shadow-glow)"><PartyPopper size={30} /></motion.span>
         <h1 className="mt-5 text-3xl font-extrabold tracking-tight">{account.restaurant.name} is ready</h1>
         <p className="mt-2 text-ink-500">
-          Welcome, {account.owner.name.split(' ')[0]}. {account.plan === 'Starter' ? 'You are on the free Starter plan.' : `Your ${account.plan} trial runs until ${new Date(account.trialEnds).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}.`}
+          Welcome, {account.owner.name.split(' ')[0]}. {!account.plan?.price_monthly ? `You are on the free ${account.plan?.name ?? 'Starter'} plan.` : `Your ${account.plan.name} trial runs until ${new Date(account.trialEnds ?? Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}.`}
         </p>
         <ul className="mt-6 space-y-2 text-left">
           {checklist.map(([t, done], i) => (

@@ -5,7 +5,7 @@ import {
   ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star
 } from 'lucide-react'
 import { usePos, totals, type Channel, type PayMode, type Order } from '@/store/pos'
-import { categories, floors, type MenuItem, type CategoryId } from '@/data/seed'
+import { categories, type MenuItem, type CategoryId } from '@/data/seed'
 import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, spring, softSpring, inputCls } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
 import { tableState } from '@/store/pos'
@@ -157,7 +157,11 @@ function CustomiseModal({ item, onClose }: { item: MenuItem | null; onClose: () 
 
 function TablePicker({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { tables, orders, setDraft } = usePos()
-  const [floor, setFloor] = useState(floors[0])
+  const floors = useMemo(() => [...new Set(tables.map((t) => t.floor))], [tables])
+  const [floor, setFloor] = useState(floors[0] ?? '')
+  useEffect(() => {
+    if (floors.length && !floors.includes(floor)) setFloor(floors[0])
+  }, [floors, floor])
   const list = tableState(tables, orders).filter((t) => t.floor === floor)
   const color = { available: 'bg-brand-50 text-brand-700 ring-brand-200', occupied: 'bg-saffron-50 text-saffron-600 ring-saffron-100', reserved: 'bg-ink-50 text-ink-700 ring-ink-100', cleaning: 'bg-brand-50 text-brand-700 ring-brand-100' }
   return (

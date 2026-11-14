@@ -11,12 +11,14 @@ const QrApp = lazy(() => import('./qr/QrApp'))
 const Landing = lazy(() => import('./site/Landing'))
 const Login = lazy(() => import('./site/Auth').then((m) => ({ default: m.Login })))
 const Register = lazy(() => import('./site/Auth').then((m) => ({ default: m.Register })))
+const Admin = lazy(() => import('./admin/Admin'))
 
 // Hash routes so the same build works on Vercel, the LAN QR server and inside Electron.
 //   #/            landing page (web only)
 //   #/login       sign in          #/register   create a restaurant account
 //   #/app         the POS (needs a session or the live demo)
-//   #/qr/T4       guest QR ordering for a table
+//   #/qr/T4       guest QR ordering for a table (?o=<outlet> for internet ordering)
+//   #/admin       BiteChez admin panel (platform owner)
 function useHash() {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
@@ -42,12 +44,16 @@ function Root() {
   const demo = useAccount((s) => s.demo)
   const qrTable = hash.match(/^#\/qr\/([A-Z]{1,2}\d{1,3})/)?.[1]
   if (qrTable) return <QrApp table={qrTable} />
+  const route = hash.replace(/^#\/?/, '').split(/[/?]/)[0]
+  if (route === 'admin') return <Admin />
   if (!hydrated) return <Splash />
 
-  // The desktop app is the counter itself: no marketing page, straight to the POS.
-  if (isDesktop) return <App />
+  // The desktop app is the counter itself: no marketing page. It opens the POS once signed in.
+  if (isDesktop) {
+    if (sessionId || demo) return <App />
+    return route === 'register' ? <Register /> : <Login />
+  }
 
-  const route = hash.replace(/^#\/?/, '').split(/[/?]/)[0]
   if (route === 'login') return <Login />
   if (route === 'register') return <Register />
   if (route === 'app') {

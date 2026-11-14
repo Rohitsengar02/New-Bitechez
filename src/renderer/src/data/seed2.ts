@@ -50,6 +50,8 @@ export interface TableRequest {
   status: RequestStatus
   createdAt: number
   assignedTo?: string
+  /** When it was marked done, for response times. */
+  doneAt?: number
   source: 'Captain' | 'QR'
 }
 

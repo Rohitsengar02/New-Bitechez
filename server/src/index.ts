@@ -35,7 +35,7 @@ export async function buildApp() {
     }
   })
 
-  await app.register(helmet, { contentSecurityPolicy: false, crossOriginEmbedderPolicy: false })
+  await app.register(helmet, { contentSecurityPolicy: false, crossOriginEmbedderPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }, crossOriginResourcePolicy: { policy: 'cross-origin' } })
   await app.register(cors, {
     origin: (origin, cb) => {
       // Same-origin requests, the desktop app (file:// sends "null") and listed origins are allowed.
@@ -60,10 +60,14 @@ export async function buildApp() {
   // The built web app (landing page, POS, guest QR, admin) on the same domain.
   const web = config.webDir ? resolve(config.webDir) : ''
   if (web && existsSync(web)) {
-    await app.register(fastifyStatic, { root: web, wildcard: false, maxAge: '1h', setHeaders: (res, path) => { if (/[\/]assets[\/]/.test(path)) (res as unknown as { setHeader(k: string, v: string): void }).setHeader('Cache-Control', 'public, max-age=31536000, immutable') } })
+    // Hashed files under /assets never change, so browsers keep them a year. index.html is always re-checked,
+    // so a new deploy reaches every counter on its next load.
+    const cache = (res: unknown, path: string) => (res as { header(k: string, v: string): void }).header('Cache-Control', /[\/]assets[\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache')
+    await app.register(fastifyStatic, { root: web, cacheControl: false, setHeaders: cache })
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'not_found', message: 'No such API route' })
-      return reply.sendFile('index.html')
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.url.startsWith('/assets/')) return reply.code(404).send({ error: 'not_found', message: 'Not found' })
+      return reply.header('Cache-Control', 'no-cache').sendFile('index.html')
     })
   } else {
     app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found', message: 'No such API route' }))

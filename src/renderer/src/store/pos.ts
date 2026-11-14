@@ -146,7 +146,8 @@ export interface Toast {
 // ---------- helpers ----------
 
 let uid = 0
-export const newId = (p = 'id') => `${p}_${Date.now().toString(36)}${(uid++).toString(36)}`
+/** Unique across counters: time + a per-device sequence + random. */
+export const newId = (p = 'id') => `${p}_${Date.now().toString(36)}${(uid++).toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 export function lineTotal(l: Line) {
   return l.unitPrice * l.qty
@@ -622,7 +623,7 @@ export const usePos = create<PosState>()(
     })),
   setKot: (id, status) => set((s) => ({ kots: s.kots.map((k) => (k.id === id ? { ...k, status } : k)) })),
 
-  setRequest: (id, status, assignedTo) => set((s) => ({ requests: s.requests.map((r) => (r.id === id ? { ...r, status, assignedTo: assignedTo ?? r.assignedTo } : r)) })),
+  setRequest: (id, status, assignedTo) => set((s) => ({ requests: s.requests.map((r) => (r.id === id ? { ...r, status, assignedTo: assignedTo ?? r.assignedTo, doneAt: status === 'done' ? Date.now() : r.doneAt } : r)) })),
   addRequest: (r) => set((s) => ({ requests: [{ ...r, id: newId('r'), createdAt: Date.now(), status: 'pending' }, ...s.requests] })),
 
   updateItem: (id, p) => {

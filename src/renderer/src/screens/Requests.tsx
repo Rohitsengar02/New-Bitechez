@@ -18,6 +18,13 @@ const typeMeta: Record<RequestType, { icon: typeof ConciergeBell; color: string;
 
 export default function Requests() {
   const { requests, setRequest, addRequest, toast } = usePos()
+  // Average minutes from request to done, per staff member, for today.
+  const speed = (() => {
+    const t0 = new Date().setHours(0, 0, 0, 0)
+    const by = new Map<string, number[]>()
+    for (const r of requests) if (r.status === 'done' && r.doneAt && r.createdAt >= t0 && r.assignedTo) by.set(r.assignedTo, [...(by.get(r.assignedTo) ?? []), (r.doneAt - r.createdAt) / 60000])
+    return [...by].map(([id, xs]) => ({ name: staff.find((m) => m.id === id)?.name ?? id, avg: Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10, n: xs.length })).sort((a, b) => a.avg - b.avg).slice(0, 5)
+  })()
   const [status, setStatus] = useState<RequestStatus | 'all'>('pending')
   const now = useNow(15000)
   const list = requests.filter((r) => status === 'all' || r.status === status).sort((a, b) => b.createdAt - a.createdAt)
@@ -108,13 +115,14 @@ export default function Requests() {
 
         <div className="card h-fit p-4">
           <SectionTitle icon={<Trophy size={18} />}>Response time today</SectionTitle>
-          {[{ name: 'Imran Khan', avg: 2.4, n: 31 }, { name: 'Priya Nair', avg: 3.1, n: 18 }, { name: 'Sahil Rawat', avg: 4.8, n: 22 }].map((s, i) => (
+          {speed.length === 0 && <div className="py-6 text-center text-xs text-ink-400">Response times appear here once requests are assigned and marked done today.</div>}
+          {speed.map((s, i) => (
             <div key={s.name} className="flex items-center gap-3 border-t border-ink-100 py-2.5 first:border-0">
               <Avatar name={s.name} />
               <div className="flex-1">
                 <div className="text-[13px] font-semibold">{s.name}</div>
                 <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-100">
-                  <motion.div initial={{ width: 0 }} animate={{ width: `${100 - s.avg * 12}%` }} transition={{ delay: 0.2 + i * 0.1, duration: 0.8 }} className={cn('h-full rounded-full', s.avg < 3 ? 'bg-brand-500' : s.avg < 4 ? 'bg-saffron-400' : 'bg-rose-400')} />
+                  <motion.div initial={{ width: 0 }} animate={{ width: `${Math.max(8, 100 - s.avg * 12)}%` }} transition={{ delay: 0.2 + i * 0.1, duration: 0.8 }} className={cn('h-full rounded-full', s.avg < 3 ? 'bg-brand-500' : s.avg < 4 ? 'bg-saffron-400' : 'bg-rose-400')} />
                 </div>
               </div>
               <div className="text-right">

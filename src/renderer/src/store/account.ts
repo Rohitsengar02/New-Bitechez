@@ -4,135 +4,183 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { appStorage } from '@/lib/platform'
 import { staff, outlets } from '@/data/seed'
 
-// Restaurant accounts for the website sign-up and login.
-// There is no cloud backend yet, so accounts live on this device (encrypted SQLite on desktop,
-// browser storage on the web). Passwords are stored only as a salted SHA-256 hash.
+import { api, ApiError, errMsg } from '@/lib/api'
+
+// The signed-in restaurant. Accounts live on the BiteChez cloud API (PostgreSQL); this store keeps the
+// session token and the latest copy of the account so the POS opens and bills even when offline.
 
 export type RestaurantType = 'Casual dining' | 'Fine dining' | 'Quick service' | 'Cafe' | 'Cloud kitchen' | 'Bar & pub' | 'Bakery & sweets' | 'Food court'
-export type Plan = 'Starter' | 'Growth' | 'Pro'
+export type Plan = string
+
+export type PlanLimits = { outlets: number | null; counters: number | null; staff: number | null; waMessages: number; qrOrdering: boolean; aggregators: boolean; inventory: boolean; crm: boolean; kds: boolean; ai: boolean }
+export type PlanInfo = { id: string; name: string; blurb: string; tag: string | null; price_monthly: number; price_yearly: number; features: string[]; limits: PlanLimits }
+export type CloudOutlet = { id: string; name: string; area: string; status: 'active' | 'suspended'; suspend_reason: string | null }
+export type Access = { ok: boolean; reason?: string; code?: string }
 
 export type Account = {
   id: string
+  userId: string
+  token: string
   createdAt: number
-  trialEnds: number
-  owner: { name: string; mobile: string; email: string; mobileVerified: boolean }
-  passwordHash: string
-  salt: string
-  restaurant: { name: string; type: RestaurantType; cuisines: string[]; seats: number; address: string; city: string; state: string; pincode: string }
+  owner: { name: string; mobile: string; email: string; mobileVerified: boolean; role: 'owner' | 'manager' }
+  restaurant: { name: string; type: string; cuisines: string[]; seats: number; address: string; city: string; state: string; pincode: string }
   business: { gstRegistered: boolean; gstin: string; gstScheme: 'Regular' | 'Composition'; fssai: string; pan: string; legalName: string; pricesIncludeTax: boolean }
   setup: { services: string[]; aggregators: string[]; tables: number; outlets: number; billPrinter: boolean; kotPrinter: boolean }
-  plan: Plan
+  status: 'trial' | 'active' | 'past_due' | 'suspended' | 'cancelled'
+  suspendReason: string | null
+  planId: string
+  plan: PlanInfo | null
   billing: 'monthly' | 'yearly'
-  pin: string
-  marketing: boolean
+  trialEnds: number | null
+  periodEnd: number | null
+  outlets: CloudOutlet[]
+  access: Access
+  wa: { status: string; phone: string | null; limit: number; used: number }
+  platform: { announcement: { text: string; tone: 'info' | 'warn' | 'success'; active: boolean }; supportPhone: string; supportEmail: string; razorpayKeyId: string | null }
+  syncedAt: number
 }
 
+export type Bootstrap = {
+  user: { id: string; name: string; email: string; mobile: string; role: 'owner' | 'manager'; mobileVerified: boolean }
+  restaurant: Record<string, any>
+  outlets: CloudOutlet[]
+  plan: PlanInfo | null
+  access: Access
+  wa: Account['wa']
+  platform: Account['platform']
+}
+
+export function fromBootstrap(b: Bootstrap, token: string): Account {
+  const r = b.restaurant
+  return {
+    id: r.id,
+    userId: b.user.id,
+    token,
+    createdAt: r.created_at,
+    owner: { name: b.user.name, mobile: b.user.mobile, email: b.user.email, mobileVerified: b.user.mobileVerified, role: b.user.role },
+    restaurant: { name: r.name, type: r.type, cuisines: r.cuisines ?? [], seats: r.seats, address: r.address, city: r.city, state: r.state, pincode: r.pincode },
+    business: { gstRegistered: false, gstin: '', gstScheme: 'Regular', fssai: '', pan: '', legalName: '', pricesIncludeTax: false, ...(r.business ?? {}) },
+    setup: { services: [], aggregators: [], tables: 0, outlets: 1, billPrinter: false, kotPrinter: false, ...(r.setup ?? {}) },
+    status: r.status,
+    suspendReason: r.suspend_reason,
+    planId: r.plan_id,
+    plan: b.plan,
+    billing: r.billing_cycle,
+    trialEnds: r.trial_ends_at,
+    periodEnd: r.current_period_end,
+    outlets: b.outlets,
+    access: b.access,
+    wa: b.wa,
+    platform: b.platform,
+    syncedAt: Date.now()
+  }
+}
+
+type AuthOk = { token: string } & Bootstrap
+
 type State = {
-  accounts: Account[]
+  account: Account | null
+  /** Kept for older code: the signed-in restaurant id. */
   sessionId: string | null
   demo: boolean
   current: () => Account | null
-  register: (a: Account) => void
-  login: (id: string, password: string) => Promise<'ok' | 'no-account' | 'wrong-password'>
-  resetPassword: (id: string, password: string) => Promise<boolean>
-  /** After a verified one-time code. */
-  loginTrusted: (id: string) => void
-  findByLogin: (id: string) => Account | undefined
-  logout: () => void
+  /** Called after sign-up or login with the API reply. Prepares this device for the restaurant. */
+  signedIn: (r: AuthOk, opts?: { ownerPin?: string }) => Promise<void>
+  login: (id: string, password: string) => Promise<void>
+  loginWithOtp: (otpToken: string) => Promise<void>
+  sendOtp: (mobile: string, purpose: 'signup' | 'login' | 'reset') => Promise<{ sent: string; devCode?: string }>
+  verifyOtp: (mobile: string, purpose: 'signup' | 'login' | 'reset', code: string) => Promise<string>
+  resetPassword: (otpToken: string, password: string) => Promise<void>
+  /** Re-reads plan, status, outlets and WhatsApp usage from the server. */
+  refresh: () => Promise<void>
+  logout: () => Promise<void>
   startDemo: () => void
-}
-
-export async function hashPassword(password: string, salt: string) {
-  const data = new TextEncoder().encode(`${salt}:${password}`)
-  const buf = await crypto.subtle.digest('SHA-256', data)
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-export const newSalt = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')
-
-const norm = (id: string) => {
-  const t = id.trim().toLowerCase()
-  const digits = t.replace(/\D/g, '')
-  return t.includes('@') ? t : digits.slice(-10)
 }
 
 const ownerDefault = { ...(staff.find((s) => s.role === 'Owner') ?? { name: 'Owner', initials: 'OW' }) }
 const outletsDefault = outlets.map((o) => ({ ...o }))
 
-/** Puts the signed-in owner's name on the Owner staff card, so the PIN screen and header show them. */
-function applyOwner(a: Account | null) {
-  const owner = staff.find((s) => s.role === 'Owner')
-  if (!owner || !a) return
-  owner.name = a.owner.name
-  owner.initials = a.owner.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
-  // The outlet switcher shows this restaurant instead of the sample outlets.
-  outlets.splice(0, outlets.length, ...outletsDefault.slice(0, Math.max(1, Math.min(a.setup.outlets, outletsDefault.length))).map((o, i) => ({ ...o, name: a.restaurant.name, area: i === 0 ? a.restaurant.city : `Outlet ${i + 1}` })))
+/** The outlet switcher and header show this restaurant's real outlets. */
+export function applyAccount(a: Account | null) {
+  if (!a) return
+  outlets.splice(0, outlets.length, ...a.outlets.map((o, i) => ({ id: o.id, name: o.name || a.restaurant.name, area: o.area || (i === 0 ? a.restaurant.city : `Outlet ${i + 1}`) })))
 }
 
-/** A fresh sign-in starts at the PIN screen with the owner picked. */
-function lockForOwner() {
+function restoreDemoLists() {
   const owner = staff.find((s) => s.role === 'Owner')
-  // Loaded lazily so the website pages don't pull in the whole POS store.
-  void import('@/store/pos').then(({ usePos }) => usePos.setState({ locked: true, ...(owner ? { staffId: owner.id } : {}), outletId: outlets[0]?.id ?? 'o1' }))
+  if (owner) Object.assign(owner, ownerDefault)
+  outlets.splice(0, outlets.length, ...outletsDefault.map((o) => ({ ...o })))
 }
 
 export const useAccount = create<State>()(
   persist(
     (set, get) => ({
-      accounts: [],
+      account: null,
       sessionId: null,
       demo: false,
-      current: () => get().accounts.find((a) => a.id === get().sessionId) ?? null,
-      findByLogin: (id) => {
-        const n = norm(id)
-        return get().accounts.find((a) => a.owner.email.toLowerCase() === n || a.owner.mobile === n)
-      },
-      register: (a) => {
-        set((s) => ({ accounts: [...s.accounts.filter((x) => x.owner.mobile !== a.owner.mobile), a], sessionId: a.id, demo: false }))
-        applyOwner(a)
-        lockForOwner()
+      current: () => get().account,
+      signedIn: async (r, opts) => {
+        const a = fromBootstrap(r, r.token)
+        set({ account: a, sessionId: a.id, demo: false })
+        applyAccount(a)
+        const { prepareDevice } = await import('@/lib/cloud')
+        await prepareDevice(a, opts)
       },
       login: async (id, password) => {
-        const a = get().findByLogin(id)
-        if (!a) return 'no-account'
-        if ((await hashPassword(password, a.salt)) !== a.passwordHash) return 'wrong-password'
-        set({ sessionId: a.id, demo: false })
-        applyOwner(a)
-        lockForOwner()
-        return 'ok'
+        const r = await api<AuthOk>('POST', '/api/auth/login', { body: { id, password } })
+        await get().signedIn(r)
       },
-      loginTrusted: (id) => {
-        const a = get().findByLogin(id)
+      loginWithOtp: async (otpToken) => {
+        const r = await api<AuthOk>('POST', '/api/auth/login-otp', { body: { otpToken } })
+        await get().signedIn(r)
+      },
+      sendOtp: (mobile, purpose) => api('POST', '/api/auth/otp/send', { body: { mobile, purpose } }),
+      verifyOtp: async (mobile, purpose, code) => (await api<{ otpToken: string }>('POST', '/api/auth/otp/verify', { body: { mobile, purpose, code } })).otpToken,
+      resetPassword: async (otpToken, password) => {
+        await api('POST', '/api/auth/reset', { body: { otpToken, password } })
+      },
+      refresh: async () => {
+        const a = get().account
         if (!a) return
-        set({ sessionId: a.id, demo: false })
-        applyOwner(a)
-        lockForOwner()
+        try {
+          const b = await api<Bootstrap>('GET', '/api/me', { token: a.token })
+          const next = fromBootstrap(b, a.token)
+          set({ account: next })
+          applyAccount(next)
+        } catch (e) {
+          // A revoked session (password reset, disabled login) signs this device out.
+          if (e instanceof ApiError && e.status === 401) await get().logout()
+          else if (e instanceof ApiError && e.code === 'user_disabled') await get().logout()
+        }
       },
-      resetPassword: async (id, password) => {
-        const a = get().findByLogin(id)
-        if (!a) return false
-        const salt = newSalt()
-        const passwordHash = await hashPassword(password, salt)
-        set((s) => ({ accounts: s.accounts.map((x) => (x.id === a.id ? { ...x, salt, passwordHash } : x)) }))
-        return true
+      logout: async () => {
+        const a = get().account
+        if (a) void api('POST', '/api/auth/logout', { token: a.token }).catch(() => {})
+        const { stopCloud, wipeDevice } = await import('@/lib/cloud')
+        stopCloud()
+        await wipeDevice()
+        set({ account: null, sessionId: null, demo: false })
+        restoreDemoLists()
       },
-      logout: () => {
-        set({ sessionId: null, demo: false })
-        const owner = staff.find((s) => s.role === 'Owner')
-        if (owner) Object.assign(owner, ownerDefault)
-        outlets.splice(0, outlets.length, ...outletsDefault.map((o) => ({ ...o })))
-        void import('@/store/pos').then(({ usePos }) => usePos.setState({ outletId: outlets[0].id }))
-      },
-      startDemo: () => set({ demo: true })
+      startDemo: () => {
+        if (get().account) return
+        set({ demo: true })
+        void import('@/lib/cloud').then((m) => m.loadDemo())
+      }
     }),
     {
       name: 'bitechez-account',
+      version: 2,
       storage: createJSONStorage(() => appStorage),
-      partialize: (s) => ({ accounts: s.accounts, sessionId: s.sessionId, demo: s.demo }),
-      onRehydrateStorage: () => (s) => applyOwner(s?.current() ?? null)
+      partialize: (s) => ({ account: s.account, sessionId: s.sessionId, demo: s.demo }),
+      // Accounts from the old on-device sign-up (version 1) are not valid on the server: sign them out.
+      migrate: (old, v) => (v < 2 ? { account: null, sessionId: null, demo: !!(old as { demo?: boolean })?.demo } : old) as State,
+      onRehydrateStorage: () => (s) => applyAccount(s?.account ?? null)
     }
   )
 )
+
+export { errMsg }
 
 // ---------- Indian reference data used by the sign-up form ----------
 
@@ -159,6 +207,7 @@ export const valid = {
 
 export const passwordScore = (v: string) => [v.length >= 8, /[a-z]/.test(v) && /[A-Z]/.test(v), /\d/.test(v), /[^a-z0-9]/i.test(v), v.length >= 12].filter(Boolean).length
 
+/** Shown until the live prices load from the server (and if it cannot be reached). */
 export const plans: { id: Plan; price: number; yearly: number; tag?: string; blurb: string; features: string[] }[] = [
   { id: 'Starter', price: 0, yearly: 0, blurb: 'For a single counter getting started', features: ['1 outlet, 1 billing counter', 'Billing, KOT and tables', 'GST bills and daily Z-report', 'Works offline', 'Email support'] },
   { id: 'Growth', price: 999, yearly: 9990, tag: 'Most popular', blurb: 'For busy restaurants and cafes', features: ['Everything in Starter', 'Unlimited counters and captain app', 'QR table ordering', 'Swiggy and Zomato orders', 'Inventory, recipes and food cost', 'CRM, loyalty and WhatsApp bills'] },
@@ -174,3 +223,23 @@ export function useAccountReady() {
   }, [])
   return ready
 }
+
+/** Live plans and prices from the admin panel, with the built-in list as a fallback. */
+export function usePlans() {
+  const [list, setList] = useState<PlanInfo[] | null>(livePlans)
+  useEffect(() => {
+    if (livePlans) return
+    let alive = true
+    api<PlanInfo[]>('GET', '/api/public/plans', { timeoutMs: 8000 })
+      .then((p) => {
+        livePlans = p
+        if (alive) setList(p)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  return list
+}
+let livePlans: PlanInfo[] | null = null

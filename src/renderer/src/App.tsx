@@ -27,6 +27,9 @@ import { listenQr, publishStatus, publishMenu, type QrStage } from '@/lib/qr'
 import { startAutomations } from '@/store/automations'
 import { canSee } from '@/lib/roles'
 import { staff as staffList } from '@/data/seed'
+import '@/store/directory'
+import { useAccount } from '@/store/account'
+import { AccountBanner, AccountGate } from '@/components/Cloud'
 
 const screens: Record<ScreenId, ComponentType> = {
   dashboard: Dashboard,
@@ -58,6 +61,20 @@ export default function App() {
   const role = usePos((s) => staffList.find((x) => x.id === s.staffId)?.role ?? 'Owner')
 
   useEffect(() => usePos.getState().refreshSync(), [])
+
+  // Signed-in restaurant: sync with the cloud. Live demo: the sample restaurant.
+  useEffect(() => {
+    const a = useAccount.getState().account
+    if (a) void import('@/lib/cloud').then((m) => m.startCloud())
+    const go = (e: Event) => {
+      const [s, tab] = (e as CustomEvent<[ScreenId, string?]>).detail
+      usePos.getState().go(s, tab)
+    }
+    const toast = (e: Event) => usePos.getState().toast({ title: (e as CustomEvent).detail.title, tone: (e as CustomEvent).detail.tone ?? 'info' })
+    window.addEventListener('bitechez:go', go)
+    window.addEventListener('bitechez:toast', toast)
+    return () => (window.removeEventListener('bitechez:go', go), window.removeEventListener('bitechez:toast', toast))
+  }, [])
 
   // QR ordering: receive guest orders/requests and publish live order stages back to their phones.
   useEffect(() => {
@@ -103,6 +120,7 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden select-none">
+      <AccountBanner />
       <Header />
       <NavTabs />
       <main className="relative min-h-0 flex-1">
@@ -127,6 +145,7 @@ export default function App() {
       <CommandPalette />
       <Toasts />
       <PinLock />
+      <AccountGate />
       <ApprovalModal />
       <PrintArea />
     </div>
