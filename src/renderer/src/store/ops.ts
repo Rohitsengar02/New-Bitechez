@@ -28,7 +28,11 @@ export interface OutletSettings {
   gstRate: number; serviceCharge: number; roundOff: boolean; autoPrintKot: boolean; autoAcceptOnline: boolean; qrOrdering: boolean
   /** Link guests open to leave a Google review (from Google Business Profile › Ask for reviews). */
   googleReviewUrl?: string
+  /** Game Zone on the guest QR page: points per ₹1 of discount and the limits. */
+  gameZone?: GameZoneSettings
 }
+export interface GameZoneSettings { on: boolean; pointsPerRupee: number; maxEarnPerOrder: number; maxRedeemPerBill: number; minRedeem: number }
+export const gameZoneDefaults: GameZoneSettings = { on: true, pointsPerRupee: 10, maxEarnPerOrder: 150, maxRedeemPerBill: 100, minRedeem: 100 }
 export interface Prefs { sound: boolean; language: 'English' | 'हिन्दी'; compact: boolean; autoLockMins: number; reduceMotion: boolean }
 export interface Integration { id: string; name: string; desc: string; enabled: boolean; needs: string; config?: string }
 

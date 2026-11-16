@@ -6,6 +6,17 @@ import { parse, notFound, forbidden, tooMany } from '../lib/http.js'
 import { allPlans, settings, restaurantGate, accessState, planById } from '../lib/platform.js'
 import { config } from '../config.js'
 
+/** The outlet behind a table QR, if it is open for guest ordering. */
+export const outletOpen = async (outletId: string) => {
+  const o = await one<{ id: string; name: string; area: string; status: string; restaurant_id: string }>('SELECT id, name, area, status, restaurant_id FROM outlets WHERE id = $1', [outletId])
+  if (!o) throw notFound('This table QR is not valid')
+  const r = await restaurantGate(o.restaurant_id)
+  if (!r || !accessState(r).ok || o.status !== 'active') throw forbidden('Ordering is closed at this restaurant right now', 'closed')
+  const plan = await planById(r.plan_id)
+  if (!plan?.limits.qrOrdering) throw forbidden('QR ordering is not switched on for this restaurant', 'qr_off')
+  return o
+}
+
 export default async function publicRoutes(app: FastifyInstance) {
   app.get('/api/health', async (_req, reply) => {
     const out: Record<string, string> = { api: 'ok' }
@@ -34,15 +45,6 @@ export default async function publicRoutes(app: FastifyInstance) {
 
   // ---------- Guest QR ordering over the internet ----------
 
-  const outletOpen = async (outletId: string) => {
-    const o = await one<{ id: string; name: string; area: string; status: string; restaurant_id: string }>('SELECT id, name, area, status, restaurant_id FROM outlets WHERE id = $1', [outletId])
-    if (!o) throw notFound('This table QR is not valid')
-    const r = await restaurantGate(o.restaurant_id)
-    if (!r || !accessState(r).ok || o.status !== 'active') throw forbidden('Ordering is closed at this restaurant right now', 'closed')
-    const plan = await planById(r.plan_id)
-    if (!plan?.limits.qrOrdering) throw forbidden('QR ordering is not switched on for this restaurant', 'qr_off')
-    return o
-  }
 
   app.get('/api/qr/:outletId/menu', async (req) => {
     const { outletId } = parse(z.object({ outletId: z.string().uuid() }), req.params)

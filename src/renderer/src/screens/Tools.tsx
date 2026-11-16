@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Star, Clock4, UserCog, CalendarCheck, Wallet, FileBarChart, Boxes, Truck, ClipboardEdit, ChefHat, BarChart3, Receipt, Percent, Users, Megaphone,
-  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, Globe, type LucideIcon
+  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, Globe, Gamepad2, type LucideIcon
 } from 'lucide-react'
 import { usePos, type ScreenId } from '@/store/pos'
 import { Page, Badge, Button, Modal, inputCls } from '@/components/ui'
@@ -26,6 +26,7 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
     tools: [
       { id: 'sub', name: 'Subscription & plan', desc: 'Upgrade, renew and payments', icon: Crown, screen: 'subscription', isNew: true },
       { id: 'outlets', name: 'Outlets', desc: 'Add outlets and switch in one click', icon: Building2, screen: 'outlets', isNew: true },
+      { id: 'games', name: 'Game Zone', desc: 'Guests play while food cooks and earn discounts', icon: Gamepad2, screen: 'games', isNew: true },
       { id: 'onlinepay', name: 'Online payments', desc: 'Connect Cashfree or Razorpay', icon: Globe, screen: 'payments', isNew: true },
       { id: 'team', name: 'Team & PINs', desc: 'Members, roles and permissions', icon: UserCog, screen: 'staff' },
       { id: 'menuedit', name: 'Menu & categories', desc: 'Items, photos and prices', icon: UtensilsCrossed, screen: 'menu' },

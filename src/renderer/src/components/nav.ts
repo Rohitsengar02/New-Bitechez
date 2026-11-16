@@ -22,6 +22,7 @@ import {
   Crown,
   Globe,
   Building2,
+  Gamepad2,
   type LucideIcon
 } from 'lucide-react'
 import type { ScreenId } from '@/store/pos'
@@ -57,6 +58,7 @@ export const nav: NavItem[] = [
   { id: 'drawer', label: 'Cash Drawer', short: 'Drawer', icon: Wallet, desc: 'Drawer opens, payouts and float', hidden: true },
   { id: 'settings', label: 'Settings', short: 'Settings', icon: Settings, desc: 'Outlet, bill format, preferences, integrations', hidden: true },
   { id: 'subscription', label: 'Subscription', short: 'Plan', icon: Crown, desc: 'Your plan, upgrade, renew and payments', hidden: true },
+  { id: 'games', label: 'Game Zone', short: 'Games', icon: Gamepad2, desc: 'Games for guests on the QR page, points and discounts', hidden: true },
   { id: 'outlets', label: 'Outlets', short: 'Outlets', icon: Building2, desc: 'Add outlets, see each one today, switch in one click', hidden: true },
   { id: 'payments', label: 'Online payments', short: 'Payments', icon: Globe, desc: 'Connect Cashfree or Razorpay to take bills online', hidden: true },
   { id: 'ai', label: 'AI Insights', short: 'AI', icon: Sparkles, desc: 'Menu engineering, forecasts, anomalies', hidden: true }

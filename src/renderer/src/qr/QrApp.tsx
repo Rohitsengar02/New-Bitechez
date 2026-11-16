@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Plus, Minus, ShoppingBag, X, BellRing, Receipt, GlassWater, CheckCircle2, ChefHat, Flame, UtensilsCrossed, Star, Sparkles, Clock,
   UtensilsCrossed as MenuIcon, ClipboardList, Gift, User, Phone, ArrowRight, ArrowLeft, Delete, LogOut, Pencil, KeyRound, RotateCcw, Ticket,
-  Crown, Heart, ExternalLink, CreditCard, Loader2, AlertCircle, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send
+  Crown, Heart, ExternalLink, CreditCard, Loader2, AlertCircle, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send, Gamepad2
 } from 'lucide-react'
 import { menu as seedMenu, categories as seedCategories, GST_RATE, type MenuItem, type CategoryId, type Category } from '@/data/seed'
 import { mediaSrc } from '@/lib/media'
@@ -16,6 +16,8 @@ import {
   findGuest, createGuest, checkPin, resetPin, saveGuest, recordVisit, sessionPhone, setSession, tierOf, code,
   STAMPS_FOR_GIFT, STAMP_MIN_ORDER, STAMP_GIFT, POINTS_PER_RUPEES, redeemOptions, type Guest, type Visit
 } from './guest'
+
+const GameZone = lazy(() => import('./games/GameZone'))
 
 // ------------------------------------------------------------------ helpers
 
@@ -363,6 +365,7 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
   const [toast, setToast] = useState<string | null>(null)
   const [celebrate, setCelebrate] = useState<null | { stamp: boolean; points: number; gift: boolean }>(null)
   const [redeem, setRedeem] = useState<{ points: number; value: number } | null>(null)
+  const [games, setGames] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -403,6 +406,9 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
   const go = (t: Tab) => (setTab(t), scroller.current?.scrollTo({ top: 0 }))
 
   const count = cart.reduce((a, c) => a + c.qty, 0)
+  // Game Zone is for the newest order the kitchen is still working on.
+  const cooking = placed.find((p) => !['ready', 'served', 'paid'].includes(statuses[p.ref] ?? '') && Date.now() - p.at < 4 * 3600_000) ?? null
+  const gameOrder = cooking ?? placed[0] ?? null
   const subtotal = cart.reduce((a, c) => a + c.qty * c.price, 0)
   const discount = redeem && redeem.points <= guest.points ? Math.min(redeem.value, subtotal) : 0
   const gst = Math.round((subtotal - discount) * GST_RATE)
@@ -496,6 +502,21 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
           )}
         </div>
       </nav>
+
+      {/* Game Zone: a floating console while the kitchen cooks */}
+      <AnimatePresence>
+        {cooking && !sheet && !games && !(count > 0 && tab === 'menu') && (
+          <motion.button initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0 }} transition={spring} whileTap={{ scale: 0.92 }} onClick={() => setGames(true)} className="fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 rounded-2xl bg-gradient-to-br from-[#1b1440] to-[#0b3d2a] py-2.5 pr-4 pl-2.5 text-white shadow-[0_14px_30px_-10px_rgb(11_61_42/0.8)] ring-1 ring-white/15" aria-label="Open Game Zone">
+            <span className="relative grid size-9 place-items-center rounded-xl bg-gradient-to-br from-saffron-300 to-saffron-500 text-ink-900"><Gamepad2 size={19} /><span className="absolute -top-1 -right-1 size-3 animate-ping rounded-full bg-brand-400" /><span className="absolute -top-1 -right-1 size-3 rounded-full bg-brand-400 ring-2 ring-[#1b1440]" /></span>
+            <span className="text-left leading-tight"><span className="block text-[13px] font-extrabold">Game Zone</span><span className="block text-[10px] text-white/65">Play till it’s ready</span></span>
+          </motion.button>
+        )}
+      </AnimatePresence>
+      {games && (
+        <Suspense fallback={null}>
+          <GameZone open={games} onClose={() => setGames(false)} phone={guest.phone} name={guest.name} order={gameOrder} stage={gameOrder ? statuses[gameOrder.ref] ?? null : null} outletName={outlet.name} onRedeemed={(amt) => flash(`₹${amt} off is on your bill`)} />
+        </Suspense>
+      )}
 
       {/* cart total pill above the bar */}
       <AnimatePresence>
@@ -611,7 +632,9 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
                 {celebrate.points > 0 && <span className="rounded-xl bg-brand-50 px-3 py-2 text-sm font-bold text-brand-700">+{celebrate.points} points</span>}
                 {celebrate.stamp && <motion.span initial={{ scale: 2, rotate: -20, opacity: 0 }} animate={{ scale: 1, rotate: -6, opacity: 1 }} transition={{ delay: 0.35, type: 'spring', stiffness: 400, damping: 12 }} className="flex items-center gap-1.5 rounded-xl bg-saffron-100 px-3 py-2 text-sm font-bold text-saffron-600"><Stamp size={16} /> +1 stamp</motion.span>}
               </div>
-              <button onClick={() => setCelebrate(null)} className="mt-5 h-12 w-full rounded-2xl bg-ink-900 font-bold text-white">Great</button>
+              <motion.button initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }} onClick={() => (setCelebrate(null), setGames(true))} className="mt-5 flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-brand-500 to-brand-700 font-extrabold text-white shadow-(--shadow-glow)"><Gamepad2 size={19} /> Play games & earn points</motion.button>
+              <p className="mt-1.5 text-[11px] text-ink-400">8 games to play while your food is cooked</p>
+              <button onClick={() => setCelebrate(null)} className="mt-2 h-11 w-full rounded-2xl font-bold text-ink-600">Maybe later</button>
             </motion.div>
           </div>
         )}

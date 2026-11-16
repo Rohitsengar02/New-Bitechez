@@ -52,6 +52,7 @@ export type ScreenId =
   | 'subscription'
   | 'payments'
   | 'outlets'
+  | 'games'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
 export type PayMode = 'Cash' | 'UPI' | 'Card' | 'Online'
@@ -773,6 +774,23 @@ export const usePos = create<PosState>()(
     }
     if (e.type === 'feedback') {
       get().log('Feedback', `Table ${e.table} rated ${e.stars}★${e.comment ? ' · ' + e.comment : ''}`, 'Guest')
+      return
+    }
+    if (e.type === 'reward') {
+      // Game Zone points the guest spent: a discount line on the table's open bill (before GST).
+      const o = s.orders.find((x) => x.status === 'open' && x.tableId === e.table)
+      const amt = Math.max(0, Math.round(e.amount))
+      get().log('Game Zone reward', `Table ${e.table} · ₹${amt} off for ${e.points} points · ${e.name || 'Guest'}${e.phone ? ' (+91 ' + e.phone + ')' : ''}`, 'Guest')
+      if (!o || !amt) {
+        get().addRequest({ table: e.table, type: 'Special', note: `Game Zone: ${e.name || 'Guest'} used ${e.points} points for ₹${amt} off. Take it off the bill.`, source: 'QR' })
+        return
+      }
+      const sub = o.lines.reduce((a, l) => a + l.unitPrice * l.qty, 0)
+      const off = Math.min(amt, Math.max(0, sub))
+      const line: Line = { key: newId('l'), itemId: 'gamezone', name: `Game Zone reward (${e.points} pts)`, addOns: [], unitPrice: -off, qty: 1, veg: true, sentQty: 1 }
+      set({ orders: s.orders.map((x) => (x.id === o.id ? { ...x, lines: [...x.lines, line] } : x)) })
+      get().refreshSync()
+      get().toast({ title: `Table ${e.table}: ₹${off} Game Zone discount`, body: `${e.name || 'The guest'} used ${e.points} points. It is on the bill.`, tone: 'success' })
       return
     }
     if (e.type === 'payment') {

@@ -9,6 +9,7 @@ const Tables = lazy(() => import('@/screens/Tables'))
 const Subscription = lazy(() => import('@/screens/Subscription'))
 const Payments = lazy(() => import('@/screens/Payments'))
 const Outlets = lazy(() => import('@/screens/Outlets'))
+const Games = lazy(() => import('@/screens/Games'))
 const Kitchen = lazy(() => import('@/screens/Kitchen'))
 const Orders = lazy(() => import('@/screens/Orders'))
 const Requests = lazy(() => import('@/screens/Requests'))
@@ -58,7 +59,8 @@ const screens: Record<ScreenId, ComponentType> = {
   ai: Ai,
   subscription: Subscription,
   payments: Payments,
-  outlets: Outlets
+  outlets: Outlets,
+  games: Games
 }
 
 if (typeof window !== 'undefined') (window as unknown as { __go: (s: ScreenId) => void }).__go = (s) => usePos.getState().go(s)
