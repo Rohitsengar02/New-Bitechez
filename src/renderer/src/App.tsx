@@ -12,6 +12,7 @@ const Outlets = lazy(() => import('@/screens/Outlets'))
 const Games = lazy(() => import('@/screens/Games'))
 const Supplies = lazy(() => import('@/screens/Supplies'))
 const Channels = lazy(() => import('@/screens/Channels'))
+const Media = lazy(() => import('@/screens/Media'))
 const Kitchen = lazy(() => import('@/screens/Kitchen'))
 const Orders = lazy(() => import('@/screens/Orders'))
 const Requests = lazy(() => import('@/screens/Requests'))
@@ -31,6 +32,7 @@ const Settings = lazy(() => import('@/screens/Settings'))
 const Ai = lazy(() => import('@/screens/Ai'))
 import { ApprovalModal, PrintArea, AutoPrint } from '@/components/Global'
 import { LiveAlerts } from '@/components/LiveAlerts'
+import { ControlBanner, UpdatePopup } from '@/components/ControlCenter'
 import { listenQr, publishStatus, publishMenu, type QrStage } from '@/lib/qr'
 import { startAutomations } from '@/store/automations'
 import { canSee } from '@/lib/roles'
@@ -65,6 +67,7 @@ const screens: Record<ScreenId, ComponentType> = {
   outlets: Outlets,
   games: Games,
   supplies: Supplies,
+  media: Media,
   channels: Channels
 }
 
@@ -138,6 +141,7 @@ export default function App() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden select-none">
       <AccountBanner />
+      <ControlBanner />
       <Header />
       <NavTabs />
       <main className="relative min-h-0 flex-1">
@@ -162,6 +166,7 @@ export default function App() {
       <CommandPalette />
       <Toasts />
       <LiveAlerts />
+      <UpdatePopup />
       <PinLock />
       <AccountGate />
       <ApprovalModal />

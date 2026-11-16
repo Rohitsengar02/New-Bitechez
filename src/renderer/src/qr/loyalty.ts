@@ -15,8 +15,29 @@ type Profile = {
   rewards: { id: string; code: string; label: string; kind: string; used_at: string | null; at: string }[]
   bills: PdfBill[]
   outlet: PdfOutlet
+  referral?: Referral | null
 }
-export type CloudGuest = Guest & { server: { rules: LoyaltyRules; bills: PdfBill[]; outlet: PdfOutlet; stampLog: PointsEntry[] } }
+export type Referral = { code: string | null; campaign: string; friendOff: number; referrerPoints: number; minBill: number; friends: number; pending: number }
+export type CloudGuest = Guest & { server: { rules: LoyaltyRules; bills: PdfBill[]; outlet: PdfOutlet; stampLog: PointsEntry[]; referral: Referral | null } }
+
+/** A friend's code from the link they shared (…&ref=CODE), kept until this guest signs up. */
+const REF = 'bitechez-ref'
+export function pendingRef(): string {
+  try {
+    const m = location.hash.match(/[?&]ref=([A-Za-z0-9]{4,12})/)
+    if (m) localStorage.setItem(REF, m[1].toUpperCase())
+    return localStorage.getItem(REF) ?? ''
+  } catch {
+    return ''
+  }
+}
+export const clearRef = () => {
+  try {
+    localStorage.removeItem(REF)
+  } catch {
+    /* ignore */
+  }
+}
 
 export class LpError extends Error {
   constructor(message: string, public code = '', public status = 0) {
@@ -73,7 +94,7 @@ export function toGuest(p: Profile): CloudGuest {
   return {
     phone: g.phone, name: g.name, pinHash: '', salt: '', birthday: g.birthday ?? undefined, createdAt: new Date(g.createdAt).getTime(),
     points: g.points, stamps: g.stamps, cardsCompleted: g.cards, visits, rewards, ledger, favourites: g.favourites ?? [],
-    server: { rules: p.settings, bills: p.bills, outlet: p.outlet, stampLog }
+    server: { rules: p.settings, bills: p.bills, outlet: p.outlet, stampLog, referral: p.referral ?? null }
   }
 }
 
@@ -91,7 +112,14 @@ export const lp = {
   },
   signOut: () => writeAuth(null),
   lookup: (phone: string) => call<{ exists: boolean; hasPin: boolean; name: string }>('POST', 'lookup', { phone }, false),
-  register: (phone: string, name: string, pin: string, birthday?: string) => call<Profile & { token: string }>('POST', 'register', { phone, name, pin, birthday: birthday || '' }, false).then(signedIn(phone)),
+  register: (phone: string, name: string, pin: string, birthday?: string, ref?: string) =>
+    call<Profile & { token: string; referralNote?: string | null }>('POST', 'register', { phone, name, pin, birthday: birthday || '', ...(ref ? { ref } : {}) }, false).then((r) => {
+      if (ref) clearRef()
+      const { referralNote: _n, ...rest } = r
+      return signedIn(phone)(rest)
+    }),
+  referral: (code: string) =>
+    fetch(`${apiBase()}/api/qr/${cloudOutlet()}/referral/${encodeURIComponent(code)}`).then((r) => r.json() as Promise<{ valid: boolean; name?: string; friendOff?: number; minBill?: number; campaign?: string }>).catch(() => ({ valid: false })),
   login: (phone: string, pin: string) => call<Profile & { token: string }>('POST', 'login', { phone, pin }, false).then(signedIn(phone)),
   async me(): Promise<CloudGuest> {
     const p = await call<Profile>('GET', 'me')

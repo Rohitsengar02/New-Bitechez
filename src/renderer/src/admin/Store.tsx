@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Plus, Pencil, Trash2, Package, ImagePlus, Loader2, Truck, IndianRupee, ShoppingCart, AlertTriangle, Settings2, Boxes, Star } from 'lucide-react'
 import { Button, Modal, Field, Toggle, StatCard, Badge, inputCls } from '@/components/ui'
 import { cn } from '@/lib/format'
-import { mediaSrc, shrinkImage } from '@/lib/media'
+import { mediaSrc, shrinkImage, uploadFile } from '@/lib/media'
+import { ApiError } from '@/lib/api'
+import { MediaPicker } from '@/components/MediaLibrary'
 import { storeIcons } from '@/screens/Supplies'
-import { useQuery, useDebounced, qs, aapi, act, can, date, rupees, Select, Pager, Loading, ErrorBox, PageHead, DataTable, SearchBox, rel } from './kit'
+import { useAdmin, useQuery, useDebounced, qs, aapi, act, can, date, rupees, Select, Pager, Loading, ErrorBox, PageHead, DataTable, SearchBox, rel } from './kit'
 
 // Admin › E-commerce: the BiteChez supplies store that restaurants see under More tools › Order supplies.
 
@@ -53,6 +55,7 @@ function StoreSettings({ open, onClose }: { open: boolean; onClose: () => void }
 function ProductModal({ value, cats, onClose, onSaved }: { value: (Omit<Prod, 'id' | 'sold'> & { id?: string }) | null; cats: Cat[]; onClose: () => void; onSaved: () => void }) {
   const [p, setP] = useState(value)
   const [uploading, setUploading] = useState(false)
+  const [lib, setLib] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   useEffect(() => setP(value), [value])
   if (!p) return null
@@ -60,7 +63,16 @@ function ProductModal({ value, cats, onClose, onSaved }: { value: (Omit<Prod, 'i
   const upload = async (f: File) => {
     setUploading(true)
     await act(async () => {
-      const data = await shrinkImage(f, 900)
+      const data = await shrinkImage(f, 1000)
+      try {
+        // Product photos live on Cloudflare R2 with the rest of the BiteChez media.
+        const blob = await (await fetch(data)).blob()
+        const r = await uploadFile(blob, { admin: useAdmin.getState().session?.token, name: `${f.name.replace(/\.[^.]+$/, '')}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`, folder: 'Store' })
+        setP((x) => x && { ...x, image: r.url })
+        return
+      } catch (e) {
+        if (!(e instanceof ApiError && e.code === 'storage_off')) throw e
+      }
       const r = await aapi<{ url: string }>('POST', '/store/media', { data })
       setP((x) => x && { ...x, image: r.url })
     }, 'Photo uploaded')
@@ -79,7 +91,11 @@ function ProductModal({ value, cats, onClose, onSaved }: { value: (Omit<Prod, 'i
             {uploading && <span className="absolute inset-0 grid place-items-center bg-white/70"><Loader2 className="animate-spin text-brand-500" /></span>}
           </button>
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-          {p.image && <button onClick={() => setP({ ...p, image: null })} className="mt-1.5 w-full text-xs font-bold text-ink-500">Remove photo</button>}
+          <div className="mt-1.5 flex justify-center gap-3 text-xs font-bold text-ink-500">
+            <button onClick={() => setLib(true)} className="hover:text-brand-600">From library</button>
+            {p.image && <button onClick={() => setP({ ...p, image: null })} className="hover:text-rose-600">Remove photo</button>}
+          </div>
+          <MediaPicker open={lib} onClose={() => setLib(false)} admin={useAdmin.getState().session?.token} accept={['image']} folder="Store" title="Pick a product photo" onPick={(f) => setP((x) => x && { ...x, image: f.url })} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2"><Field label="Name"><input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} className={inputCls} /></Field></div>

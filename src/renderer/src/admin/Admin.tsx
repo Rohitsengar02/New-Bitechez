@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import {
   LayoutDashboard, Store, Building2, Layers, CreditCard, MessageCircle, Users, ScrollText, Settings as Cog, LogOut, MoreHorizontal, Loader2, ShieldCheck, X,
-  TrendingUp, KeyRound, Package, FolderTree, Truck, HeartHandshake
+  TrendingUp, KeyRound, Package, FolderTree, Truck, HeartHandshake, Rocket, Wrench, ShieldAlert, Repeat, Share2, HardDrive
 } from 'lucide-react'
 import { Logo } from '@/components/Shell'
 import { Button, Field, inputCls, softSpring, spring } from '@/components/ui'
@@ -18,12 +18,14 @@ import WhatsApp from './WhatsApp'
 import SettingsPage from './Settings'
 import { StoreProducts, StoreCategories, StoreOrders } from './Store'
 import { RevenuePage, EngagementPage, PaymentAccountPage } from './Insights'
+import { UpdatesPage, MaintenancePage, SecurityPage, SubscriptionsPage, ReferralsPage, StoragePage } from './Control'
 
 // BiteChez admin panel at #/admin/<page>/<id>. Sidebar on desktop, bottom bar plus a "More" sheet on phones.
 
 type PageKey =
   | 'overview' | 'revenue' | 'restaurants' | 'outlets' | 'users' | 'plans' | 'payments' | 'gateway'
   | 'store' | 'store-categories' | 'store-orders' | 'engagement' | 'whatsapp' | 'audit' | 'settings'
+  | 'subscriptions' | 'updates' | 'maintenance' | 'security' | 'referrals' | 'storage'
 type NavItem = { key: PageKey; label: string; icon: typeof Store; mobile?: boolean }
 const SECTIONS: { title: string; items: NavItem[] }[] = [
   { title: 'Dashboard', items: [
@@ -37,6 +39,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     { key: 'plans', label: 'Plans & pricing', icon: Layers, mobile: true }
   ] },
   { title: 'Billing', items: [
+    { key: 'subscriptions', label: 'Subscriptions', icon: Repeat },
     { key: 'payments', label: 'Payments', icon: CreditCard },
     { key: 'gateway', label: 'Payment account', icon: KeyRound }
   ] },
@@ -47,9 +50,14 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
   ] },
   { title: 'Growth', items: [
     { key: 'engagement', label: 'Guests & apps', icon: HeartHandshake },
+    { key: 'referrals', label: 'Referrals', icon: Share2 },
     { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle }
   ] },
   { title: 'System', items: [
+    { key: 'security', label: 'Security center', icon: ShieldAlert },
+    { key: 'maintenance', label: 'Maintenance', icon: Wrench },
+    { key: 'updates', label: 'App updates', icon: Rocket },
+    { key: 'storage', label: 'Media storage', icon: HardDrive },
     { key: 'audit', label: 'Activity log', icon: ScrollText },
     { key: 'settings', label: 'Settings', icon: Cog }
   ] }
@@ -107,6 +115,12 @@ function Shell() {
   else if (page === 'whatsapp') body = <WhatsApp />
   else if (page === 'users') body = <UsersPage />
   else if (page === 'audit') body = <Audit />
+  else if (page === 'subscriptions') body = <SubscriptionsPage />
+  else if (page === 'updates') body = <UpdatesPage />
+  else if (page === 'maintenance') body = <MaintenancePage />
+  else if (page === 'security') body = <SecurityPage />
+  else if (page === 'referrals') body = <ReferralsPage />
+  else if (page === 'storage') body = <StoragePage />
   else body = <SettingsPage />
 
   return (

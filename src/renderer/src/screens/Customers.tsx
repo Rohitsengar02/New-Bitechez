@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Users, UserPlus, Repeat, Crown, IndianRupee, Search, Phone, Gift, MessageCircle, Cake, Star, X, Heart, CalendarClock, Stamp, Coins, Plus, Minus,
-  Download, KeyRound, Settings2, Ticket, Receipt, Loader2, RefreshCw, Pencil, Check, Gamepad2, Trash2
+  Download, KeyRound, Settings2, Ticket, Receipt, Loader2, RefreshCw, Pencil, Check, Gamepad2, Trash2, Share2
 } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { useAccount } from '@/store/account'
-import { useOps, loyaltyDefaults, type LoyaltySettings } from '@/store/ops'
+import { useOps, loyaltyDefaults, referralDefaults, type LoyaltySettings, type ReferralSettings } from '@/store/ops'
 import { api, ApiError } from '@/lib/api'
 import { cloudOutletId } from '@/lib/cloud'
 import { billsPdf, downloadBlob, type PdfBill } from '@/lib/billPdf'
@@ -279,7 +279,57 @@ function LoyaltyModal({ open, onClose }: { open: boolean; onClose: () => void })
         ))}
       </div>
       {l.redeem.length < 6 && <button onClick={() => setL({ ...l, redeem: [...l.redeem, { points: 1000, value: 400 }] })} className="mt-2 text-xs font-bold text-brand-600">+ Add another</button>}
+      <ReferralRules value={{ ...referralDefaults, ...l.referral }} onChange={(referral) => setL({ ...l, referral })} open={open} />
     </Modal>
+  )
+}
+
+type RefStats = { allowed: boolean; addonPrice: number; includedIn: string[]; stats: { total: number; rewarded: number; pending: number; rejected: number; friendSpend: number }; top: { phone: string; name: string | null; friends: number }[] }
+
+/** Refer-a-friend campaign: part of the Growth plan, or a paid add-on. */
+function ReferralRules({ value: r, onChange, open }: { value: ReferralSettings; onChange: (r: ReferralSettings) => void; open: boolean }) {
+  const token = useAccount((s) => s.account?.token)
+  const [st, setSt] = useState<RefStats | null>(null)
+  useEffect(() => {
+    if (open && token) void api<RefStats>('GET', '/api/me/referrals', { token }).then(setSt).catch(() => {})
+  }, [open, token])
+  const n = (k: keyof ReferralSettings, lo: number, hi: number) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...r, [k]: Math.min(hi, Math.max(lo, Number(e.target.value.replace(/\D/g, '')) || 0)) })
+  const locked = !!st && !st.allowed
+  return (
+    <div className="mt-5 rounded-2xl ring-1 ring-ink-100">
+      <div className="flex items-center justify-between gap-3 border-b border-ink-100 p-3.5">
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-xl bg-saffron-50 text-saffron-600"><Share2 size={18} /></span>
+          <div><div className="font-bold">Refer a friend</div><div className="text-xs text-ink-500">Guests share a code from the QR page. Friends get money off their first order, and the guest earns points.</div></div>
+        </div>
+        {!locked && <Toggle on={r.on} onChange={(on) => onChange({ ...r, on })} label="Referrals" />}
+      </div>
+      {locked ? (
+        <div className="p-3.5 text-sm text-ink-600">Referrals come with the {st!.includedIn.map((p) => p[0].toUpperCase() + p.slice(1)).join(' and ')} plan, or as an add-on for {inr(st!.addonPrice)} a month. Ask BiteChez support to switch it on.</div>
+      ) : (
+        <div className="p-3.5">
+          {st && (
+            <div className="mb-3 grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-brand-50 p-2"><div className="text-lg font-extrabold text-brand-700">{st.stats.rewarded}</div><div className="text-[11px] text-ink-500">friends came</div></div>
+              <div className="rounded-xl bg-ink-50 p-2"><div className="text-lg font-extrabold">{st.stats.pending}</div><div className="text-[11px] text-ink-500">yet to order</div></div>
+              <div className="rounded-xl bg-ink-50 p-2"><div className="text-lg font-extrabold">{inr(st.stats.friendSpend)}</div><div className="text-[11px] text-ink-500">friends spent</div></div>
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-3"><Field label="Campaign name"><input value={r.campaign} maxLength={60} onChange={(e) => onChange({ ...r, campaign: e.target.value })} className={inputCls} /></Field></div>
+            <Field label="Friend's first order off (₹)"><input inputMode="numeric" value={r.friendOff} onChange={n('friendOff', 0, 5000)} className={inputCls} /></Field>
+            <Field label="Points for the guest who shared"><input inputMode="numeric" value={r.referrerPoints} onChange={n('referrerPoints', 0, 10000)} className={inputCls} /></Field>
+            <Field label="Smallest first bill (₹)"><input inputMode="numeric" value={r.minBill} onChange={n('minBill', 0, 100000)} className={inputCls} /></Field>
+            <Field label="Rewards per guest a month"><input inputMode="numeric" value={r.perReferrerMonth} onChange={n('perReferrerMonth', 1, 500)} className={inputCls} /></Field>
+            <Field label="Sign-ups per network a day" hint="Stops one phone making many accounts"><input inputMode="numeric" value={r.perIpDay} onChange={n('perIpDay', 1, 50)} className={inputCls} /></Field>
+            <Field label="Ends on (optional)"><input type="date" value={r.endsAt ? r.endsAt.slice(0, 10) : ''} onChange={(e) => onChange({ ...r, endsAt: e.target.value ? new Date(`${e.target.value}T23:59:00`).toISOString() : null })} className={inputCls} /></Field>
+          </div>
+          {!!st?.top.length && (
+            <div className="mt-3"><div className="text-xs font-bold text-ink-500">Top sharers</div><div className="mt-1 flex flex-wrap gap-1.5">{st.top.filter((t) => t.friends).slice(0, 6).map((t) => <span key={t.phone} className="rounded-full bg-ink-50 px-2.5 py-1 text-xs font-semibold">{t.name || t.phone.slice(-4)} · {t.friends}</span>)}</div></div>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown } from 'lucide-react'
+import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown, Images } from 'lucide-react'
 import { usePos, newId, sortedCategories } from '@/store/pos'
 import type { MenuItem, CategoryId, Category, Station } from '@/data/seed'
 import { Page, StatCard, Badge, Button, Toggle, VegDot, Drawer, Field, inputCls, Segmented, Modal, Empty } from '@/components/ui'
 import { ItemPhoto } from '@/components/ItemPhoto'
 import { uploadMenuPhoto } from '@/lib/media'
+import { apiBase } from '@/lib/api'
+import { MediaPicker } from '@/components/MediaLibrary'
+import { useAccount } from '@/store/account'
 import { errMsg } from '@/store/account'
 import { inr, cn } from '@/lib/format'
 import { useMedia } from '@/lib/useNow'
@@ -114,6 +117,8 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
     toast({ title: `${d.name} deleted`, tone: 'info' })
     onClose()
   }
+  const account = useAccount((s) => s.account)
+  const [lib, setLib] = useState(false)
   const pick = async (f?: File | null) => {
     if (!f) return
     setUploading(true)
@@ -144,20 +149,26 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
             className="relative flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-ink-200 ring-dashed"
           >
             {d.image ? <ItemPhoto item={d} fill rounded="rounded-none" /> : (
-              <button type="button" onClick={() => file.current?.click()} className="flex flex-col items-center gap-1.5 text-sm font-semibold text-ink-500">
-                <ImagePlus size={26} className="text-brand-500" /> Add a photo (optional)
-                <span className="text-[11px] font-medium text-ink-400">Without a photo, the POS card shows the item name.</span>
-              </button>
+              <div className="flex flex-col items-center gap-2 px-3 text-center">
+                <ImagePlus size={26} className="text-brand-500" />
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  <Button size="sm" tone="soft" onClick={() => file.current?.click()}>Upload a photo</Button>
+                  {account && <Button size="sm" onClick={() => setLib(true)}><Images size={14} /> From library</Button>}
+                </div>
+                <span className="text-[11px] font-medium text-ink-400">Optional. Without a photo, the POS card shows the item name.</span>
+              </div>
             )}
             {uploading && <div className="absolute inset-0 grid place-items-center bg-white/70"><Loader2 className="animate-spin text-brand-500" /></div>}
             {d.image && !uploading && (
               <div className="absolute right-2 bottom-2 flex gap-1.5">
                 <Button size="sm" onClick={() => file.current?.click()}><ImagePlus size={14} /> Change</Button>
+                {account && <Button size="sm" onClick={() => setLib(true)}><Images size={14} /> Library</Button>}
                 <Button size="sm" onClick={() => setD({ ...d, image: undefined })}><Trash2 size={14} /> Remove</Button>
               </div>
             )}
           </div>
           <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
+          <MediaPicker open={lib} onClose={() => setLib(false)} accept={['image']} folder="Menu" title="Pick a photo" onPick={(f) => setD((x) => ({ ...x, image: f.url.startsWith('/api/') ? apiBase() + f.url : f.url }))} />
         </div>
         <Field label="Item name"><input className={inputCls} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="For example Paneer Tikka" /></Field>
         <Field label="Description (optional)"><textarea rows={2} className={cn(inputCls, 'h-auto py-2')} value={d.description ?? ''} onChange={(e) => setD({ ...d, description: e.target.value.slice(0, 200) || undefined })} placeholder="Shown on the guest QR menu" /></Field>

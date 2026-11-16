@@ -5,6 +5,7 @@ import './styles.css'
 import { isDesktop } from '@/lib/platform'
 import { useAccount, useAccountReady } from '@/store/account'
 import { goTo } from '@/lib/route'
+import { MaintenanceGate } from '@/components/ControlCenter'
 
 const App = lazy(() => import('./App'))
 const QrApp = lazy(() => import('./qr/QrApp'))
@@ -43,7 +44,7 @@ function Root() {
   const sessionId = useAccount((s) => s.sessionId)
   const demo = useAccount((s) => s.demo)
   const qrTable = hash.match(/^#\/qr\/([A-Z]{1,2}\d{1,3})/)?.[1]
-  if (qrTable) return <QrApp table={qrTable} />
+  if (qrTable) return <MaintenanceGate kind="qr" outlet={new URLSearchParams(hash.split('?')[1] ?? '').get('o') ?? undefined}><QrApp table={qrTable} /></MaintenanceGate>
   const route = hash.replace(/^#\/?/, '').split(/[/?]/)[0]
   if (route === 'admin') return <Admin />
   if (!hydrated) return <Splash />
@@ -51,17 +52,17 @@ function Root() {
   // The desktop app is the counter itself: no marketing page. It opens the POS once signed in.
   if (isDesktop) {
     if (sessionId || demo) return <App />
-    return route === 'register' ? <Register /> : <Login />
+    return <MaintenanceGate kind="pos">{route === 'register' ? <Register /> : <Login />}</MaintenanceGate>
   }
 
-  if (route === 'login') return <Login />
-  if (route === 'register') return <Register />
+  if (route === 'login') return <MaintenanceGate kind="pos"><Login /></MaintenanceGate>
+  if (route === 'register') return <MaintenanceGate kind="pos"><Register /></MaintenanceGate>
   if (route === 'app') {
     if (sessionId || demo) return <App />
     goTo('/login')
     return <Splash />
   }
-  return <Landing />
+  return <MaintenanceGate kind="website"><Landing /></MaintenanceGate>
 }
 
 createRoot(document.getElementById('root')!).render(

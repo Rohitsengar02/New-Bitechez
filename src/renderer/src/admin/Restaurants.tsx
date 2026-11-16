@@ -3,6 +3,7 @@ import { ArrowLeft, Ban, CheckCircle2, CalendarPlus, Trash2, MessageCircle, Phon
 import { ResponsiveContainer, AreaChart, Area, XAxis, Tooltip } from 'recharts'
 import { Button, Modal, Field, inputCls, Badge } from '@/components/ui'
 import { cn } from '@/lib/format'
+import { SubscriptionPanel } from './Control'
 import { useQuery, useDebounced, qs, aapi, act, can, date, rel, rupees, Status, SearchBox, Select, Pager, Loading, ErrorBox, PageHead, DataTable, adminGo } from './kit'
 
 type Row = {
@@ -154,6 +155,7 @@ export function RestaurantDetail({ id }: { id: string }) {
       </div>
 
       <QuotaCard id={id} r={r} plan={plan} quota={data.quota.limit} usage={data.usage} onSaved={reload} />
+      <SubscriptionPanel id={id} onChanged={reload} />
 
       <div className="mt-5 flex gap-1 overflow-x-auto rounded-xl bg-white p-1 ring-1 ring-ink-100">
         {(['outlets', 'logins', 'payments', 'activity'] as const).map((t) => (

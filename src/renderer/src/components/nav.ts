@@ -25,6 +25,7 @@ import {
   Gamepad2,
   PackageOpen,
   Bike,
+  Images,
   type LucideIcon
 } from 'lucide-react'
 import type { ScreenId } from '@/store/pos'
@@ -62,6 +63,7 @@ export const nav: NavItem[] = [
   { id: 'subscription', label: 'Subscription', short: 'Plan', icon: Crown, desc: 'Your plan, upgrade, renew and payments', hidden: true },
   { id: 'games', label: 'Game Zone', short: 'Games', icon: Gamepad2, desc: 'Games for guests on the QR page, points and discounts', hidden: true },
   { id: 'supplies', label: 'Order supplies', short: 'Supplies', icon: PackageOpen, desc: 'Buy packaging, paper rolls and kitchen supplies from BiteChez', hidden: true },
+  { id: 'media', label: 'Media library', short: 'Media', icon: Images, desc: 'Photos, videos, PDFs and files for your menu and offers', hidden: true },
   { id: 'channels', label: 'Online orders', short: 'Online', icon: Bike, desc: 'Swiggy, Zomato and other apps: setup and live orders', hidden: true },
   { id: 'outlets', label: 'Outlets', short: 'Outlets', icon: Building2, desc: 'Add outlets, see each one today, switch in one click', hidden: true },
   { id: 'payments', label: 'Online payments', short: 'Payments', icon: Globe, desc: 'Connect Cashfree or Razorpay to take bills online', hidden: true },

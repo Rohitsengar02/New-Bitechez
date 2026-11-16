@@ -1,7 +1,42 @@
-import { api, apiBase } from './api'
+import { api, apiBase, ApiError } from './api'
 import { useAccount } from '@/store/account'
 
-// Menu photos: shrunk on this device, then stored on the BiteChez server (or kept inline in the offline demo).
+// Media: files go straight from this device to Cloudflare R2 through a signed upload address from the
+// BiteChez server, then show up in the restaurant's media library. Menu photos are shrunk first.
+// If R2 is not set up on the server, menu photos fall back to the server's own photo store.
+
+export type LibFile = { id: string; name: string; mime: string; bytes: number; kind: string; folder: string; status: string; createdAt: string; url: string }
+export type FileKind = 'image' | 'video' | 'pdf' | 'sheet' | 'doc' | 'xml' | 'audio' | 'installer'
+
+/** Sends a file to R2 with progress. `admin` uses the BiteChez admin library (store photos, installers). */
+export async function uploadFile(file: Blob, o: { name?: string; folder?: string; admin?: string; onProgress?: (pct: number) => void; signal?: AbortSignal } = {}): Promise<LibFile> {
+  const token = o.admin ?? useAccount.getState().account?.token
+  if (!token) throw new Error('Sign in to upload files.')
+  const base = o.admin ? '/api/admin/files' : '/api/files'
+  const name = o.name ?? (file instanceof File ? file.name : 'file')
+  const start = await api<{ id: string; uploadUrl: string; headers: Record<string, string>; url: string }>('POST', `${base}/upload`, {
+    token, body: { name, mime: file.type, size: file.size, folder: o.folder ?? '' }
+  })
+  await new Promise<void>((res, rej) => {
+    const x = new XMLHttpRequest()
+    x.open('PUT', start.uploadUrl)
+    for (const [k, v] of Object.entries(start.headers ?? {})) if (k.toLowerCase() !== 'host') x.setRequestHeader(k, v)
+    x.upload.onprogress = (e) => e.lengthComputable && o.onProgress?.(Math.round((e.loaded / e.total) * 100))
+    x.onload = () => (x.status >= 200 && x.status < 300 ? res() : rej(new Error(`Upload failed (${x.status}). Try again.`)))
+    x.onerror = () => rej(new Error('Upload failed. Check the internet connection and try again.'))
+    x.onabort = () => rej(new Error('Upload cancelled'))
+    o.signal?.addEventListener('abort', () => x.abort())
+    x.send(file)
+  })
+  return api<LibFile>('POST', `${base}/${start.id}/complete`, { token, body: {} })
+}
+
+export const fileSrc = (f: { url: string }) => mediaSrc(f.url)!
+
+export const fmtBytes = (n: number) =>
+  n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`
+
+const dataUrlToBlob = async (d: string) => (await fetch(d)).blob()
 
 /** Resizes a photo to at most `max` px on its longer side and returns a WebP (or JPEG) data URL. */
 export async function shrinkImage(file: Blob, max = 800, quality = 0.82): Promise<string> {
@@ -36,6 +71,14 @@ export async function uploadMenuPhoto(file: Blob): Promise<string> {
   const data = await shrinkImage(file)
   const a = useAccount.getState().account
   if (!a) return data // live demo: keep it on this device
+  try {
+    const blob = await dataUrlToBlob(data)
+    const base = file instanceof File ? file.name.replace(/\.[^.]+$/, '') : 'menu-photo'
+    const f = await uploadFile(blob, { name: `${base}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`, folder: 'Menu' })
+    return f.url.startsWith('/api/') ? apiBase() + f.url : f.url
+  } catch (e) {
+    if (!(e instanceof ApiError && e.code === 'storage_off')) throw e
+  }
   const r = await api<{ url: string }>('POST', '/api/media', { token: a.token, body: { data }, timeoutMs: 60_000 })
   return apiBase() ? apiBase() + r.url : r.url
 }

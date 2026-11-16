@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Plus, Minus, ShoppingBag, X, BellRing, Receipt, GlassWater, CheckCircle2, ChefHat, Flame, UtensilsCrossed, Star, Sparkles, Clock,
   UtensilsCrossed as MenuIcon, ClipboardList, Gift, User, Phone, ArrowRight, ArrowLeft, Delete, LogOut, Pencil, KeyRound, RotateCcw, Ticket,
-  Crown, Heart, ExternalLink, CreditCard, Loader2, AlertCircle, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send, Gamepad2, Download
+  Crown, Heart, ExternalLink, CreditCard, Loader2, AlertCircle, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send, Gamepad2, Download, Share2
 } from 'lucide-react'
 import { menu as seedMenu, categories as seedCategories, GST_RATE, type MenuItem, type CategoryId, type Category } from '@/data/seed'
 import { mediaSrc } from '@/lib/media'
@@ -16,7 +16,7 @@ import {
   findGuest, createGuest, checkPin, resetPin, saveGuest, recordVisit, sessionPhone, setSession, tierOf, code,
   STAMPS_FOR_GIFT, STAMP_MIN_ORDER, STAMP_GIFT, POINTS_PER_RUPEES, redeemOptions, type Guest, type Visit
 } from './guest'
-import { lp, LpError, type CloudGuest } from './loyalty'
+import { lp, LpError, pendingRef, type CloudGuest, type Referral } from './loyalty'
 import { billsPdf, downloadBlob, type PdfBill } from '@/lib/billPdf'
 
 const GameZone = lazy(() => import('./games/GameZone'))
@@ -129,6 +129,8 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
   const [first, setFirst] = useState('')
   const [name, setName] = useState('')
   const [birthday, setBirthday] = useState('')
+  const [refCode, setRefCode] = useState(() => pendingRef())
+  const [refInfo, setRefInfo] = useState<{ valid: boolean; name?: string; friendOff?: number; minBill?: number } | null>(null)
   const [shake, setShake] = useState(0)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -171,7 +173,7 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
         setStep('confirm')
       } else if (step === 'confirm') {
         if (pin !== first) return (fail("PINs don't match. Start again."), setTimeout(() => (setFirst(''), setStep('create')), 600))
-        if (cloud) await lp.register(phone, name || 'Guest', pin, birthday || undefined).then(onIn).catch((e: Error) => fail(e.message))
+        if (cloud) await lp.register(phone, name || 'Guest', pin, birthday || undefined, refInfo?.valid ? refCode : undefined).then(onIn).catch((e: Error) => fail(e.message))
         else onIn(await createGuest(phone, name || 'Guest', pin, birthday || undefined))
       } else if (step === 'forgot-pin') {
         await resetPin(phone, pin)
@@ -243,6 +245,7 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
                   <p className="text-sm text-ink-500">{known?.exists ? <>Welcome back with <b className="text-ink-800">+91 {phone}</b>. Set a PIN to see your stamps, points and bills.</> : <>First visit with <b className="text-ink-800">+91 {phone}</b>. Tell us your name and we'll start your stamp card.</>}</p>
                   <label className="block"><span className="mb-1.5 block text-sm font-bold text-ink-700">Your name</span><input autoFocus value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" placeholder="Your name" className={field} /></label>
                   <label className="block"><span className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-ink-700">Birthday <span className="text-xs font-semibold text-ink-400">optional · for a treat</span></span><input type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} className={field} /></label>
+                  {cloud && !known?.exists && <FriendCode value={refCode} onChange={setRefCode} info={refInfo} setInfo={setRefInfo} />}
                   <button type="submit" disabled={name.trim().length < 2} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 text-base font-bold text-white shadow-(--shadow-glow) disabled:opacity-40">Next <ArrowRight size={18} /></button>
                 </form>
               )}
@@ -1114,6 +1117,58 @@ function GoogleButton({ outlet, className }: { outlet: { name: string; googleRev
   )
 }
 
+/** Optional friend's code on sign-up, checked as it is typed. */
+function FriendCode({ value, onChange, info, setInfo }: { value: string; onChange: (v: string) => void; info: { valid: boolean; name?: string; friendOff?: number; minBill?: number } | null; setInfo: (i: { valid: boolean; name?: string; friendOff?: number; minBill?: number } | null) => void }) {
+  useEffect(() => {
+    if (value.length < 4) return setInfo(null)
+    const t = setTimeout(() => void lp.referral(value).then(setInfo), 350)
+    return () => clearTimeout(t)
+  }, [value]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <label className="block">
+      <span className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-ink-700">Friend's code <span className="text-xs font-semibold text-ink-400">optional</span></span>
+      <input value={value} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))} placeholder="e.g. K7Q2MD" className={cn(field, 'font-mono tracking-widest uppercase')} />
+      <AnimatePresence>
+        {info && (
+          <motion.span initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={cn('mt-1.5 flex items-center gap-1.5 text-xs font-semibold', info.valid ? 'text-brand-700' : 'text-ink-400')}>
+            {info.valid ? <><Gift size={13} /> {info.name}'s code: {inr(info.friendOff ?? 0)} off your first order{info.minBill ? ` above ${inr(info.minBill)}` : ''}</> : 'Code not found here'}
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </label>
+  )
+}
+
+/** Refer a friend: the guest's own code with a share button. */
+function ReferCard({ outlet, referral }: { outlet: { name: string }; referral: Referral }) {
+  const [copied, setCopied] = useState(false)
+  if (!referral.code) return null
+  const link = `${location.origin}${location.pathname}${location.hash.split('?')[0]}?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(location.hash.split('?')[1] ?? '')), ref: referral.code })}`
+  const text = `I eat at ${outlet.name}. Use my code ${referral.code} for ${inr(referral.friendOff)} off your first order${referral.minBill ? ` above ${inr(referral.minBill)}` : ''}. Sign up when you scan the table QR.`
+  const share = async () => {
+    try {
+      if (navigator.share) return void (await navigator.share({ title: referral.campaign, text, url: link }))
+    } catch {
+      return
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${text}\n${link}`)}`, '_blank', 'noopener')
+  }
+  return (
+    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-saffron-400 to-saffron-500 p-5 text-ink-900">
+      <motion.div animate={{ rotate: [0, 8, -6, 0] }} transition={{ repeat: Infinity, duration: 4 }} className="pointer-events-none absolute -top-6 -right-6 size-28 rounded-full bg-white/20" />
+      <div className="relative">
+        <div className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase opacity-80"><Gift size={14} /> {referral.campaign}</div>
+        <div className="mt-1 text-lg leading-snug font-extrabold">Friends get {inr(referral.friendOff)} off. You get {referral.referrerPoints} points.</div>
+        <div className="mt-3 flex items-center gap-2">
+          <button onClick={() => (void navigator.clipboard?.writeText(referral.code!), setCopied(true), setTimeout(() => setCopied(false), 1500))} className="flex-1 rounded-2xl bg-white/90 px-4 py-2.5 text-center font-mono text-xl font-extrabold tracking-[0.25em]">{copied ? 'COPIED' : referral.code}</button>
+          <button onClick={() => void share()} className="grid size-12 place-items-center rounded-2xl bg-ink-900 text-white" aria-label="Share"><Share2 size={20} /></button>
+        </div>
+        <div className="mt-2 text-xs font-semibold opacity-80">{referral.friends ? `${referral.friends} friend${referral.friends === 1 ? '' : 's'} came so far` : 'Points arrive after your friend pays their first bill'}{referral.pending ? ` · ${referral.pending} yet to order` : ''}</div>
+      </div>
+    </div>
+  )
+}
+
 function RewardsPage({ guest, setGuest, request, outlet, table }: { guest: Guest; setGuest: (g: Guest) => void; request: RequestFn; outlet: { name: string; googleReviewUrl?: string; address?: string }; table: string }) {
   const t = tierOf(guest)
   const rules = rulesOf(guest)
@@ -1146,6 +1201,7 @@ function RewardsPage({ guest, setGuest, request, outlet, table }: { guest: Guest
       <PageHead title="Rewards" sub={`${t.name} member`} right={<span className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-sm font-extrabold shadow-(--shadow-card) ring-1 ring-ink-100"><Coins size={15} className="text-saffron-500" />{guest.points}</span>} />
       <div className="space-y-3 px-4">
         <StampCard g={guest} big />
+        {isCloud(guest) && guest.server.referral && <ReferCard outlet={outlet} referral={guest.server.referral} />}
 
         {/* points */}
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 to-brand-900 p-5 text-white">

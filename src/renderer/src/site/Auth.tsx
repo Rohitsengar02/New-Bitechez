@@ -255,6 +255,13 @@ export function Login() {
     try {
       await fn()
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'must_reset') {
+        // BiteChez asked this login to set a new password: go straight to the reset with a WhatsApp code.
+        setTab('forgot')
+        otp.reset()
+        setErr('For your security, set a new password. Get a code on WhatsApp below.')
+        return
+      }
       setErr(e instanceof ApiError && e.code === 'no_account' ? 'No account with that mobile or email. Create one below.' : errMsg(e))
     } finally {
       setBusy(false)

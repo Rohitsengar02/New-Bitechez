@@ -159,7 +159,7 @@ export default async function subsRoutes(app: FastifyInstance) {
            FROM restaurants r JOIN plans p ON p.id = r.plan_id WHERE r.status = 'active' AND r.paused_at IS NULL AND (r.promo_until IS NULL OR r.promo_until < now())`),
       one(`SELECT (SELECT count(*)::int FROM subscription_events WHERE kind IN ('cancel','auto_suspend') AND at > now() - interval '30 days')
                 + (SELECT count(*)::int FROM audit_log WHERE action IN ('restaurant.suspend','restaurant.delete') AND created_at > now() - interval '30 days') AS lost,
-             (SELECT count(*)::int FROM restaurants WHERE created_at < now() - interval '30 days' AND status IN ('active','past_due','suspended','cancelled')) AS base`),
+             (SELECT count(*)::int FROM restaurants WHERE status IN ('active','past_due')) AS base`),
       q(`SELECT r.id, r.name, r.status, r.current_period_end, p.name AS plan, (SELECT mobile FROM users WHERE restaurant_id = r.id AND role = 'owner' LIMIT 1) AS mobile
          FROM restaurants r JOIN plans p ON p.id = r.plan_id WHERE r.status = 'past_due' OR (r.status = 'active' AND r.current_period_end < now()) ORDER BY r.current_period_end LIMIT 50`),
       q(`SELECT r.id, r.name, r.trial_ends_at, p.name AS plan FROM restaurants r JOIN plans p ON p.id = r.plan_id WHERE r.status = 'trial' AND r.trial_ends_at < now() + interval '7 days' ORDER BY r.trial_ends_at LIMIT 50`),
@@ -168,7 +168,8 @@ export default async function subsRoutes(app: FastifyInstance) {
       q(`SELECT id, name, promo_plan, promo_until FROM restaurants WHERE promo_until > now() ORDER BY promo_until LIMIT 30`)
     ])
     const m = (mrr?.mrr as number) ?? 0
-    const base = Math.max(1, Number(churn?.base ?? 0))
+    // Churn: restaurants lost in 30 days out of those paying now plus those lost.
+    const base = Math.max(1, Number(churn?.base ?? 0) + Number(churn?.lost ?? 0))
     return { counts, mrr: m, arr: m * 12, churnPct: Math.round((Number(churn?.lost ?? 0) / base) * 1000) / 10, lost30: churn?.lost ?? 0, overdue, trials, events, paused, promos, settings: await getSetting('billing', billingDefaults) }
   })
 

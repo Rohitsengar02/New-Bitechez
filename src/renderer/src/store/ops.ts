@@ -35,7 +35,10 @@ export interface OutletSettings {
 export interface GameZoneSettings { on: boolean; pointsPerRupee: number; maxEarnPerOrder: number; maxRedeemPerBill: number; minRedeem: number }
 export const gameZoneDefaults: GameZoneSettings = { on: true, pointsPerRupee: 10, maxEarnPerOrder: 150, maxRedeemPerBill: 100, minRedeem: 100 }
 /** Stamp card and points rules. Bills with a guest's mobile number earn them when paid; staff can also give and take. */
-export interface LoyaltySettings { on: boolean; rupeesPerPoint: number; stampMin: number; stampsForGift: number; gift: string; welcome: number; autoStamp: boolean; autoPoints: boolean; redeem: { points: number; value: number }[] }
+export interface LoyaltySettings { on: boolean; rupeesPerPoint: number; stampMin: number; stampsForGift: number; gift: string; welcome: number; autoStamp: boolean; autoPoints: boolean; redeem: { points: number; value: number }[]; referral?: ReferralSettings }
+/** Refer a friend: the friend's first order gets money off, the referrer earns points once it is paid. */
+export interface ReferralSettings { on: boolean; friendOff: number; referrerPoints: number; minBill: number; perReferrerMonth: number; perIpDay: number; campaign: string; endsAt: string | null }
+export const referralDefaults: ReferralSettings = { on: true, friendOff: 50, referrerPoints: 100, minBill: 199, perReferrerMonth: 10, perIpDay: 3, campaign: 'Refer a friend', endsAt: null }
 export const loyaltyDefaults: LoyaltySettings = { on: true, rupeesPerPoint: 10, stampMin: 200, stampsForGift: 5, gift: 'Free dessert of your choice', welcome: 50, autoStamp: true, autoPoints: true, redeem: [{ points: 100, value: 25 }, { points: 200, value: 60 }, { points: 500, value: 175 }] }
 export interface Prefs { sound: boolean; language: 'English' | 'हिन्दी'; compact: boolean; autoLockMins: number; reduceMotion: boolean }
 export interface Integration { id: string; name: string; desc: string; enabled: boolean; needs: string; config?: string }

@@ -43,7 +43,8 @@ interface DesktopBridge {
   backup(): Promise<{ file: string; at: number }>
   open(which: 'backups' | 'data'): Promise<void>
   checkUpdate(): Promise<UpdateState>
-  installUpdate(): Promise<void>
+  installUpdate(): Promise<boolean | void>
+  setUpdateFeed?(url: string): Promise<boolean>
   relaunch(): Promise<void>
   onUpdate(cb: (u: UpdateState) => void): () => void
 }

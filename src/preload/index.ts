@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('bitechez', {
     open: (which: 'backups' | 'data') => ipcRenderer.invoke('desktop:open', which),
     checkUpdate: () => ipcRenderer.invoke('desktop:check-update'),
     installUpdate: () => ipcRenderer.invoke('desktop:install-update'),
+    setUpdateFeed: (url: string) => ipcRenderer.invoke('desktop:update-feed', url),
     relaunch: () => ipcRenderer.invoke('desktop:relaunch'),
     onUpdate: (cb: (u: unknown) => void) => {
       const h = (_e: unknown, u: unknown) => cb(u)

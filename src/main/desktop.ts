@@ -14,6 +14,7 @@ export type DesktopPrefs = {
   autoUpdate: boolean
   backupDaily: boolean
   backupKeep: number
+  updateFeed?: string
   bounds?: { x: number; y: number; width: number; height: number; maximized: boolean }
 }
 
@@ -173,9 +174,17 @@ function setupUpdater(send: (ch: string, d: unknown) => void) {
   autoUpdater.on('download-progress', (p) => push({ ...update, status: 'downloading', percent: Math.round(p.percent) }))
   autoUpdater.on('update-downloaded', (i) => push({ status: 'ready', version: i.version }))
   autoUpdater.on('error', (e) => push({ status: 'error', error: String(e?.message ?? e).slice(0, 200) }))
+  // Releases come from the BiteChez server (Admin › App updates), which also handles rollback,
+  // so an older version may be offered on purpose. electron-updater checks the SHA-512 before installing.
+  autoUpdater.allowDowngrade = true
+  if (prefs.updateFeed) setFeed(prefs.updateFeed)
   const check = () => prefs.autoUpdate && autoUpdater.checkForUpdates().catch(() => undefined)
   setTimeout(check, 30_000)
   setInterval(check, 4 * 60 * 60_000)
+}
+
+function setFeed(url: string) {
+  autoUpdater.setFeedURL({ provider: 'generic', url, useMultipleRangeRequest: false })
 }
 
 // ---------- IPC ----------
@@ -223,7 +232,22 @@ export function initDesktop(getWin: () => BrowserWindow | null) {
     return update
   })
   ipcMain.handle('desktop:install-update', () => {
-    if (update.status === 'ready') setImmediate(() => autoUpdater.quitAndInstall(false, true))
+    if (update.status !== 'ready') return false
+    // A copy of the local database first, so the counter can go back if the new version misbehaves.
+    try {
+      backupNow('pre-update')
+    } catch {
+      /* the update still goes ahead; daily backups exist */
+    }
+    setImmediate(() => autoUpdater.quitAndInstall(false, true))
+    return true
+  })
+  /** The BiteChez server's update feed for this outlet. Only http(s) addresses are taken. */
+  ipcMain.handle('desktop:update-feed', (_e, url: unknown) => {
+    if (typeof url !== 'string' || !/^https?:\/\/[^\s]+\/api\/desktop\/feed\/[\w-]+\/$/.test(url)) throw new Error('bad feed')
+    if (prefs.updateFeed !== url) savePrefs({ updateFeed: url })
+    if (app.isPackaged) setFeed(url)
+    return true
   })
   ipcMain.handle('desktop:relaunch', () => (app.relaunch(), app.exit(0)))
 }
