@@ -407,7 +407,6 @@ export function Register() {
   const trialDays = useTrialDays()
   // Plans and prices come straight from the admin panel. The built-in list only shows when the server cannot be reached.
   const plans = useMemo(() => (live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : failed ? fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id })) : []), [live, failed])
-  const pickedPaid = (plans.find((p) => p.id === d.plan)?.price ?? 0) > 0
   const [otpToken, setOtpToken] = useState('')
   const [otpOff, setOtpOff] = useState(false)
   const [serverErr, setServerErr] = useState('')
@@ -427,6 +426,7 @@ export function Register() {
     }
     return { ...blank, ...saved, password: '', pin: '', pin2: '', mobileVerified: false, ...(planParam ? { plan: planParam.toLowerCase() } : {}) }
   })
+  const pickedPaid = (plans.find((p) => p.id === d.plan)?.price ?? 0) > 0
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const payOnline = useOnlinePayments()

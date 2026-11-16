@@ -310,7 +310,7 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
   if (!live) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
   const sample = previewLines(
     billBytes(
-      { billNo: 'B-1042', label: 'Table 4', at: Date.now(), lines: [{ name: 'Paneer Tikka', qty: 1, price: 280 }, { name: 'Butter Naan', qty: 2, price: 60 }], subtotal: 400, discount: 0, gst: 20, total: 420, payMode: 'UPI' },
+      { billNo: 'B-1042', label: 'Table 4', at: Date.now(), lines: [{ name: 'Paneer Tikka', qty: 1, price: 280 }, { name: 'Butter Naan', qty: 2, price: 60 }], subtotal: 400, discount: 0, gst: (400 * (outlet.gstRate || 0)) / 100, total: 400 + (400 * (outlet.gstRate || 0)) / 100, payMode: 'UPI' },
       { name: outlet.name, address: outlet.address, phone: outlet.phone, gstin: outlet.gstin, footer: outlet.billFooter, gstRate: outlet.gstRate },
       { paper: live.paper }
     )

@@ -659,6 +659,7 @@ export default function Pos() {
           <div className="flex flex-wrap items-center gap-2">
             <Segmented
               id="pos-channel"
+              className="flex w-full sm:inline-flex sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none [&>button>span]:justify-center"
               value={(['Dine In', 'Takeaway', 'Delivery'].includes(draft.channel) ? draft.channel : 'Dine In') as 'Dine In' | 'Takeaway' | 'Delivery'}
               onChange={(c: Channel) => setDraft({ channel: c, tableId: c === 'Dine In' ? draft.tableId : undefined })}
               options={(['Dine In', 'Takeaway', 'Delivery'] as const).map((c) => {
@@ -668,8 +669,8 @@ export default function Pos() {
             />
             <AnimatePresence>
               {draft.channel === 'Dine In' && (
-                <motion.button initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} onClick={() => setTablePick(true)} className={cn('flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] font-bold ring-1 transition', draft.tableId ? 'bg-brand-500 text-white ring-brand-500' : 'bg-saffron-50 text-saffron-600 ring-saffron-400/60')}>
-                  <Armchair size={15} /> {draft.tableId ? `Table ${draft.tableId}` : 'Select table'} <ChevronDown size={14} />
+                <motion.button initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} onClick={() => setTablePick(true)} className={cn('flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl px-3 sm:flex-none text-[13px] font-bold ring-1 transition', draft.tableId ? 'bg-brand-500 text-white ring-brand-500' : 'bg-saffron-50 text-saffron-600 ring-saffron-400/60')}>
+                  <Armchair size={15} className="shrink-0" /> <span className="truncate whitespace-nowrap">{draft.tableId ? `Table ${draft.tableId}` : <><span className="sm:hidden">Table</span><span className="hidden sm:inline">Select table</span></>}</span> <ChevronDown size={14} className="shrink-0" />
                 </motion.button>
               )}
             </AnimatePresence>
@@ -679,7 +680,7 @@ export default function Pos() {
               <span className="w-5 text-center text-sm font-bold tabular">{draft.guests}</span>
               <button onClick={() => setDraft({ guests: draft.guests + 1 })} className="grid size-7 place-items-center rounded-lg hover:bg-ink-100"><Plus size={13} /></button>
             </div>
-            <div className="ml-auto flex gap-2 xl:order-last xl:ml-0">
+            <div className="ml-auto flex shrink-0 gap-2 xl:order-last xl:ml-0">
               <Button tone="secondary" onClick={() => setHeldOpen(true)} className="relative">
                 <PauseCircle size={16} /> <span className="hidden sm:inline">Held</span>
                 {held.length > 0 && <span className="grid size-5 place-items-center rounded-full bg-saffron-400 text-[10px] font-bold text-ink-900">{held.length}</span>}
