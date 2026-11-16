@@ -14,7 +14,7 @@ export type Plan = string
 
 export type PlanLimits = { outlets: number | null; counters: number | null; staff: number | null; waMessages: number; qrOrdering: boolean; aggregators: boolean; inventory: boolean; crm: boolean; kds: boolean; ai: boolean }
 export type PlanInfo = { id: string; name: string; blurb: string; tag: string | null; price_monthly: number; price_yearly: number; features: string[]; limits: PlanLimits }
-export type CloudOutlet = { id: string; name: string; area: string; status: 'active' | 'suspended'; suspend_reason: string | null }
+export type CloudOutlet = { id: string; name: string; area: string; address?: string; phone?: string; gstin?: string; status: 'active' | 'suspended'; suspend_reason: string | null; created_at?: string }
 export type Access = { ok: boolean; reason?: string; code?: string }
 
 export type Account = {

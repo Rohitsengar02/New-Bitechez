@@ -8,7 +8,7 @@ import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
 import { useAccount, usePlans, usePlansFailed, useTrialDays, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
 import { api, ApiError, needsServerAddress, setServerAddress, apiBase } from '@/lib/api'
-import { BrandMark } from './Landing'
+import { BrandMark } from './brand'
 
 const ease = [0.22, 1, 0.36, 1] as const
 

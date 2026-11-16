@@ -3,9 +3,139 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#fbfaf5" />
     <title>BiteChez POS</title>
+    <script>
+      // The brand preloader is only for the website's landing page.
+      ;(function () {
+        var h = location.hash
+        if (window.bitechez || !(h === '' || h === '#' || h === '#/')) document.documentElement.classList.add('no-boot')
+      })()
+    </script>
+    <style>
+      .no-boot #boot { display: none }
+      #boot { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #fbfaf5; overflow: hidden; font-family: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif; color: #141a18 }
+      #boot .glow { position: absolute; border-radius: 9999px; filter: blur(70px); pointer-events: none }
+      #boot .g1 { width: 46vmax; height: 46vmax; left: -12vmax; top: -16vmax; background: rgb(49 209 127 / 0.16) }
+      #boot .g2 { width: 38vmax; height: 38vmax; right: -12vmax; bottom: -14vmax; background: rgb(255 176 46 / 0.14) }
+      #boot .stage { position: relative; display: flex; flex-direction: column; align-items: center; gap: 26px; width: min(560px, 84vw) }
+      #boot .mark { position: relative; width: 68px; height: 68px; border-radius: 20px; display: grid; place-items: center; background: linear-gradient(135deg, #31d17f, #059652); box-shadow: 0 18px 40px -12px rgb(15 184 102 / 0.55); animation: bm-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both }
+      #boot .mark svg path { stroke-dasharray: 40; stroke-dashoffset: 40; animation: bm-draw 0.9s 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards }
+      #boot .mark svg path:nth-child(2) { animation-delay: 0.4s }
+      #boot .mark svg path:nth-child(3) { animation-delay: 0.55s }
+      #boot .mark .dot { position: absolute; top: -3px; right: -3px; width: 15px; height: 15px; border-radius: 9999px; background: #ffb02e; box-shadow: 0 0 0 4px #fbfaf5; transform: scale(0); animation: bm-pop 0.45s 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) forwards }
+      #boot .word { width: 100%; height: auto; overflow: visible }
+      #boot .wa { animation: bw 2.4s linear infinite }
+      #boot .wb { animation: bw 3.6s linear infinite reverse }
+      #boot .pos { display: flex; align-items: center; gap: 16px; width: min(340px, 100%) }
+      #boot .printer { position: relative; flex: none; width: 46px; height: 30px; border-radius: 9px; background: #141a18; box-shadow: inset 0 -6px 0 #252e2b }
+      #boot .printer::after { content: ''; position: absolute; left: 7px; right: 7px; top: 9px; height: 3px; border-radius: 3px; background: #0b0f0e }
+      #boot .printer i.led { position: absolute; right: 6px; bottom: 9px; width: 4px; height: 4px; border-radius: 9px; background: #31d17f; animation: blink 0.9s steps(2) infinite }
+      #boot .paper { position: absolute; left: 9px; right: 9px; top: 11px; height: 0; overflow: hidden; border-radius: 0 0 3px 3px; background: #fff; box-shadow: 0 6px 12px -6px rgb(0 0 0 / 0.25); animation: print 1.6s cubic-bezier(0.45, 0, 0.2, 1) infinite; z-index: -1 }
+      #boot .paper b { display: block; height: 2px; margin: 5px 3px 0; border-radius: 2px; background: #d7dedb }
+      #boot .paper b:nth-child(2) { width: 60% }
+      #boot .paper b.t { height: 3px; background: #0fb866; width: 70%; margin-top: 6px }
+      #boot .meta { flex: 1; min-width: 0 }
+      #boot .row { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: #66746f; letter-spacing: 0.01em }
+      #boot .row span:last-child { font-variant-numeric: tabular-nums; color: #141a18 }
+      #boot .bar { margin-top: 8px; height: 4px; border-radius: 4px; background: #e9edeb; overflow: hidden }
+      #boot .bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, #31d17f, #0fb866 70%, #ffb02e) }
+      #boot.done .wa, #boot.done .wb { animation-play-state: paused }
+      @keyframes bm-in { from { transform: translateY(14px) scale(0.8); opacity: 0 } }
+      @keyframes bm-draw { to { stroke-dashoffset: 0 } }
+      @keyframes bm-pop { to { transform: scale(1) } }
+      @keyframes bw { to { transform: translateX(-200px) } }
+      @keyframes blink { 50% { opacity: 0.2 } }
+      @keyframes print { 0% { height: 0; transform: translateY(0); opacity: 1 } 55% { height: 34px; transform: translateY(0); opacity: 1 } 80% { height: 34px; transform: translateY(14px); opacity: 0 } 100% { height: 0; opacity: 0 } }
+      @media (prefers-reduced-motion: reduce) { #boot *, #boot *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important } }
+    </style>
   </head>
   <body>
+    <div id="boot" aria-hidden="true">
+      <div class="glow g1"></div>
+      <div class="glow g2"></div>
+      <div class="stage">
+        <div class="mark">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 4v7a3 3 0 0 0 3 3v6" /><path d="M9 4v4M12 4v7a3 3 0 0 1-3 3" /><path d="M18 20V4c-2 1-3 3.5-3 7h3" />
+          </svg>
+          <span class="dot"></span>
+        </div>
+        <svg class="word" viewBox="-2 -104 526 114" role="img" aria-label="BiteChez">
+          <defs>
+            <clipPath id="bw-clip"><path d="M7.9 0L7.9 -89.4L45.7 -89.4Q55 -89.4 61.6 -86.3Q68.2 -83.2 71.6 -77.3Q75.1 -71.5 75.1 -63.2Q75.1 -57.4 71.9 -52.1Q70.7 -50 68.9 -48.2Q70.7 -47 72.1 -45.6Q76 -41.8 77.4 -37.3Q78.8 -32.8 78.8 -27.8Q78.8 -14.6 70.1 -7.3Q61.3 0 45.7 0ZM26.5 -16.2L47.9 -16.2Q53.5 -16.2 56.9 -19.4Q60.2 -22.7 60.2 -27.8Q60.2 -33.1 56.9 -36.4Q53.5 -39.6 47.9 -39.6L26.5 -39.6ZM26.5 -55.8L47 -55.8Q51.4 -55.8 53.9 -58.3Q56.5 -60.7 56.5 -64.8Q56.5 -68.9 53.9 -71.3Q51.4 -73.8 47 -73.8L26.5 -73.8ZM87 0L87 -65.5L105 -65.5L105 0ZM87 -71.4L87 -89.4L105 -89.4L105 -71.4ZM147.4 0.7Q135.5 0.7 128.9 -5.7Q122.4 -12.1 122.4 -23.6L122.4 -49.9L111.4 -49.9L111.4 -65.5L112 -65.5Q117 -65.5 119.7 -68Q122.4 -70.6 122.4 -75.6L122.4 -80.4L140.4 -80.4L140.4 -65.5L155.8 -65.5L155.8 -49.9L140.4 -49.9L140.4 -24.8Q140.4 -21.5 141.6 -19.3Q142.8 -17 145.3 -16Q147.8 -14.9 151.6 -14.9Q152.4 -14.9 153.5 -15Q154.6 -15.1 155.8 -15.2L155.8 0Q154 0.2 151.7 0.5Q149.4 0.7 147.4 0.7ZM195.5 1.4Q185 1.4 177.4 -3.2Q169.7 -7.8 165.5 -15.6Q161.3 -23.4 161.3 -32.9Q161.3 -42.7 165.7 -50.4Q170 -58.1 177.5 -62.5Q184.9 -67 194.3 -67Q202.1 -67 208.1 -64.5Q214.1 -62 218.2 -57.6Q222.4 -53.2 224.5 -47.3Q226.7 -41.5 226.7 -34.7Q226.7 -32.8 226.5 -30.9Q226.3 -29 225.8 -27.7L180 -27.7Q180.2 -25.2 181.2 -23Q183 -18.8 186.7 -16.5Q190.4 -14.2 195.7 -14.2Q200.5 -14.2 203.9 -16.1Q207.4 -18 209.3 -21.4L223.7 -14.5Q221.8 -9.7 217.6 -6.1Q213.5 -2.5 207.8 -0.5Q202.2 1.4 195.5 1.4ZM180.4 -40.9L207.6 -40.9Q207.5 -42.5 207 -43.9Q205.7 -47.9 202.4 -50.2Q199.1 -52.6 194.3 -52.6Q189.6 -52.6 186.2 -50.3Q182.9 -48 181.2 -43.6Q180.7 -42.4 180.4 -40.9Z" /><path transform="translate(228.2 0)" d="M50.4 1.4Q40.8 1.4 32.6 -2Q24.4 -5.5 18.2 -11.8Q12.1 -18 8.7 -26.4Q5.3 -34.8 5.3 -44.8Q5.3 -54.7 8.6 -63.2Q12 -71.6 18.1 -77.8Q24.2 -84 32.5 -87.4Q40.7 -90.8 50.4 -90.8Q60.1 -90.8 67.9 -87.6Q75.6 -84.4 81 -79Q86.4 -73.6 88.7 -67L72.2 -59Q70 -65.5 64.3 -69.8Q58.6 -74 50.4 -74Q42.5 -74 36.5 -70.3Q30.5 -66.6 27.2 -60.1Q23.9 -53.5 23.9 -44.8Q23.9 -36 27.2 -29.4Q30.5 -22.8 36.5 -19.1Q42.5 -15.4 50.4 -15.4Q58.6 -15.4 64.3 -19.6Q70 -23.9 72.2 -30.4L88.7 -22.4Q86.4 -15.8 81 -10.4Q75.6 -5 67.9 -1.8Q60.1 1.4 50.4 1.4ZM96.8 0L96.8 -90.8L114.8 -90.8L114.8 -59.5Q116.9 -62.4 120.1 -64.2Q125.2 -67 132 -67Q139.4 -67 145 -63.8Q150.6 -60.7 153.7 -55.1Q156.8 -49.6 156.8 -42.1L156.8 0L138.8 0L138.8 -38.3Q138.8 -42.1 137.3 -44.9Q135.8 -47.6 133.1 -49.2Q130.4 -50.8 126.8 -50.8Q123.4 -50.8 120.6 -49.2Q117.8 -47.6 116.3 -44.9Q114.8 -42.1 114.8 -38.3L114.8 0ZM197.9 1.4Q187.4 1.4 179.8 -3.2Q172.1 -7.8 167.9 -15.6Q163.7 -23.4 163.7 -32.9Q163.7 -42.7 168.1 -50.4Q172.4 -58.1 179.9 -62.5Q187.3 -67 196.7 -67Q204.5 -67 210.5 -64.5Q216.5 -62 220.6 -57.6Q224.8 -53.2 226.9 -47.3Q229.1 -41.5 229.1 -34.7Q229.1 -32.8 228.9 -30.9Q228.7 -29 228.2 -27.7L182.4 -27.7Q182.6 -25.2 183.6 -23Q185.4 -18.8 189.1 -16.5Q192.8 -14.2 198.1 -14.2Q202.9 -14.2 206.3 -16.1Q209.8 -18 211.7 -21.4L226.1 -14.5Q224.2 -9.7 220 -6.1Q215.9 -2.5 210.2 -0.5Q204.6 1.4 197.9 1.4ZM182.8 -40.9L210 -40.9Q209.9 -42.5 209.4 -43.9Q208.1 -47.9 204.8 -50.2Q201.5 -52.6 196.7 -52.6Q192 -52.6 188.6 -50.3Q185.3 -48 183.6 -43.6Q183.1 -42.4 182.8 -40.9ZM232 0L232 -14.4L264.2 -49.9L233.5 -49.9L233.5 -65.5L288.2 -65.5L288.2 -51.1L256.9 -15.6L288.4 -15.6L288.4 0Z" /></clipPath>
+            <linearGradient id="bw-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#31d17f" /><stop offset="0.6" stop-color="#0fb866" /><stop offset="1" stop-color="#077744" /></linearGradient>
+          </defs>
+          <g fill="none" stroke="#c4cfca" stroke-width="1.3"><path d="M7.9 0L7.9 -89.4L45.7 -89.4Q55 -89.4 61.6 -86.3Q68.2 -83.2 71.6 -77.3Q75.1 -71.5 75.1 -63.2Q75.1 -57.4 71.9 -52.1Q70.7 -50 68.9 -48.2Q70.7 -47 72.1 -45.6Q76 -41.8 77.4 -37.3Q78.8 -32.8 78.8 -27.8Q78.8 -14.6 70.1 -7.3Q61.3 0 45.7 0ZM26.5 -16.2L47.9 -16.2Q53.5 -16.2 56.9 -19.4Q60.2 -22.7 60.2 -27.8Q60.2 -33.1 56.9 -36.4Q53.5 -39.6 47.9 -39.6L26.5 -39.6ZM26.5 -55.8L47 -55.8Q51.4 -55.8 53.9 -58.3Q56.5 -60.7 56.5 -64.8Q56.5 -68.9 53.9 -71.3Q51.4 -73.8 47 -73.8L26.5 -73.8ZM87 0L87 -65.5L105 -65.5L105 0ZM87 -71.4L87 -89.4L105 -89.4L105 -71.4ZM147.4 0.7Q135.5 0.7 128.9 -5.7Q122.4 -12.1 122.4 -23.6L122.4 -49.9L111.4 -49.9L111.4 -65.5L112 -65.5Q117 -65.5 119.7 -68Q122.4 -70.6 122.4 -75.6L122.4 -80.4L140.4 -80.4L140.4 -65.5L155.8 -65.5L155.8 -49.9L140.4 -49.9L140.4 -24.8Q140.4 -21.5 141.6 -19.3Q142.8 -17 145.3 -16Q147.8 -14.9 151.6 -14.9Q152.4 -14.9 153.5 -15Q154.6 -15.1 155.8 -15.2L155.8 0Q154 0.2 151.7 0.5Q149.4 0.7 147.4 0.7ZM195.5 1.4Q185 1.4 177.4 -3.2Q169.7 -7.8 165.5 -15.6Q161.3 -23.4 161.3 -32.9Q161.3 -42.7 165.7 -50.4Q170 -58.1 177.5 -62.5Q184.9 -67 194.3 -67Q202.1 -67 208.1 -64.5Q214.1 -62 218.2 -57.6Q222.4 -53.2 224.5 -47.3Q226.7 -41.5 226.7 -34.7Q226.7 -32.8 226.5 -30.9Q226.3 -29 225.8 -27.7L180 -27.7Q180.2 -25.2 181.2 -23Q183 -18.8 186.7 -16.5Q190.4 -14.2 195.7 -14.2Q200.5 -14.2 203.9 -16.1Q207.4 -18 209.3 -21.4L223.7 -14.5Q221.8 -9.7 217.6 -6.1Q213.5 -2.5 207.8 -0.5Q202.2 1.4 195.5 1.4ZM180.4 -40.9L207.6 -40.9Q207.5 -42.5 207 -43.9Q205.7 -47.9 202.4 -50.2Q199.1 -52.6 194.3 -52.6Q189.6 -52.6 186.2 -50.3Q182.9 -48 181.2 -43.6Q180.7 -42.4 180.4 -40.9Z" /><path transform="translate(228.2 0)" d="M50.4 1.4Q40.8 1.4 32.6 -2Q24.4 -5.5 18.2 -11.8Q12.1 -18 8.7 -26.4Q5.3 -34.8 5.3 -44.8Q5.3 -54.7 8.6 -63.2Q12 -71.6 18.1 -77.8Q24.2 -84 32.5 -87.4Q40.7 -90.8 50.4 -90.8Q60.1 -90.8 67.9 -87.6Q75.6 -84.4 81 -79Q86.4 -73.6 88.7 -67L72.2 -59Q70 -65.5 64.3 -69.8Q58.6 -74 50.4 -74Q42.5 -74 36.5 -70.3Q30.5 -66.6 27.2 -60.1Q23.9 -53.5 23.9 -44.8Q23.9 -36 27.2 -29.4Q30.5 -22.8 36.5 -19.1Q42.5 -15.4 50.4 -15.4Q58.6 -15.4 64.3 -19.6Q70 -23.9 72.2 -30.4L88.7 -22.4Q86.4 -15.8 81 -10.4Q75.6 -5 67.9 -1.8Q60.1 1.4 50.4 1.4ZM96.8 0L96.8 -90.8L114.8 -90.8L114.8 -59.5Q116.9 -62.4 120.1 -64.2Q125.2 -67 132 -67Q139.4 -67 145 -63.8Q150.6 -60.7 153.7 -55.1Q156.8 -49.6 156.8 -42.1L156.8 0L138.8 0L138.8 -38.3Q138.8 -42.1 137.3 -44.9Q135.8 -47.6 133.1 -49.2Q130.4 -50.8 126.8 -50.8Q123.4 -50.8 120.6 -49.2Q117.8 -47.6 116.3 -44.9Q114.8 -42.1 114.8 -38.3L114.8 0ZM197.9 1.4Q187.4 1.4 179.8 -3.2Q172.1 -7.8 167.9 -15.6Q163.7 -23.4 163.7 -32.9Q163.7 -42.7 168.1 -50.4Q172.4 -58.1 179.9 -62.5Q187.3 -67 196.7 -67Q204.5 -67 210.5 -64.5Q216.5 -62 220.6 -57.6Q224.8 -53.2 226.9 -47.3Q229.1 -41.5 229.1 -34.7Q229.1 -32.8 228.9 -30.9Q228.7 -29 228.2 -27.7L182.4 -27.7Q182.6 -25.2 183.6 -23Q185.4 -18.8 189.1 -16.5Q192.8 -14.2 198.1 -14.2Q202.9 -14.2 206.3 -16.1Q209.8 -18 211.7 -21.4L226.1 -14.5Q224.2 -9.7 220 -6.1Q215.9 -2.5 210.2 -0.5Q204.6 1.4 197.9 1.4ZM182.8 -40.9L210 -40.9Q209.9 -42.5 209.4 -43.9Q208.1 -47.9 204.8 -50.2Q201.5 -52.6 196.7 -52.6Q192 -52.6 188.6 -50.3Q185.3 -48 183.6 -43.6Q183.1 -42.4 182.8 -40.9ZM232 0L232 -14.4L264.2 -49.9L233.5 -49.9L233.5 -65.5L288.2 -65.5L288.2 -51.1L256.9 -15.6L288.4 -15.6L288.4 0Z" /></g>
+          <g clip-path="url(#bw-clip)">
+            <g id="boot-level" transform="translate(0 12)">
+              <g transform="translate(-60 -5)"><path class="wb" fill="#ffb02e" fill-opacity="0.55" d="M0 0 Q50 -7 100 0 T200 0 T300 0 T400 0 T500 0 T600 0 T700 0 T800 0 T900 0 T1000 0 T1100 0 T1200 0 V220 H0 Z" /></g>
+              <path class="wa" fill="url(#bw-g)" d="M0 0 Q50 -7 100 0 T200 0 T300 0 T400 0 T500 0 T600 0 T700 0 T800 0 T900 0 T1000 0 T1100 0 T1200 0 V220 H0 Z" />
+            </g>
+            <g id="boot-final" opacity="0"><path fill="#141a18" d="M7.9 0L7.9 -89.4L45.7 -89.4Q55 -89.4 61.6 -86.3Q68.2 -83.2 71.6 -77.3Q75.1 -71.5 75.1 -63.2Q75.1 -57.4 71.9 -52.1Q70.7 -50 68.9 -48.2Q70.7 -47 72.1 -45.6Q76 -41.8 77.4 -37.3Q78.8 -32.8 78.8 -27.8Q78.8 -14.6 70.1 -7.3Q61.3 0 45.7 0ZM26.5 -16.2L47.9 -16.2Q53.5 -16.2 56.9 -19.4Q60.2 -22.7 60.2 -27.8Q60.2 -33.1 56.9 -36.4Q53.5 -39.6 47.9 -39.6L26.5 -39.6ZM26.5 -55.8L47 -55.8Q51.4 -55.8 53.9 -58.3Q56.5 -60.7 56.5 -64.8Q56.5 -68.9 53.9 -71.3Q51.4 -73.8 47 -73.8L26.5 -73.8ZM87 0L87 -65.5L105 -65.5L105 0ZM87 -71.4L87 -89.4L105 -89.4L105 -71.4ZM147.4 0.7Q135.5 0.7 128.9 -5.7Q122.4 -12.1 122.4 -23.6L122.4 -49.9L111.4 -49.9L111.4 -65.5L112 -65.5Q117 -65.5 119.7 -68Q122.4 -70.6 122.4 -75.6L122.4 -80.4L140.4 -80.4L140.4 -65.5L155.8 -65.5L155.8 -49.9L140.4 -49.9L140.4 -24.8Q140.4 -21.5 141.6 -19.3Q142.8 -17 145.3 -16Q147.8 -14.9 151.6 -14.9Q152.4 -14.9 153.5 -15Q154.6 -15.1 155.8 -15.2L155.8 0Q154 0.2 151.7 0.5Q149.4 0.7 147.4 0.7ZM195.5 1.4Q185 1.4 177.4 -3.2Q169.7 -7.8 165.5 -15.6Q161.3 -23.4 161.3 -32.9Q161.3 -42.7 165.7 -50.4Q170 -58.1 177.5 -62.5Q184.9 -67 194.3 -67Q202.1 -67 208.1 -64.5Q214.1 -62 218.2 -57.6Q222.4 -53.2 224.5 -47.3Q226.7 -41.5 226.7 -34.7Q226.7 -32.8 226.5 -30.9Q226.3 -29 225.8 -27.7L180 -27.7Q180.2 -25.2 181.2 -23Q183 -18.8 186.7 -16.5Q190.4 -14.2 195.7 -14.2Q200.5 -14.2 203.9 -16.1Q207.4 -18 209.3 -21.4L223.7 -14.5Q221.8 -9.7 217.6 -6.1Q213.5 -2.5 207.8 -0.5Q202.2 1.4 195.5 1.4ZM180.4 -40.9L207.6 -40.9Q207.5 -42.5 207 -43.9Q205.7 -47.9 202.4 -50.2Q199.1 -52.6 194.3 -52.6Q189.6 -52.6 186.2 -50.3Q182.9 -48 181.2 -43.6Q180.7 -42.4 180.4 -40.9Z" /><path fill="#0fb866" transform="translate(228.2 0)" d="M50.4 1.4Q40.8 1.4 32.6 -2Q24.4 -5.5 18.2 -11.8Q12.1 -18 8.7 -26.4Q5.3 -34.8 5.3 -44.8Q5.3 -54.7 8.6 -63.2Q12 -71.6 18.1 -77.8Q24.2 -84 32.5 -87.4Q40.7 -90.8 50.4 -90.8Q60.1 -90.8 67.9 -87.6Q75.6 -84.4 81 -79Q86.4 -73.6 88.7 -67L72.2 -59Q70 -65.5 64.3 -69.8Q58.6 -74 50.4 -74Q42.5 -74 36.5 -70.3Q30.5 -66.6 27.2 -60.1Q23.9 -53.5 23.9 -44.8Q23.9 -36 27.2 -29.4Q30.5 -22.8 36.5 -19.1Q42.5 -15.4 50.4 -15.4Q58.6 -15.4 64.3 -19.6Q70 -23.9 72.2 -30.4L88.7 -22.4Q86.4 -15.8 81 -10.4Q75.6 -5 67.9 -1.8Q60.1 1.4 50.4 1.4ZM96.8 0L96.8 -90.8L114.8 -90.8L114.8 -59.5Q116.9 -62.4 120.1 -64.2Q125.2 -67 132 -67Q139.4 -67 145 -63.8Q150.6 -60.7 153.7 -55.1Q156.8 -49.6 156.8 -42.1L156.8 0L138.8 0L138.8 -38.3Q138.8 -42.1 137.3 -44.9Q135.8 -47.6 133.1 -49.2Q130.4 -50.8 126.8 -50.8Q123.4 -50.8 120.6 -49.2Q117.8 -47.6 116.3 -44.9Q114.8 -42.1 114.8 -38.3L114.8 0ZM197.9 1.4Q187.4 1.4 179.8 -3.2Q172.1 -7.8 167.9 -15.6Q163.7 -23.4 163.7 -32.9Q163.7 -42.7 168.1 -50.4Q172.4 -58.1 179.9 -62.5Q187.3 -67 196.7 -67Q204.5 -67 210.5 -64.5Q216.5 -62 220.6 -57.6Q224.8 -53.2 226.9 -47.3Q229.1 -41.5 229.1 -34.7Q229.1 -32.8 228.9 -30.9Q228.7 -29 228.2 -27.7L182.4 -27.7Q182.6 -25.2 183.6 -23Q185.4 -18.8 189.1 -16.5Q192.8 -14.2 198.1 -14.2Q202.9 -14.2 206.3 -16.1Q209.8 -18 211.7 -21.4L226.1 -14.5Q224.2 -9.7 220 -6.1Q215.9 -2.5 210.2 -0.5Q204.6 1.4 197.9 1.4ZM182.8 -40.9L210 -40.9Q209.9 -42.5 209.4 -43.9Q208.1 -47.9 204.8 -50.2Q201.5 -52.6 196.7 -52.6Q192 -52.6 188.6 -50.3Q185.3 -48 183.6 -43.6Q183.1 -42.4 182.8 -40.9ZM232 0L232 -14.4L264.2 -49.9L233.5 -49.9L233.5 -65.5L288.2 -65.5L288.2 -51.1L256.9 -15.6L288.4 -15.6L288.4 0Z" /></g>
+          </g>
+        </svg>
+        <div class="pos">
+          <div class="printer"><div class="paper"><b></b><b></b><b class="t"></b></div><i class="led"></i></div>
+          <div class="meta">
+            <div class="row"><span id="boot-word">Setting up billing</span><span id="boot-pct">0%</span></div>
+            <div class="bar"><i id="boot-bar"></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Fills the wordmark with brand-green water while the page loads. The landing page calls __boot.done().
+      ;(function () {
+        var el = document.getElementById('boot')
+        if (!el || document.documentElement.classList.contains('no-boot')) return
+        var lvl = document.getElementById('boot-level'), pct = document.getElementById('boot-pct'), bar = document.getElementById('boot-bar'), word = document.getElementById('boot-word')
+        var words = ['Setting up billing', 'Warming the kitchen', 'Laying the tables', 'Printing the QR menu', 'Opening the till']
+        var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+        var p = 0, target = 0.86, start = performance.now(), finishing = null, wi = 0, lastWord = start
+        var seen = false
+        try { seen = sessionStorage.getItem('bc-boot') === '1'; sessionStorage.setItem('bc-boot', '1') } catch (e) {}
+        var minMs = reduce ? 0 : seen ? 900 : 2100
+        function draw() {
+          lvl.setAttribute('transform', 'translate(0 ' + (12 - p * 122).toFixed(2) + ')')
+          var n = Math.round(p * 100)
+          pct.textContent = n + '%'
+          bar.style.width = n + '%'
+        }
+        function tick(t) {
+          if (finishing) {
+            var k = Math.min(1, (t - finishing.t0) / finishing.ms)
+            var e = 1 - Math.pow(1 - k, 3)
+            p = finishing.from + (1 - finishing.from) * e
+            draw()
+            if (k >= 1) { el.classList.add('done'); finishing.resolve(); return }
+          } else {
+            p += (target - p) * 0.022
+            draw()
+          }
+          if (t - lastWord > 520 && !finishing) { lastWord = t; wi = (wi + 1) % words.length; word.textContent = words[wi] }
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+        var donePromise = null
+        window.__boot = {
+          done: function () {
+            if (donePromise) return donePromise
+            donePromise = new Promise(function (resolve) {
+              var wait = Math.max(0, minMs - (performance.now() - start))
+              setTimeout(function () {
+                word.textContent = 'Ready to serve'
+                finishing = { t0: performance.now(), from: p, ms: reduce ? 1 : 650, resolve: resolve }
+              }, wait)
+            })
+            return donePromise
+          },
+          remove: function () { el.remove(); window.__boot = null }
+        }
+        // Never block the page for long, even if the app fails to start.
+        setTimeout(function () { if (window.__boot) { el.style.transition = 'opacity .4s'; el.style.opacity = '0'; setTimeout(function () { window.__boot && window.__boot.remove() }, 450) } }, 15000)
+      })()
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

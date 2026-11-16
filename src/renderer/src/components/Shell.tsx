@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, ChevronDown, Search, Wifi, WifiOff, Lock, Store, Check, CornerDownLeft, Maximize2, CheckCircle2, Info, AlertTriangle, Delete, LogOut } from 'lucide-react'
+import { Bell, ChevronDown, Search, Wifi, WifiOff, Lock, Store, Check, Building2, Plus, CornerDownLeft, Maximize2, CheckCircle2, Info, AlertTriangle, Delete, LogOut } from 'lucide-react'
 import { useAccount } from '@/store/account'
 import { useDirectory, checkPin, hashPin } from '@/store/directory'
 import { isDesktop } from '@/lib/platform'
@@ -11,6 +11,8 @@ import { outlets, staff } from '@/data/seed'
 import { cn } from '@/lib/format'
 import { spring, softSpring, IconButton, Avatar } from './ui'
 import { canSee } from '@/lib/roles'
+import { changeOutlet } from '@/lib/cloud'
+import { useOutletStats, requestAddOutlet } from '@/lib/outlets'
 
 export function Logo({ compact }: { compact?: boolean }) {
   return (
@@ -36,19 +38,46 @@ export function Logo({ compact }: { compact?: boolean }) {
 }
 
 function OutletSwitcher() {
-  const { outletId, setOutlet } = usePos()
+  const { outletId, staffId, go, toast } = usePos()
+  const account = useAccount((s) => s.account)
+  const stats = useOutletStats((s) => s.stats)
   const [open, setOpen] = useState(false)
-  const o = outlets.find((x) => x.id === outletId)!
+  const [busy, setBusy] = useState<{ id: string; name: string } | null>(null)
+  const me = staff.find((x) => x.id === staffId)
+  // Only the owner switches outlets. Everyone else just sees where they are.
+  const isOwner = me?.role === 'Owner'
+  const list = account ? account.outlets.map((o, i) => ({ id: o.id, name: o.name || account.restaurant.name, area: o.area || (i === 0 ? account.restaurant.city : `Outlet ${i + 1}`), suspended: o.status === 'suspended' })) : outlets.map((o) => ({ ...o, suspended: false }))
+  const o = list.find((x) => x.id === outletId) ?? list[0]
+  useEffect(() => {
+    if (open && account) void useOutletStats.getState().load()
+  }, [open, account])
+  if (!o) return null
+  const pick = async (x: { id: string; name: string }) => {
+    setOpen(false)
+    if (x.id === outletId) return
+    setBusy(x)
+    const r = await changeOutlet(x.id)
+    setBusy(null)
+    if (r.ok) toast({ title: `Now at ${x.name}`, body: 'Menu, tables and bills of this outlet are loaded.', tone: 'success' })
+    else toast({ title: 'Could not switch outlet', body: r.error, tone: 'warn' })
+  }
+  const label = (
+    <>
+      <span className="grid size-8 place-items-center rounded-lg bg-brand-50 text-brand-600">
+        <Store size={16} />
+      </span>
+      <span className="hidden leading-tight md:block">
+        <span className="block max-w-44 truncate text-[13px] font-bold">{o.name}</span>
+        <span className="block max-w-44 truncate text-[11px] text-ink-400">{o.area}</span>
+      </span>
+    </>
+  )
+  if (!isOwner || list.length < 1) return <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5">{label}</div>
   return (
     <div className="relative">
-      <button onClick={() => setOpen(!open)} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-ink-100">
-        <span className="grid size-8 place-items-center rounded-lg bg-brand-50 text-brand-600">
-          <Store size={16} />
-        </span>
-        <span className="hidden leading-tight md:block">
-          <span className="block text-[13px] font-bold">{o.name}</span>
-          <span className="block text-[11px] text-ink-400">{o.area}</span>
-        </span>
+      <button onClick={() => setOpen(!open)} aria-label="Switch outlet" className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-ink-100">
+        {label}
+        {list.length > 1 && <span className="hidden rounded-md bg-ink-100 px-1.5 py-0.5 text-[10px] font-extrabold text-ink-500 lg:inline">{list.length}</span>}
         <motion.span animate={{ rotate: open ? 180 : 0 }} className="hidden sm:block">
           <ChevronDown size={15} className="text-ink-400" />
         </motion.span>
@@ -57,22 +86,52 @@ function OutletSwitcher() {
         {open && (
           <>
             <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-            <motion.div initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.97 }} transition={spring} className="absolute top-12 left-0 z-40 w-64 origin-top-left rounded-2xl bg-white p-1.5 shadow-(--shadow-lift) ring-1 ring-ink-100">
-              <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-wide text-ink-400 uppercase">Outlets</div>
-              {outlets.map((x) => (
-                <button key={x.id} onClick={() => (setOutlet(x.id), setOpen(false))} className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-ink-50">
-                  <span className="grid size-8 place-items-center rounded-lg bg-ink-100 text-ink-600">
-                    <Store size={15} />
-                  </span>
-                  <span className="flex-1 leading-tight">
-                    <span className="block text-[13px] font-semibold">{x.name}</span>
-                    <span className="block text-[11px] text-ink-400">{x.area}</span>
-                  </span>
-                  {x.id === outletId && <Check size={16} className="text-brand-500" />}
-                </button>
-              ))}
+            <motion.div initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.97 }} transition={spring} className="absolute top-12 left-0 z-40 w-[min(20rem,calc(100vw-1.5rem))] origin-top-left rounded-2xl bg-white p-1.5 shadow-(--shadow-lift) ring-1 ring-ink-100">
+              <div className="flex items-center justify-between px-2.5 pt-1.5 pb-1">
+                <span className="text-[11px] font-bold tracking-wide text-ink-400 uppercase">Your outlets</span>
+                {account && <span className="text-[11px] font-semibold text-ink-400">Today’s sales</span>}
+              </div>
+              <div className="max-h-80 overflow-y-auto">
+                {list.map((x) => {
+                  const st = stats?.[x.id]
+                  const here = x.id === outletId
+                  return (
+                    <button key={x.id} disabled={x.suspended} onClick={() => pick(x)} className={cn('flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-ink-50 disabled:opacity-50', here && 'bg-brand-50/60')}>
+                      <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', here ? 'bg-brand-500 text-white' : 'bg-ink-100 text-ink-600')}>
+                        <Store size={15} />
+                      </span>
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="block truncate text-[13px] font-semibold">{x.name}</span>
+                        <span className="block truncate text-[11px] text-ink-400">{x.suspended ? 'Paused by BiteChez' : x.area}</span>
+                      </span>
+                      {account && st && <span className="tabular shrink-0 text-right text-[12px] leading-tight font-bold">₹{st.sales.toLocaleString('en-IN')}<span className="block text-[10px] font-semibold text-ink-400">{st.bills} bill{st.bills === 1 ? '' : 's'}</span></span>}
+                      {here && <Check size={16} className="shrink-0 text-brand-500" />}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="mt-1 grid grid-cols-2 gap-1 border-t border-ink-100 pt-1.5">
+                <button onClick={() => (setOpen(false), go('outlets'))} className="flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[12px] font-bold text-ink-600 hover:bg-ink-50"><Building2 size={14} /> Manage</button>
+                <button onClick={() => (setOpen(false), requestAddOutlet(), go('outlets'))} className="flex items-center justify-center gap-1.5 rounded-xl bg-brand-50 px-2 py-2 text-[12px] font-bold text-brand-700 hover:bg-brand-100"><Plus size={14} /> Add outlet</button>
+              </div>
             </motion.div>
           </>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {busy && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[90] grid place-items-center bg-white/70 backdrop-blur-md">
+            <motion.div initial={{ scale: 0.9, y: 10 }} animate={{ scale: 1, y: 0 }} transition={spring} className="flex flex-col items-center gap-4 rounded-3xl bg-white px-10 py-8 text-center shadow-(--shadow-lift) ring-1 ring-ink-100">
+              <div className="relative grid size-16 place-items-center">
+                <motion.span animate={{ rotate: 360 }} transition={{ duration: 1.1, repeat: Infinity, ease: 'linear' }} className="absolute inset-0 rounded-full border-[3px] border-brand-100 border-t-brand-500" />
+                <Store size={24} className="text-brand-600" />
+              </div>
+              <div>
+                <div className="text-lg font-extrabold">Switching to {busy.name}</div>
+                <div className="text-sm text-ink-500">Saving this outlet, then loading the next one…</div>
+              </div>
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
@@ -102,7 +161,8 @@ function SyncChip() {
 
 export function Header() {
   const { setPalette, staffId, lock, requests, kots, go } = usePos()
-  const me = staff.find((s) => s.id === staffId)!
+  // Staff can change under us (an outlet switch loads another team), so never assume a match.
+  const me = staff.find((s) => s.id === staffId) ?? { name: 'Locked', role: '' }
   const alerts = requests.filter((r) => r.status === 'pending').length + kots.filter((k) => k.status === 'ready').length
   return (
     <header className="relative z-20 flex h-16 min-w-0 shrink-0 items-center gap-1.5 border-b border-ink-100 bg-white/85 px-3 backdrop-blur-xl sm:gap-3 sm:px-5" style={{ paddingTop: 'env(safe-area-inset-top)' }}>

@@ -25,6 +25,7 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
     color: 'amber',
     tools: [
       { id: 'sub', name: 'Subscription & plan', desc: 'Upgrade, renew and payments', icon: Crown, screen: 'subscription', isNew: true },
+      { id: 'outlets', name: 'Outlets', desc: 'Add outlets and switch in one click', icon: Building2, screen: 'outlets', isNew: true },
       { id: 'onlinepay', name: 'Online payments', desc: 'Connect Cashfree or Razorpay', icon: Globe, screen: 'payments', isNew: true },
       { id: 'team', name: 'Team & PINs', desc: 'Members, roles and permissions', icon: UserCog, screen: 'staff' },
       { id: 'menuedit', name: 'Menu & categories', desc: 'Items, photos and prices', icon: UtensilsCrossed, screen: 'menu' },

@@ -56,12 +56,13 @@ export const permLabel: Record<Perm, string> = {
 export type Who = Role | Pick<Staff, 'role' | 'perms' | 'screens'>
 
 export const allPerms = all
-export const permsOf = (who: Who): Perm[] => (typeof who === 'string' ? rolePerms[who] : ((who.perms as Perm[] | undefined) ?? rolePerms[who.role]))
-export const screensOf = (who: Who): ScreenId[] | 'all' => (typeof who === 'string' ? roleScreens[who] : ((who.screens as ScreenId[] | 'all' | undefined) ?? roleScreens[who.role]))
+// `who` can briefly be missing (staff reloading after an outlet switch): that person can do nothing.
+export const permsOf = (who: Who | undefined): Perm[] => (!who ? [] : typeof who === 'string' ? (rolePerms[who] ?? []) : ((who.perms as Perm[] | undefined) ?? rolePerms[who.role] ?? []))
+export const screensOf = (who: Who | undefined): ScreenId[] | 'all' => (!who ? [] : typeof who === 'string' ? (roleScreens[who] ?? []) : ((who.screens as ScreenId[] | 'all' | undefined) ?? roleScreens[who.role] ?? []))
 
-export const can = (who: Who, p: Perm) => (typeof who !== 'string' && who.role === 'Owner') || permsOf(who).includes(p)
-export const canSee = (who: Who, s: ScreenId) => {
-  if (typeof who !== 'string' && who.role === 'Owner') return true
+export const can = (who: Who | undefined, p: Perm) => (!!who && typeof who !== 'string' && who.role === 'Owner') || permsOf(who).includes(p)
+export const canSee = (who: Who | undefined, s: ScreenId) => {
+  if (who && typeof who !== 'string' && who.role === 'Owner') return true
   const r = screensOf(who)
   return r === 'all' || r.includes(s)
 }

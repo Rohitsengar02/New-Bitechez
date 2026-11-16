@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { q, one } from '../db.js'
+import { q, one, tx } from '../db.js'
 import { parse, forbidden, notFound } from '../lib/http.js'
 import { requireUser } from '../lib/auth.js'
 import { planById, restaurantGate, accessState, waQuota, settings, bustRestaurant, audit } from '../lib/platform.js'
@@ -15,7 +15,7 @@ export async function bootstrap(userId: string) {
     'SELECT id, name, type, cuisines, seats, address, city, state, pincode, business, setup, status, suspend_reason, plan_id, billing_cycle, trial_ends_at, current_period_end, wa_quota_override, created_at FROM restaurants WHERE id = $1',
     [u.restaurant_id]
   )
-  const outlets = await q('SELECT id, name, area, status, suspend_reason, created_at FROM outlets WHERE restaurant_id = $1 ORDER BY created_at', [u.restaurant_id])
+  const outlets = await q('SELECT id, name, area, address, phone, gstin, status, suspend_reason, created_at FROM outlets WHERE restaurant_id = $1 ORDER BY created_at', [u.restaurant_id])
   const plan = await planById(r!.plan_id)
   const gate = await restaurantGate(r!.id)
   const wa = await getWa(r!.id)
@@ -59,26 +59,98 @@ export default async function meRoutes(app: FastifyInstance) {
     return bootstrap(user.id)
   })
 
+  const OutletBody = {
+    name: z.string().trim().min(2).max(120),
+    area: z.string().trim().max(120),
+    address: z.string().trim().max(300),
+    phone: z.string().trim().max(20),
+    gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z0-9]{13}$/, 'GSTIN should be 15 characters, like 27ABCDE1234F1Z5')
+  }
+
   app.post('/api/me/outlets', async (req) => {
     const user = await requireUser(req)
     if (user.role !== 'owner') throw forbidden('Only the owner can add outlets')
-    const b = parse(z.object({ name: z.string().trim().min(2).max(120), area: z.string().max(120).default('') }), req.body)
+    const b = parse(
+      z.object({
+        name: OutletBody.name,
+        area: OutletBody.area.default(''),
+        address: OutletBody.address.default(''),
+        phone: OutletBody.phone.default(''),
+        gstin: OutletBody.gstin.default(''),
+        copyFrom: z.string().uuid().optional(),
+        copy: z.array(z.enum(['menu', 'tables', 'team', 'printers', 'settings'])).max(5).default([])
+      }),
+      req.body
+    )
     const r = await restaurantGate(user.restaurantId)
     const plan = await planById(r!.plan_id)
     const n = (await one<{ n: number }>('SELECT count(*)::int AS n FROM outlets WHERE restaurant_id = $1', [user.restaurantId]))!.n
     if (plan?.limits.outlets != null && n >= plan.limits.outlets) throw forbidden(`Your ${plan.name} plan allows ${plan.limits.outlets} outlet${plan.limits.outlets === 1 ? '' : 's'}. Upgrade to add more.`, 'plan_limit')
-    await q('INSERT INTO outlets (restaurant_id, name, area) VALUES ($1,$2,$3)', [user.restaurantId, b.name, b.area])
-    await audit(null, { actorType: 'user', actorId: user.id, actorName: user.name, restaurantId: user.restaurantId, action: 'outlet.create', target: b.name, ip: req.ip })
-    return bootstrap(user.id)
+    if (b.copyFrom && !(await one('SELECT 1 FROM outlets WHERE id = $1 AND restaurant_id = $2', [b.copyFrom, user.restaurantId]))) throw notFound('Outlet to copy from not found')
+    const created = await tx(async (c) => {
+      const o = await c.query<{ id: string }>('INSERT INTO outlets (restaurant_id, name, area, address, phone, gstin) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [user.restaurantId, b.name, b.area, b.address, b.phone, b.gstin])
+      const id = o.rows[0].id
+      if (b.copyFrom && b.copy.length) {
+        // A new outlet usually sells the same menu with the same team: start it as a copy, not from zero.
+        const pos = [...(b.copy.includes('menu') ? ['menu', 'categories'] : []), ...(b.copy.includes('tables') ? ['tables', 'floors'] : []), ...(b.copy.includes('printers') ? ['printers'] : [])]
+        await c.query(
+          `INSERT INTO sync_docs (outlet_id, store, coll, doc_id, data, device)
+           SELECT $1, store, coll, doc_id,
+             CASE WHEN coll = 'tables' THEN data || '{"status":"available"}'::jsonb - 'reservedFor'
+                  WHEN store = 'ops' AND coll = 'outlet' THEN data || jsonb_build_object('name', $4::text, 'address', $5::text, 'phone', $6::text, 'gstin', $7::text)
+                  ELSE data END,
+             'copy'
+           FROM sync_docs
+           WHERE outlet_id = $2 AND NOT deleted AND data IS NOT NULL
+             AND ((store = 'pos' AND coll = ANY($3::text[])) OR (store = 'dir' AND coll = 'staff' AND $8) OR (store = 'ops' AND coll = 'outlet' AND $9))`,
+          [id, b.copyFrom, pos, b.name, b.address, b.phone, b.gstin, b.copy.includes('team'), b.copy.includes('settings')]
+        )
+      }
+      return id
+    })
+    await audit(null, { actorType: 'user', actorId: user.id, actorName: user.name, restaurantId: user.restaurantId, action: 'outlet.create', target: b.name, detail: { copyFrom: b.copyFrom ?? null, copy: b.copy }, ip: req.ip })
+    return { ...(await bootstrap(user.id)), created }
   })
 
   app.patch('/api/me/outlets/:id', async (req) => {
     const user = await requireUser(req)
+    if (user.role !== 'owner') throw forbidden('Only the owner can change outlets')
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params)
-    const b = parse(z.object({ name: z.string().trim().min(2).max(120).optional(), area: z.string().max(120).optional() }), req.body)
+    const b = parse(z.object({ name: OutletBody.name.optional(), area: OutletBody.area.optional(), address: OutletBody.address.optional(), phone: OutletBody.phone.optional(), gstin: OutletBody.gstin.optional() }), req.body)
     const o = await one('SELECT id FROM outlets WHERE id = $1 AND restaurant_id = $2', [id, user.restaurantId])
     if (!o) throw notFound('Outlet not found')
-    await q('UPDATE outlets SET name = COALESCE($2, name), area = COALESCE($3, area) WHERE id = $1', [id, b.name ?? null, b.area ?? null])
+    await q('UPDATE outlets SET name = COALESCE($2, name), area = COALESCE($3, area), address = COALESCE($4, address), phone = COALESCE($5, phone), gstin = COALESCE($6, gstin) WHERE id = $1', [id, b.name ?? null, b.area ?? null, b.address ?? null, b.phone ?? null, b.gstin ?? null])
+    await audit(null, { actorType: 'user', actorId: user.id, actorName: user.name, restaurantId: user.restaurantId, action: 'outlet.update', target: id, detail: b, ip: req.ip })
     return bootstrap(user.id)
+  })
+
+  /** How each outlet is doing today (India time), for the owner's Outlets page and switcher. */
+  app.get('/api/me/outlets/stats', async (req) => {
+    const user = await requireUser(req)
+    const ist = new Date(Date.now() + 5.5 * 3600_000)
+    const dayStart = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 5.5 * 3600_000
+    const rows = await q<{ id: string; sales: string; bills: number; open_orders: number; open_value: string; menu_items: number; tables: number; staff: number; last_sync: Date | null; counters: number }>(
+      `SELECT o.id,
+         COALESCE((SELECT sum(x.net) FROM (
+           SELECT (SELECT COALESCE(sum((l->>'unitPrice')::numeric * (l->>'qty')::numeric), 0) FROM jsonb_array_elements(COALESCE(s.data->'lines','[]'::jsonb)) l)
+             * (1 - COALESCE(NULLIF(s.data->>'discountPct','')::numeric, 0) / 100) AS net
+           FROM sync_docs s WHERE s.outlet_id = o.id AND s.store = 'pos' AND s.coll = 'orders' AND NOT s.deleted
+             AND s.data->>'status' = 'paid' AND (s.data->>'paidAt')::bigint >= $2) x), 0) AS sales,
+         (SELECT count(*)::int FROM sync_docs s WHERE s.outlet_id = o.id AND s.store = 'pos' AND s.coll = 'orders' AND NOT s.deleted AND s.data->>'status' = 'paid' AND (s.data->>'paidAt')::bigint >= $2) AS bills,
+         (SELECT count(*)::int FROM sync_docs s WHERE s.outlet_id = o.id AND s.store = 'pos' AND s.coll = 'orders' AND NOT s.deleted AND s.data->>'status' = 'open') AS open_orders,
+         COALESCE((SELECT sum((SELECT COALESCE(sum((l->>'unitPrice')::numeric * (l->>'qty')::numeric), 0) FROM jsonb_array_elements(COALESCE(s.data->'lines','[]'::jsonb)) l))
+           FROM sync_docs s WHERE s.outlet_id = o.id AND s.store = 'pos' AND s.coll = 'orders' AND NOT s.deleted AND s.data->>'status' = 'open'), 0) AS open_value,
+         (SELECT count(*)::int FROM sync_docs s WHERE s.outlet_id = o.id AND s.store = 'pos' AND s.coll = 'menu' AND NOT s.deleted) AS menu_items,
+         (SELECT count(*)::int FROM sync_docs s WHERE s.outlet_id = o.id AND s.store = 'pos' AND s.coll = 'tables' AND NOT s.deleted) AS tables,
+         (SELECT count(*)::int FROM sync_docs s WHERE s.outlet_id = o.id AND s.store = 'dir' AND s.coll = 'staff' AND NOT s.deleted AND COALESCE((s.data->>'active')::boolean, true)) AS staff,
+         (SELECT max(updated_at) FROM sync_docs s WHERE s.outlet_id = o.id AND s.device IS DISTINCT FROM 'server' AND s.device IS DISTINCT FROM 'copy') AS last_sync,
+         (SELECT count(DISTINCT device)::int FROM sync_docs s WHERE s.outlet_id = o.id AND s.updated_at > now() - interval '1 day' AND s.device LIKE 'dev\_%') AS counters
+       FROM outlets o WHERE o.restaurant_id = $1 ORDER BY o.created_at`,
+      [user.restaurantId, dayStart]
+    )
+    return {
+      dayStart,
+      outlets: rows.map((r) => ({ id: r.id, sales: Math.round(Number(r.sales)), bills: r.bills, openOrders: r.open_orders, openValue: Math.round(Number(r.open_value)), menuItems: r.menu_items, tables: r.tables, staff: r.staff, lastSync: r.last_sync?.getTime() ?? null, counters: r.counters }))
+    }
   })
 }

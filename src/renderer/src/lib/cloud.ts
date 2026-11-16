@@ -337,7 +337,9 @@ async function sendWhatsApp() {
 /** Real outlet, no sample data: tables from sign-up, settings from the restaurant profile, the owner as the only staff. */
 function emptyOutlet(a: Account, oid: string) {
   const outlet = a.outlets.find((o) => o.id === oid)
-  const n = Math.max(0, Math.min(200, a.setup.tables || 0))
+  // Tables from sign-up belong to the first outlet. Later outlets start empty, or as a copy of another outlet.
+  const first = a.outlets[0]?.id === oid
+  const n = first ? Math.max(0, Math.min(200, a.setup.tables || 0)) : 0
   const tables: DiningTable[] = Array.from({ length: n }, (_, i) => ({ id: `T${i + 1}`, name: `T${i + 1}`, floor: 'Main hall', seats: 4, status: 'available' }))
   usePos.setState({
     ...posInitial,
@@ -385,9 +387,9 @@ function emptyOutlet(a: Account, oid: string) {
     outlet: {
       ...opsInitial.outlet,
       name: outlet?.name || a.restaurant.name,
-      address: [a.restaurant.address, a.restaurant.city, `${a.restaurant.state} ${a.restaurant.pincode}`.trim()].filter(Boolean).join(', '),
-      phone: `+91 ${a.owner.mobile.slice(0, 5)} ${a.owner.mobile.slice(5)}`,
-      gstin: b.gstRegistered ? b.gstin : '',
+      address: outlet?.address || [first ? a.restaurant.address : outlet?.area, a.restaurant.city, `${a.restaurant.state} ${a.restaurant.pincode}`.trim()].filter(Boolean).join(', '),
+      phone: outlet?.phone || `+91 ${a.owner.mobile.slice(0, 5)} ${a.owner.mobile.slice(5)}`,
+      gstin: outlet?.gstin || (b.gstRegistered ? b.gstin : ''),
       fssai: b.fssai,
       gstRate: b.gstRegistered && b.gstScheme === 'Regular' ? 5 : 0,
       autoAcceptOnline: a.setup.aggregators.length > 0,
@@ -445,12 +447,6 @@ export function startCloud() {
   applyAccount(a)
   setCloudStatusHook(pushQrStatus)
   unsubs = SPECS.map((sp) => sp.store.subscribe(() => schedulePush()))
-  // Switching outlet loads that outlet's data from the server.
-  unsubs.push(
-    usePos.subscribe((s, p) => {
-      if (s.outletId !== p.outletId && s.outletId !== outletId) void switchOutlet(s.outletId, p.outletId)
-    })
-  )
   const onOnline = () => void cycle()
   window.addEventListener('online', onOnline)
   document.addEventListener('visibilitychange', onOnline)
@@ -462,20 +458,56 @@ export function startCloud() {
   void useGateways.getState().load(true)
 }
 
-async function switchOutlet(next: string, prev: string) {
+export const switchingOutlet = { busy: false }
+
+/**
+ * One-click outlet change for the owner. This outlet's last changes go up first (nothing is lost),
+ * then the other outlet's data comes down. The owner stays signed in when they exist in both outlets.
+ */
+export async function changeOutlet(next: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const a = useAccount.getState().account
-  if (!a) return
-  // Save the old outlet's last changes first (its data is still in memory).
-  usePos.setState({ outletId: prev })
-  try {
-    await push()
-  } catch {
-    /* offline: those changes stay unsent */
+  const pos = usePos.getState()
+  if (next === pos.outletId) return { ok: true }
+  if (!a) {
+    usePos.setState({ outletId: next })
+    return { ok: true }
   }
-  stopCloud()
-  ls.set(OWNER_KEY, '')
-  usePos.setState({ outletId: next })
-  await prepareDevice(a)
+  if (!a.outlets.some((o) => o.id === next)) return { ok: false, error: 'That outlet is not part of this restaurant.' }
+  if (switchingOutlet.busy) return { ok: false, error: 'Already switching. One moment.' }
+  if (navigator.onLine === false) return { ok: false, error: 'You are offline. Connect to the internet to switch outlets, so nothing from this outlet is left behind.' }
+  switchingOutlet.busy = true
+  const me = useDirectory.getState().staff.find((m) => m.id === pos.staffId)
+  try {
+    try {
+      if (token && outletId) await push()
+    } catch {
+      return { ok: false, error: 'Could not upload this outlet’s latest bills. Check the internet and try again.' }
+    }
+    stopCloud()
+    ls.set(OWNER_KEY, '')
+    // While the new outlet's team loads, keep the owner in it so the open screens never lose the signed-in person.
+    const keepOwner = me?.role === 'Owner' ? useDirectory.subscribe((d) => { if (!d.staff.some((m) => m.id === me.id)) d.upsert({ ...me, active: true }) }) : () => {}
+    usePos.setState({ outletId: next })
+    try {
+      await prepareDevice(a)
+    } finally {
+      keepOwner()
+    }
+    const dir = useDirectory.getState()
+    if (me?.role === 'Owner') {
+      // The owner belongs to every outlet. A new or copied outlet may not list them yet,
+      // or may list them without a PIN: bring the owner and their PIN along.
+      const same = dir.staff.find((m) => m.id === me.id && m.role === 'Owner') ?? dir.staff.find((m) => m.role === 'Owner' && m.active && m.name === me.name)
+      if (!same) dir.upsert({ ...me, active: true })
+      else if (!same.active || (!same.pinHash && me.pinHash)) dir.upsert({ ...same, active: true, pinHash: same.pinHash || me.pinHash })
+      usePos.setState({ locked: false, staffId: same?.id ?? me.id, screen: pos.screen })
+    } else {
+      usePos.setState({ locked: true, staffId: '' })
+    }
+    return { ok: true }
+  } finally {
+    switchingOutlet.busy = false
+  }
 }
 
 export function stopCloud() {

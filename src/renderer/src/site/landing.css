@@ -1,0 +1,117 @@
+@import '@fontsource/instrument-serif/latin-400.css';
+@import '@fontsource/instrument-serif/latin-400-italic.css';
+
+/* Lenis smooth scroll */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+.lp {
+  --lp-cream: #fbfaf5;
+  --lp-sage: #e6f2ea;
+  --lp-mint: #d8f3e3;
+  --lp-peach: #ffe9d1;
+  font-feature-settings: 'ss01' 1;
+}
+.lp .serif {
+  font-family: 'Instrument Serif', ui-serif, Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.lp .hand {
+  font-family: 'Instrument Serif', ui-serif, Georgia, serif;
+  font-style: italic;
+}
+
+/* Lines of a heading revealed word by word */
+.lp .w {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.12em;
+  margin-bottom: -0.12em;
+}
+.lp .w > span {
+  display: inline-block;
+  will-change: transform;
+}
+
+.lp .preserve-3d {
+  transform-style: preserve-3d;
+}
+.lp .backface-hidden {
+  backface-visibility: hidden;
+}
+
+@keyframes lp-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.lp .marquee {
+  animation: lp-marquee 38s linear infinite;
+}
+.lp .marquee:hover {
+  animation-play-state: paused;
+}
+
+@keyframes lp-float {
+  50% {
+    transform: translateY(-10px);
+  }
+}
+.lp .float {
+  animation: lp-float 6s ease-in-out infinite;
+}
+
+@keyframes lp-sway {
+  50% {
+    transform: rotate(4deg);
+  }
+}
+.lp .sway {
+  transform-origin: bottom center;
+  animation: lp-sway 4.5s ease-in-out infinite;
+}
+
+@keyframes lp-print {
+  0% {
+    transform: translateY(-100%);
+  }
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes lp-scan {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(var(--scan, 120px));
+  }
+}
+.lp .scanline {
+  animation: lp-scan 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp .marquee,
+  .lp .float,
+  .lp .sway,
+  .lp .scanline {
+    animation: none;
+  }
+}

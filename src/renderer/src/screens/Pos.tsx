@@ -11,6 +11,7 @@ import { ItemPhoto } from '@/components/ItemPhoto'
 import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, spring, softSpring, inputCls } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
 import { tableState } from '@/store/pos'
+import { useOps } from '@/store/ops'
 import { useOnlineGateway, payOrderOnline, providerName } from '@/lib/onlinePay'
 import { errMsg } from '@/lib/api'
 
@@ -331,12 +332,15 @@ function FakeQr() {
 
 export function Receipt80({ order }: { order: Order }) {
   const t = totals(order.lines, order.discountPct)
+  // Each outlet prints its own name, address and GSTIN (More tools > Outlets, or Settings).
+  const outlet = useOps((s) => s.outlet)
   return (
     <div id="receipt" className="mx-auto w-full max-w-[300px] rounded-xl bg-white p-4 font-mono text-[11px] leading-relaxed text-ink-800 shadow-inner ring-1 ring-ink-200" style={{ backgroundImage: 'repeating-linear-gradient(0deg, transparent, transparent 23px, #f4f6f5 24px)' }}>
       <div className="text-center">
-        <div className="font-sans text-base font-extrabold">BiteChez</div>
-        <div>Connaught Place, New Delhi</div>
-        <div>GSTIN 07ABCDE1234F1Z5</div>
+        <div className="font-sans text-base font-extrabold">{outlet.name || 'BiteChez'}</div>
+        {outlet.address && <div>{outlet.address}</div>}
+        {outlet.phone && <div>Ph {outlet.phone}</div>}
+        {outlet.gstin && <div>GSTIN {outlet.gstin}</div>}
       </div>
       <div className="my-2 border-t border-dashed border-ink-300" />
       <div className="flex justify-between"><span>Bill {order.billNo}</span><span>{order.tableId ? `Table ${order.tableId}` : order.channel}</span></div>
@@ -356,7 +360,7 @@ export function Receipt80({ order }: { order: Order }) {
       <div className="mt-1 flex justify-between text-[13px] font-bold"><span>TOTAL</span><span>₹{t.total.toFixed(2)}</span></div>
       <div className="mt-1">Paid: {order.payMode}</div>
       <div className="my-2 border-t border-dashed border-ink-300" />
-      <div className="text-center">Thank you! Come hungry again 🧡</div>
+      <div className="text-center">{outlet.billFooter || 'Thank you! Come hungry again 🧡'}</div>
     </div>
   )
 }
