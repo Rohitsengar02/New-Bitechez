@@ -90,7 +90,7 @@ function Nav() {
     })
     return () => ctx.revert()
   }, [])
-  const links: [string, string][] = [['features', 'Features'], ['how', 'How it works'], ['product', 'Product'], ['pricing', 'Pricing'], ['faq', 'FAQ']]
+  const links: [string, string][] = [['video', 'Tour'], ['features', 'Features'], ['how', 'How it works'], ['product', 'Product'], ['pricing', 'Pricing'], ['faq', 'FAQ']]
   return (
     <header ref={ref} data-intro="nav" className="fixed inset-x-0 top-0 z-50 px-3 pt-3 sm:px-5">
       <div className={cn('mx-auto flex h-14 max-w-6xl items-center gap-4 rounded-2xl px-3 transition-[background,box-shadow] duration-300 sm:px-4', solid || open ? 'bg-white/80 shadow-[0_10px_30px_-12px_rgb(11_77_49/0.18)] ring-1 ring-ink-900/5 backdrop-blur-xl' : 'bg-white/40 ring-1 ring-white/60 backdrop-blur-md')}>
@@ -233,8 +233,8 @@ function Hero() {
           <button onClick={() => goTo('/register')} className="group inline-flex h-13 items-center gap-2 rounded-2xl bg-brand-500 px-6 text-[15px] font-bold text-white shadow-(--shadow-glow) transition hover:-translate-y-0.5 hover:bg-brand-600">
             Start {trialDays}-day free trial <ArrowRight size={18} className="transition group-hover:translate-x-1" />
           </button>
-          <button onClick={() => scrollTo('how')} className="inline-flex h-13 items-center gap-2.5 rounded-2xl bg-white px-5 text-[15px] font-bold text-ink-800 shadow-(--shadow-card) ring-1 ring-ink-200 transition hover:-translate-y-0.5 hover:ring-ink-300">
-            <span className="grid size-7 place-items-center rounded-full bg-brand-50 text-brand-600"><Play size={12} className="fill-current" /></span> See how it works
+          <button onClick={() => scrollTo('video')} className="inline-flex h-13 items-center gap-2.5 rounded-2xl bg-white px-5 text-[15px] font-bold text-ink-800 shadow-(--shadow-card) ring-1 ring-ink-200 transition hover:-translate-y-0.5 hover:ring-ink-300">
+            <span className="grid size-7 place-items-center rounded-full bg-brand-50 text-brand-600"><Play size={12} className="fill-current" /></span> Watch the tour
           </button>
         </div>
         <div data-intro="fade" className="mt-7 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[13px] font-semibold text-ink-500">
@@ -299,6 +299,65 @@ function Marquee() {
           </div>
         </div>
       ))}
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- explainer video
+
+// Chapter start times (seconds) in public/landing/explainer.mp4.
+const chapters: [number, string][] = [
+  [4.5, 'Meet BiteChez'], [19.9, 'Dashboard'], [32.3, 'POS billing'], [60.3, 'Tables'], [79.6, 'Kitchen screen'], [101.1, 'QR table ordering'],
+  [121.9, 'Guest requests'], [132.7, 'Swiggy & Zomato'], [140.9, 'WhatsApp automation'], [199.7, 'Loyalty & rewards'], [221.6, 'Menu'],
+  [233.1, 'Inventory'], [250.3, 'Staff & security'], [264.1, 'Shifts & reports'], [277.7, 'AI insights'], [286.9, 'Printers & outlets'], [300.6, 'Plans & free trial']
+]
+
+function Explainer() {
+  const ref = useRef<HTMLElement>(null)
+  const video = useRef<HTMLVideoElement>(null)
+  const [now, setNow] = useState(-1)
+  useRise(ref)
+  const jump = (t: number) => {
+    const v = video.current
+    if (!v) return
+    v.currentTime = t
+    void v.play().catch(() => {})
+  }
+  const active = chapters.reduce((a, c, i) => (now >= c[0] - 0.2 ? i : a), -1)
+  return (
+    <section id="video" ref={ref} className="relative overflow-hidden bg-[linear-gradient(180deg,#ffffff,#f1f8f3)] py-20 sm:py-28">
+      <div className="pointer-events-none absolute inset-0" aria-hidden>
+        <div className="absolute -top-24 -right-24 size-[460px] rounded-full bg-[radial-gradient(closest-side,rgb(49_209_127/0.16),transparent)]" />
+        <div className="absolute bottom-0 -left-24 size-[420px] rounded-full bg-[radial-gradient(closest-side,rgb(255_176_46/0.14),transparent)]" />
+      </div>
+      <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-5 sm:px-8 lg:grid-cols-[1fr_auto] lg:gap-16">
+        <div className="min-w-0">
+          <div data-rise><Eyebrow>Watch the 5 minute tour</Eyebrow></div>
+          <h2 data-rise className="serif mt-4 text-[clamp(36px,5.4vw,64px)] leading-[1] text-ink-900">See BiteChez <em className="text-brand-600">in action</em></h2>
+          <p data-rise className="mt-4 max-w-lg text-lg text-ink-500">Every screen, from the first bill to WhatsApp automation and the day-close report. Tap a chapter to jump straight to it.</p>
+          <div data-rise className="-mx-5 mt-7 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+            {chapters.map(([t, label], i) => (
+              <button key={label} onClick={() => jump(t)} className={cn('inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-sm font-semibold ring-1 transition', i === active ? 'bg-brand-500 text-white ring-brand-500 shadow-[0_10px_24px_-12px_rgb(15_184_102/0.8)]' : 'bg-white text-ink-700 ring-ink-200 hover:ring-brand-300 hover:text-brand-700')}>
+                <span className={cn('tabular text-xs', i === active ? 'text-brand-100' : 'text-ink-400')}>{Math.floor(t / 60)}:{String(Math.floor(t % 60)).padStart(2, '0')}</span> {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div data-rise className="mx-auto w-full max-w-[360px]">
+          <div className="relative rounded-[44px] bg-ink-900 p-2.5 shadow-[0_50px_90px_-40px_rgb(11_77_49/0.55)] ring-1 ring-ink-700">
+            <video
+              ref={video}
+              className="block aspect-[9/16] w-full rounded-[36px] bg-white object-cover"
+              src="/landing/explainer.mp4"
+              poster="/landing/explainer-poster.webp"
+              controls
+              playsInline
+              preload="none"
+              onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
+            />
+          </div>
+        </div>
+      </div>
     </section>
   )
 }
@@ -998,6 +1057,7 @@ export default function Landing() {
       <main>
         <Hero />
         <Marquee />
+        <Explainer />
         <Tools />
         <Statement />
         <How />
