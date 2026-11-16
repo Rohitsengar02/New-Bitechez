@@ -153,6 +153,16 @@ test('v2 features', { skip }, async (t) => {
     assert.equal((await call('PUT', '/api/admin/store/settings', { deliveryFee: 60, freeAbove: 1000, cod: true }, admin)).status, 200)
   })
 
+  await t.test('owner deletes a customer', async () => {
+    const add = await call('POST', '/api/me/guests', { phone: '9811122233', name: 'Gone Guest' }, token)
+    assert.equal(add.status, 200, JSON.stringify(add.body))
+    await call('POST', '/api/me/guests/9811122233/adjust', { kind: 'points', delta: 50 }, token)
+    const del = await call('DELETE', '/api/me/guests/9811122233', null, token)
+    assert.equal(del.status, 200, JSON.stringify(del.body))
+    assert.equal((await call('GET', '/api/me/guests/9811122233', null, token)).status, 404)
+    assert.equal((await call('DELETE', '/api/me/guests/9811122233', null, token)).status, 404)
+  })
+
   await t.test('restaurant orders supplies within the limits', async () => {
     const cat = await call('GET', '/api/store/catalog', null, token)
     assert.ok(cat.body.products.some((p) => p.id === productId))

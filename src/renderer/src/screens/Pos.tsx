@@ -630,7 +630,8 @@ export default function Pos() {
   return (
     <div className="flex h-full gap-3 p-0 lg:p-3">
       {/* categories: sidebar on desktop */}
-      <aside className="card hidden w-52 shrink-0 flex-col p-2 xl:flex">
+      <aside className="card hidden w-52 shrink-0 flex-col overflow-hidden p-2 xl:flex">
+        <div className="scroll-thin -mr-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
         {([{ id: 'all', name: 'All items', emoji: '🍽️' }, { id: 'fav', name: 'Favourites', emoji: '❤️' }, ...categories] as { id: Cat; name: string; emoji: string }[]).map((c) => {
           const count = c.id === 'all' ? menu.length : c.id === 'fav' ? favourites.length : menu.filter((m) => m.category === c.id).length
           const active = cat === c.id && !q
@@ -643,7 +644,8 @@ export default function Pos() {
             </button>
           )
         })}
-        <div className="mt-auto rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 p-3 text-white">
+        </div>
+        <div className="mt-2 shrink-0 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 p-3 text-white">
           <div className="text-xs font-bold opacity-80">Keyboard billing</div>
           <div className="mt-1 space-y-0.5 text-[11px] opacity-90">
             <div><kbd className="font-bold">/</kbd> search · <kbd className="font-bold">Enter</kbd> add</div>

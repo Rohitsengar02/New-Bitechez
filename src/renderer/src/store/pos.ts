@@ -598,7 +598,7 @@ export const usePos = create<PosState>()(
     queueSync('order.kot', { orderId: order.id, kots: newKots })
     get().refreshSync()
     if (d.discountPct) get().log('Discount', `${d.discountPct}% on ${d.tableId ? 'Table ' + d.tableId : '#' + order.no}`)
-    get().toast({ title: `KOT sent to kitchen`, body: `${newKots.length} ticket${newKots.length > 1 ? 's' : ''} · ${d.tableId ? `Table ${d.tableId}` : d.channel}`, tone: 'success' })
+    // The live alert in the corner announces this (components/LiveAlerts.tsx).
   },
 
   prepareBill: () => {
@@ -779,14 +779,14 @@ export const usePos = create<PosState>()(
     }
     const kots: Kot[] = [...byStation].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order.id, label: `${channel} #${no}`, channel, station, items: ls.map((l) => ({ name: l.name, qty: l.qty, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now() }))
     set({ orders: [...s.orders, order], kots: [...s.kots, ...kots], nextNo: no + 1, nextKot })
-    get().toast({ title: `New ${channel} order #${no}`, body: `Auto-accepted · KOT printed`, tone: 'success' })
+    // The live alert in the corner announces this (components/LiveAlerts.tsx).
   }
 ,
   receiveQr: (e) => {
     const s = get()
     if (e.type === 'request') {
       get().addRequest({ table: e.table, type: e.kind, note: e.note, source: 'QR' })
-      get().toast({ title: `Table ${e.table}: ${e.kind.toLowerCase()} request`, body: e.note, tone: 'info' })
+      // The live alert in the corner announces this (components/LiveAlerts.tsx).
       return
     }
     if (e.type === 'feedback') {
@@ -839,7 +839,7 @@ export const usePos = create<PosState>()(
       queueSync('online.order', { platform: e.platform, extId: e.extId, orderId: order.id })
       get().refreshSync()
       get().log('Online order', `${e.platformName} ${e.extId} · ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}`, e.platformName)
-      get().toast({ title: `${e.test ? 'Test order' : 'New order'} from ${e.platformName}`, body: `#${e.extId} · ${lines.reduce((a, l) => a + l.qty, 0)} items · ₹${e.total.toLocaleString('en-IN')}`, tone: 'success' })
+      // The live alert in the corner announces this (components/LiveAlerts.tsx).
       return
     }
     if (e.type === 'payment') {
@@ -890,7 +890,7 @@ export const usePos = create<PosState>()(
     queueSync('qr.order', { ref: e.ref, table: e.table, orderId: order.id })
     get().refreshSync()
     get().log('QR order', `Table ${e.table} · ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}`, e.name || 'Guest')
-    get().toast({ title: `QR order · Table ${e.table}`, body: `${lines.reduce((a, l) => a + l.qty, 0)} items · KOT sent to kitchen`, tone: 'success' })
+    // The live alert in the corner announces this (components/LiveAlerts.tsx).
   }
 }),
     {

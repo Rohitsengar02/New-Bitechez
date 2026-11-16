@@ -93,12 +93,16 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
   const isNew = !menu.some((m) => m.id === item.id)
   const save = async () => {
     if (d.name.trim().length < 2) return setErr('Enter the item name.')
-    if (!d.price || d.price <= 0) return setErr('Enter a price.')
+    const vs = (d.variants ?? []).filter((v) => v.name.trim())
+    if (vs.some((v) => !v.price || v.price <= 0)) return setErr('Give every variation a price.')
+    if (new Set(vs.map((v) => v.name.trim().toLowerCase())).size !== vs.length) return setErr('Two variations have the same name.')
+    if (!vs.length && (!d.price || d.price <= 0)) return setErr('Enter a price.')
     if (!d.category || !categories.some((c) => c.id === d.category)) return setErr('Pick a category, or add one.')
     const code = d.code.trim() || d.name.trim().split(/\s+/).map((w) => w[0]).join('').toUpperCase().slice(0, 4)
     if (menu.some((m) => m.id !== d.id && m.code && m.code === code)) return setErr(`Short code ${code} is used by another item. Pick another one.`)
     if (!(await usePos.getState().requestApproval('menu.edit', `${isNew ? 'Add' : 'Edit'} ${d.name || 'item'} at ${inr(d.price)}`))) return
-    const next = { ...d, name: d.name.trim(), code, hue: d.image ? d.hue : d.hue || hueOf(d.name), variants: d.variants?.filter((v) => v.name.trim()).length ? d.variants.filter((v) => v.name.trim()) : undefined }
+    const adds = (d.addOns ?? []).filter((a) => a.name.trim())
+    const next = { ...d, name: d.name.trim(), code, price: vs.length ? Math.min(...vs.map((v) => v.price)) : d.price, hue: d.image ? d.hue : d.hue || hueOf(d.name), variants: vs.length ? vs.map((v) => ({ ...v, name: v.name.trim() })) : undefined, addOns: adds.length ? adds.map((a) => ({ ...a, name: a.name.trim() })) : undefined }
     if (isNew) addMenuItem(next)
     else updateItem(d.id, next)
     toast({ title: isNew ? 'Item added' : 'Item saved', body: 'Synced to all counters and the QR menu', tone: 'success' })
@@ -124,7 +128,6 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
       if (file.current) file.current.value = ''
     }
   }
-  const variants = d.variants ?? []
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-ink-100 p-4">
@@ -168,7 +171,7 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
           </div>
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Price (₹)"><input className={inputCls} inputMode="numeric" value={d.price || ''} onChange={(e) => setD({ ...d, price: Number(e.target.value.replace(/\D/g, '')) })} placeholder="0" /></Field>
+          <Field label="Price (₹)" hint={d.variants?.length ? 'Set by the variations below' : undefined}><input className={cn(inputCls, !!d.variants?.length && 'bg-ink-50 text-ink-400')} disabled={!!d.variants?.length} inputMode="numeric" value={d.variants?.length ? Math.min(...d.variants.map((v) => v.price || 0)) || '' : d.price || ''} onChange={(e) => setD({ ...d, price: Number(e.target.value.replace(/\D/g, '')) })} placeholder="0" /></Field>
           <Field label="Short code"><input className={cn(inputCls, 'uppercase')} value={d.code} onChange={(e) => setD({ ...d, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) })} placeholder="Auto" /></Field>
           <Field label="Stock"><input className={inputCls} inputMode="numeric" value={d.stock} onChange={(e) => setD({ ...d, stock: Number(e.target.value.replace(/\D/g, '')) })} /></Field>
           <Field label="Prep time (min)"><input className={inputCls} inputMode="numeric" value={d.prepMins} onChange={(e) => setD({ ...d, prepMins: Number(e.target.value.replace(/\D/g, '').slice(0, 3)) })} /></Field>
@@ -188,18 +191,8 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
           <div className="flex items-center justify-between text-sm font-semibold">Available for billing <Toggle on={d.available} onChange={(v) => setD({ ...d, available: v })} /></div>
           <div className="flex items-center justify-between text-sm font-semibold"><span className="flex items-center gap-1.5"><Globe size={14} className="text-ink-400" /> On the guest QR menu</span><Toggle on={d.available} onChange={(v) => setD({ ...d, available: v })} /></div>
         </div>
-        <div>
-          <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold text-ink-500">Sizes or variants (optional)</span><button type="button" onClick={() => setD({ ...d, variants: [...variants, { id: newId('v'), name: variants.length ? '' : 'Half', price: variants.length ? d.price : Math.round(d.price * 0.6) }, ...(variants.length ? [] : [{ id: newId('v'), name: 'Full', price: d.price }])] })} className="flex items-center gap-1 text-xs font-bold text-brand-600"><Plus size={13} /> Add</button></div>
-          <div className="space-y-1.5">
-            {variants.map((v, i) => (
-              <div key={v.id} className="flex items-center gap-2">
-                <input className={cn(inputCls, 'h-9 flex-1')} value={v.name} placeholder="Name" onChange={(e) => setD({ ...d, variants: variants.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
-                <input className={cn(inputCls, 'h-9 w-24')} inputMode="numeric" value={v.price} onChange={(e) => setD({ ...d, variants: variants.map((x, j) => (j === i ? { ...x, price: Number(e.target.value.replace(/\D/g, '')) } : x)) })} />
-                <button type="button" onClick={() => setD({ ...d, variants: variants.filter((_, j) => j !== i) })} className="grid size-8 place-items-center rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Remove variant"><X size={15} /></button>
-              </div>
-            ))}
-          </div>
-        </div>
+        <Variations d={d} setD={setD} />
+        <AddOns d={d} setD={setD} />
         {!isNew && (
           confirmDel ? (
             <div className="flex items-center gap-2 rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700">Delete {d.name}?<Button size="sm" tone="danger" className="ml-auto" onClick={del}>Delete</Button><Button size="sm" onClick={() => setConfirmDel(false)}>Keep</Button></div>
@@ -214,6 +207,86 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
         <Button tone="primary" className="flex-1" disabled={uploading} onClick={save}><Save size={16} /> Save</Button>
       </div>
       <CategoryModal cat={newCat ? 'new' : null} onClose={() => setNewCat(false)} onSaved={(c) => setD((x) => ({ ...x, category: c.id }))} />
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ variations and add-ons
+
+const PRESETS: { label: string; names: string[]; ratio: number[] }[] = [
+  { label: 'Half / Full', names: ['Half', 'Full'], ratio: [0.6, 1] },
+  { label: 'Small / Medium / Large', names: ['Small', 'Medium', 'Large'], ratio: [0.75, 1, 1.3] },
+  { label: 'Regular / Large', names: ['Regular', 'Large'], ratio: [1, 1.35] },
+  { label: 'Veg / Chicken / Mutton', names: ['Veg', 'Chicken', 'Mutton'], ratio: [0.85, 1, 1.25] }
+]
+
+function Variations({ d, setD }: { d: MenuItem; setD: (f: (x: MenuItem) => MenuItem) => void }) {
+  const list = d.variants ?? []
+  const on = list.length > 0
+  const base = d.price || 100
+  const set = (variants: MenuItem['variants']) => setD((x) => ({ ...x, variants: variants?.length ? variants : undefined }))
+  const round5 = (n: number) => Math.max(5, Math.round(n / 5) * 5)
+  return (
+    <div className="rounded-2xl bg-white p-3 ring-1 ring-ink-100">
+      <div className="flex items-center gap-3">
+        <div className="flex-1">
+          <div className="text-sm font-bold">Variations</div>
+          <div className="text-xs text-ink-400">Sizes or portions, each with its own price</div>
+        </div>
+        <Toggle on={on} onChange={(v) => set(v ? [{ id: newId('v'), name: 'Half', price: round5(base * 0.6) }, { id: newId('v'), name: 'Full', price: base }] : undefined)} label="Variations" />
+      </div>
+      <AnimatePresence initial={false}>
+        {on && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+            <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
+              {PRESETS.map((p) => (
+                <button key={p.label} type="button" onClick={() => set(p.names.map((n, i) => ({ id: newId('v'), name: n, price: round5(base * p.ratio[i]) })))} className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold text-ink-600 ring-1 ring-ink-200 hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-200">{p.label}</button>
+              ))}
+            </div>
+            <div className="mt-2.5 space-y-1.5">
+              <div className="grid grid-cols-[1fr_6.5rem_2rem] gap-2 px-1 text-[10.5px] font-bold tracking-wide text-ink-400 uppercase"><span>Name</span><span>Price ₹</span><span /></div>
+              <AnimatePresence initial={false}>
+                {list.map((v, i) => (
+                  <motion.div layout key={v.id} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 20 }} className="grid grid-cols-[1fr_6.5rem_2rem] items-center gap-2">
+                    <input className={cn(inputCls, 'h-9')} value={v.name} placeholder={`Variation ${i + 1}`} onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, name: e.target.value.slice(0, 30) } : x)))} />
+                    <input className={cn(inputCls, 'h-9 tabular')} inputMode="numeric" value={v.price || ''} placeholder="0" onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, price: Number(e.target.value.replace(/\D/g, '').slice(0, 6)) } : x)))} />
+                    <button type="button" onClick={() => set(list.filter((_, j) => j !== i))} className="grid size-8 place-items-center rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Remove variation"><X size={15} /></button>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+            <button type="button" onClick={() => set([...list, { id: newId('v'), name: '', price: base }])} className="mt-2 flex items-center gap-1 text-xs font-bold text-brand-600"><Plus size={13} /> Add variation</button>
+            <p className="mt-2 text-[11px] text-ink-400">The cashier and the guest pick one of these when adding the item. The lowest price shows on the menu.</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function AddOns({ d, setD }: { d: MenuItem; setD: (f: (x: MenuItem) => MenuItem) => void }) {
+  const list = d.addOns ?? []
+  const set = (addOns: MenuItem['addOns']) => setD((x) => ({ ...x, addOns: addOns?.length ? addOns : undefined }))
+  return (
+    <div className="rounded-2xl bg-white p-3 ring-1 ring-ink-100">
+      <div className="flex items-center gap-3">
+        <div className="flex-1">
+          <div className="text-sm font-bold">Add-ons</div>
+          <div className="text-xs text-ink-400">Extras like cheese or raita, added on top</div>
+        </div>
+        <button type="button" onClick={() => set([...list, { id: newId('a'), name: '', price: 0 }])} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-brand-600 hover:bg-brand-50"><Plus size={13} /> Add</button>
+      </div>
+      {list.length > 0 && (
+        <div className="mt-2.5 space-y-1.5">
+          {list.map((a, i) => (
+            <div key={a.id} className="grid grid-cols-[1fr_6.5rem_2rem] items-center gap-2">
+              <input className={cn(inputCls, 'h-9')} value={a.name} placeholder="Extra cheese" onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, name: e.target.value.slice(0, 30) } : x)))} />
+              <input className={cn(inputCls, 'h-9 tabular')} inputMode="numeric" value={a.price || ''} placeholder="Free" onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, price: Number(e.target.value.replace(/\D/g, '').slice(0, 5)) } : x)))} />
+              <button type="button" onClick={() => set(list.filter((_, j) => j !== i))} className="grid size-8 place-items-center rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Remove add-on"><X size={15} /></button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -272,31 +345,28 @@ export default function MenuScreen() {
             </div>
           ) : (
             <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-              <div className="card no-scrollbar flex gap-1 overflow-x-auto p-2 lg:flex-col lg:self-start">
+              <div className="card no-scrollbar flex gap-1.5 overflow-x-auto p-2 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-9rem)] lg:flex-col lg:gap-0.5 lg:self-start lg:overflow-y-auto">
                 {[{ id: 'all' as const, name: 'All items', emoji: '🍽️' } as Category, ...categories].map((c, ci) => {
                   const active = cat === c.id
                   const n = c.id === 'all' ? menu.length : menu.filter((m) => m.category === c.id).length
                   return (
-                    <div key={c.id} className="group relative flex shrink-0 items-center">
+                    <div key={c.id} className="group relative flex shrink-0 items-center rounded-xl ring-1 ring-ink-100 lg:ring-0">
                       <button onClick={() => setCat(c.id)} className={cn('relative flex flex-1 items-center gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-semibold', active ? 'text-brand-800' : 'text-ink-600 hover:bg-ink-50')}>
                         {active && <motion.span layoutId="menu-cat" className="absolute inset-0 rounded-xl bg-brand-50 ring-1 ring-brand-100" />}
                         <span className="relative">{c.emoji}</span>
-                        <span className="relative flex-1 whitespace-nowrap">{c.name}</span>
-                        <span className="relative text-xs text-ink-300 tabular">{n}</span>
+                        <span className="relative min-w-0 flex-1 truncate whitespace-nowrap">{c.name}</span>
+                        <span className="relative w-5 text-right text-xs text-ink-300 tabular">{n}</span>
                       </button>
                       {c.id !== 'all' && (
-                        <span className="hidden items-center gap-0.5 pr-1 lg:flex lg:opacity-0 lg:group-hover:opacity-100">
-                          <button onClick={() => move(c, -1)} disabled={ci === 1} className="grid size-6 place-items-center rounded-md text-ink-400 hover:bg-ink-100 disabled:opacity-30" aria-label="Move up"><ArrowUp size={12} /></button>
-                          <button onClick={() => move(c, 1)} disabled={ci === categories.length} className="grid size-6 place-items-center rounded-md text-ink-400 hover:bg-ink-100 disabled:opacity-30" aria-label="Move down"><ArrowDown size={12} /></button>
-                          <button onClick={() => setEditCat(c)} className="grid size-6 place-items-center rounded-md text-ink-400 hover:bg-ink-100" aria-label={`Edit ${c.name}`}><Pencil size={12} /></button>
+                        <span className="flex items-center gap-0.5 pr-1">
+                          <button onClick={() => move(c, -1)} disabled={ci === 1} className="hidden size-7 place-items-center rounded-md text-ink-400 hover:bg-ink-100 disabled:opacity-30 lg:grid" aria-label="Move up"><ArrowUp size={12} /></button>
+                          <button onClick={() => move(c, 1)} disabled={ci === categories.length} className="hidden size-7 place-items-center rounded-md text-ink-400 hover:bg-ink-100 disabled:opacity-30 lg:grid" aria-label="Move down"><ArrowDown size={12} /></button>
+                          <button onClick={() => setEditCat(c)} className="grid size-7 place-items-center rounded-md text-ink-400 hover:bg-brand-50 hover:text-brand-700" aria-label={`Edit ${c.name}`}><Pencil size={13} /></button>
                         </span>
                       )}
                     </div>
                   )
                 })}
-                {cat !== 'all' && (
-                  <button onClick={() => setEditCat(categories.find((c) => c.id === cat) ?? null)} className="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] font-semibold text-ink-500 hover:bg-ink-50 lg:hidden"><Pencil size={13} /> Edit</button>
-                )}
                 <button onClick={() => setEditCat('new')} className="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] font-bold text-brand-600 hover:bg-brand-50"><Plus size={14} /> New category</button>
               </div>
 

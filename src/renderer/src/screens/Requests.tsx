@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { useAccount } from '@/store/account'
+import { useDirectory } from '@/store/directory'
 import { AnimatePresence, motion } from 'motion/react'
-import { ConciergeBell, GlassWater, Receipt, LifeBuoy, Sparkles, QrCode, Smartphone, Check, UserPlus, Timer, Plus, Trophy } from 'lucide-react'
+import { ConciergeBell, GlassWater, Receipt, LifeBuoy, Sparkles, QrCode, Smartphone, Check, UserPlus, Timer, Plus, Trophy, Hand, RotateCcw, Printer, UserMinus } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import type { RequestType, RequestStatus } from '@/data/seed2'
 import { staff } from '@/data/seed'
-import { Page, Segmented, Badge, Button, Avatar, Empty, SectionTitle, softSpring } from '@/components/ui'
+import { Page, Segmented, Badge, Button, Avatar, Empty, SectionTitle, softSpring, Modal, Field, inputCls } from '@/components/ui'
 import { ago, mins, cn } from '@/lib/format'
 import { useNow } from '@/lib/useNow'
 
@@ -17,7 +19,7 @@ const typeMeta: Record<RequestType, { icon: typeof ConciergeBell; color: string;
 }
 
 export default function Requests() {
-  const { requests, setRequest, addRequest, toast } = usePos()
+  const { requests, setRequest, toast } = usePos()
   // Average minutes from request to done, per staff member, for today.
   const speed = (() => {
     const t0 = new Date().setHours(0, 0, 0, 0)
@@ -28,15 +30,13 @@ export default function Requests() {
   const [status, setStatus] = useState<RequestStatus | 'all'>('pending')
   const now = useNow(15000)
   const list = requests.filter((r) => status === 'all' || r.status === status).sort((a, b) => b.createdAt - a.createdAt)
-  const captains = staff.filter((s) => s.role === 'Captain' || s.role === 'Manager')
-
-  const simulate = () => {
-    const types: RequestType[] = ['Service', 'Refill', 'Bill', 'Assistance', 'Special']
-    const type = types[Math.floor(Math.random() * types.length)]
-    const table = ['T2', 'T4', 'T9', 'F5', 'R1'][Math.floor(Math.random() * 5)]
-    addRequest({ table, type, note: { Service: 'Need napkins', Refill: 'Water please', Bill: 'Ready to pay', Assistance: 'Question about allergens', Special: 'Anniversary surprise' }[type], source: 'QR' })
-    toast({ title: `New ${type.toLowerCase()} request`, body: `Table ${table} via QR`, tone: 'info' })
-  }
+  const account = useAccount((s) => s.account)
+  const dir = useDirectory((s) => s.staff)
+  const team = (account ? dir.filter((m) => m.active) : staff).filter((m) => m.role !== 'Chef')
+  const { staffId, orders, print } = usePos()
+  const me = (account ? dir : staff).find((m) => m.id === staffId)
+  const [adding, setAdding] = useState(false)
+  const done = (id: string, table: string) => (setRequest(id, 'done', me?.name), toast({ title: `Table ${table}: request done`, tone: 'success' }))
 
   return (
     <Page
@@ -48,7 +48,7 @@ export default function Requests() {
             { value: 'done', label: 'Done', count: requests.filter((r) => r.status === 'done').length },
             { value: 'all', label: 'All' }
           ]} />}
-      actions={<Button tone="primary" onClick={simulate}><Plus size={16} /> Simulate QR request</Button>}
+      actions={<Button tone="primary" onClick={() => setAdding(true)}><Plus size={16} /> Add request</Button>}
     >
       <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
         {(Object.keys(typeMeta) as RequestType[]).map((t, i) => {
@@ -90,21 +90,31 @@ export default function Requests() {
                         </div>
                       </div>
                     </div>
-                    {r.status !== 'done' && (
-                      <div className="mt-3 flex gap-2">
-                        {r.status === 'pending' ? (
-                          <div className="flex flex-1 gap-1.5">
-                            {captains.map((c) => (
-                              <Button key={c.id} size="sm" tone="secondary" className="flex-1" onClick={() => setRequest(r.id, 'in-progress', c.name)}>
-                                <UserPlus size={13} /> {c.name.split(' ')[0]}
-                              </Button>
-                            ))}
-                          </div>
-                        ) : (
-                          <Button size="sm" tone="primary" className="flex-1" onClick={() => setRequest(r.id, 'done')}><Check size={14} /> Mark done</Button>
-                        )}
-                      </div>
-                    )}
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {r.status === 'pending' && (
+                        <>
+                          {me && <Button size="sm" tone="secondary" className="flex-1" onClick={() => setRequest(r.id, 'in-progress', me.name)}><Hand size={13} /> I'll take it</Button>}
+                          <label className="relative flex-1">
+                            <span className="sr-only">Assign to</span>
+                            <select value="" onChange={(e) => e.target.value && setRequest(r.id, 'in-progress', e.target.value)} className="h-8 w-full appearance-none rounded-lg bg-white pr-2 pl-7 text-xs font-semibold text-ink-700 ring-1 ring-ink-200">
+                              <option value="">Assign…</option>
+                              {team.map((c) => <option key={c.id} value={c.name}>{c.name} · {c.role}</option>)}
+                            </select>
+                            <UserPlus size={13} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-400" />
+                          </label>
+                        </>
+                      )}
+                      {r.status === 'in-progress' && <Button size="sm" tone="secondary" onClick={() => setRequest(r.id, 'pending', '')}><UserMinus size={13} /> Unassign</Button>}
+                      {r.type === 'Bill' && r.status !== 'done' && (() => {
+                        const o = orders.find((x) => x.status === 'open' && x.tableId === r.table)
+                        return o ? <Button size="sm" tone="secondary" onClick={() => print({ kind: 'bill', orderId: o.id, order: o })}><Printer size={13} /> Print bill</Button> : null
+                      })()}
+                      {r.status !== 'done' ? (
+                        <Button size="sm" tone="primary" className="flex-1" onClick={() => done(r.id, r.table)}><Check size={14} /> Done</Button>
+                      ) : (
+                        <Button size="sm" tone="secondary" className="ml-auto" onClick={() => setRequest(r.id, 'pending')}><RotateCcw size={13} /> Reopen</Button>
+                      )}
+                    </div>
                   </motion.div>
                 )
               })}
@@ -134,6 +144,40 @@ export default function Requests() {
           <p className="mt-2 rounded-xl bg-ink-50 p-2.5 text-[11.5px] text-ink-500">Requests waiting over 5 minutes are outlined in red and pushed to every captain phone.</p>
         </div>
       </div>
+      <AddRequest open={adding} onClose={() => setAdding(false)} />
     </Page>
+  )
+}
+
+function AddRequest({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { addRequest, tables } = usePos()
+  const [table, setTable] = useState('')
+  const [type, setType] = useState<RequestType>('Service')
+  const [note, setNote] = useState('')
+  const save = () => {
+    if (!table) return
+    addRequest({ table, type, note: note.trim() || type, source: 'Captain' })
+    setNote('')
+    onClose()
+  }
+  return (
+    <Modal open={open} onClose={onClose} title="Add a table request" footer={<Button tone="primary" disabled={!table} onClick={save}><Plus size={16} /> Add request</Button>}>
+      <div className="space-y-3">
+        <Field label="Table">
+          <select className={inputCls} value={table} onChange={(e) => setTable(e.target.value)}>
+            <option value="">Pick a table</option>
+            {tables.map((t) => <option key={t.id} value={t.id}>{t.id}</option>)}
+          </select>
+        </Field>
+        <Field label="Type" group>
+          <div className="flex flex-wrap gap-1.5">
+            {(Object.keys(typeMeta) as RequestType[]).map((t) => (
+              <button key={t} type="button" onClick={() => setType(t)} className={cn('rounded-full px-3 py-1.5 text-xs font-bold ring-1', type === t ? 'bg-brand-50 text-brand-700 ring-brand-200' : 'text-ink-500 ring-ink-200')}>{t}</button>
+            ))}
+          </div>
+        </Field>
+        <Field label="Note"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value.slice(0, 140))} placeholder="Water for 4, extra napkins…" /></Field>
+      </div>
+    </Modal>
   )
 }

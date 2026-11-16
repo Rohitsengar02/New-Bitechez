@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Users, UserPlus, Repeat, Crown, IndianRupee, Search, Phone, Gift, MessageCircle, Cake, Star, X, Heart, CalendarClock, Stamp, Coins, Plus, Minus,
-  Download, KeyRound, Settings2, Ticket, Receipt, Loader2, RefreshCw, Pencil, Check, Gamepad2
+  Download, KeyRound, Settings2, Ticket, Receipt, Loader2, RefreshCw, Pencil, Check, Gamepad2, Trash2
 } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { useAccount } from '@/store/account'
@@ -65,6 +65,7 @@ function Profile({ phone, onClose, onChanged }: { phone: string; onClose: () => 
   const [edit, setEdit] = useState(false)
   const [form, setForm] = useState({ name: '', birthday: '', note: '' })
   const [tab, setTab] = useState<'bills' | 'history' | 'gifts'>('bills')
+  const [delAsk, setDelAsk] = useState(false)
 
   const load = useCallback(() => {
     if (!token) return
@@ -209,6 +210,32 @@ function Profile({ phone, onClose, onChanged }: { phone: string; onClose: () => 
       <div className="grid grid-cols-2 gap-2 border-t border-ink-100 p-4">
         <Button tone="soft" onClick={() => window.open(`https://wa.me/91${g.phone}?text=${encodeURIComponent(`Hi ${g.name.split(' ')[0] || ''}, you have ${g.points} points and ${g.stamps} of ${rules.stampsForGift} stamps with us. See you soon!`)}`, '_blank')}><MessageCircle size={16} /> WhatsApp</Button>
         <Button disabled={!g.has_pin || !!busy} onClick={() => act('pin', () => api('POST', `/api/me/guests/${phone}/reset-pin`, { token }), 'PIN reset. The guest sets a new one on the QR page.')}><KeyRound size={16} /> Reset PIN</Button>
+        <AnimatePresence initial={false} mode="wait">
+          {delAsk ? (
+            <motion.div key="ask" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="col-span-2 rounded-xl bg-rose-50 p-3 ring-1 ring-rose-100">
+              <div className="text-sm font-bold text-rose-800">Delete {g.name || 'this customer'}?</div>
+              <p className="mt-0.5 text-xs text-rose-700">Their {g.points} points, {g.stamps} stamps, gifts and saved bills are removed. Your sales reports stay the same. This cannot be undone.</p>
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" onClick={() => setDelAsk(false)} className="flex-1">Keep</Button>
+                <Button size="sm" tone="danger" className="flex-1" disabled={!!busy} onClick={async () => {
+                  setBusy('del')
+                  try {
+                    await api('DELETE', `/api/me/guests/${phone}`, { token })
+                    toast({ title: `${g.name || 'Customer'} deleted`, tone: 'info' })
+                    onChanged()
+                    onClose()
+                  } catch (e) {
+                    toast({ title: 'Could not delete', body: e instanceof ApiError ? e.message : 'Check the connection and try again', tone: 'warn' })
+                  } finally {
+                    setBusy('')
+                  }
+                }}>{busy === 'del' ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Delete</Button>
+              </div>
+            </motion.div>
+          ) : (
+            <motion.button key="btn" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDelAsk(true)} className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-semibold text-ink-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={13} /> Delete customer</motion.button>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   )

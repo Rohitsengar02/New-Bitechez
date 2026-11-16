@@ -405,6 +405,22 @@ export default async function loyaltyRoutes(app: FastifyInstance) {
   })
 
   /** Clears the guest's PIN so they can set a new one on their next scan. */
+  // Owner or manager removes a customer: their card, points, stamps, rewards, saved bills and game points.
+  // Sales records on the POS stay as they are.
+  app.delete('/api/me/guests/:phone', async (req) => {
+    const user = await requireUser(req)
+    if (user.role !== 'owner' && user.role !== 'manager') throw forbidden('Only the owner or a manager can delete customers')
+    const { phone } = parse(Ph, req.params)
+    const gone = await tx(async (c) => {
+      const r = await c.query('DELETE FROM guests WHERE restaurant_id = $1 AND phone = $2 RETURNING phone', [user.restaurantId, phone])
+      if (!r.rowCount) return false
+      for (const t of ['guest_ledger', 'guest_rewards', 'guest_bills', 'game_wallets']) await c.query(`DELETE FROM ${t} WHERE restaurant_id = $1 AND phone = $2`, [user.restaurantId, phone])
+      return true
+    })
+    if (!gone) throw notFound('Customer not found')
+    return { ok: true }
+  })
+
   app.post('/api/me/guests/:phone/reset-pin', async (req) => {
     const user = await requireUser(req)
     const { phone } = parse(Ph, req.params)

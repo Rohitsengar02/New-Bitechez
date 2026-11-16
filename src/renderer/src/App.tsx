@@ -30,6 +30,7 @@ const Drawer = lazy(() => import('@/screens/Drawer'))
 const Settings = lazy(() => import('@/screens/Settings'))
 const Ai = lazy(() => import('@/screens/Ai'))
 import { ApprovalModal, PrintArea, AutoPrint } from '@/components/Global'
+import { LiveAlerts } from '@/components/LiveAlerts'
 import { listenQr, publishStatus, publishMenu, type QrStage } from '@/lib/qr'
 import { startAutomations } from '@/store/automations'
 import { canSee } from '@/lib/roles'
@@ -160,6 +161,7 @@ export default function App() {
       <BottomBar />
       <CommandPalette />
       <Toasts />
+      <LiveAlerts />
       <PinLock />
       <AccountGate />
       <ApprovalModal />
