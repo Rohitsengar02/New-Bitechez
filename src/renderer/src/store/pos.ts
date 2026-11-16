@@ -379,6 +379,7 @@ interface PosState {
   // menu
   updateItem: (id: string, p: Partial<MenuItem>) => void
   addMenuItem: (item: MenuItem) => void
+  importMenu: (newCats: Category[], adds: MenuItem[], updates: { id: string; patch: Partial<MenuItem> }[]) => void
   removeMenuItem: (id: string) => void
   upsertCategory: (c: Category) => void
   removeCategory: (id: string) => void
@@ -697,6 +698,19 @@ export const usePos = create<PosState>()(
   addMenuItem: (item) => {
     set((s) => ({ menu: [...s.menu, item] }))
     get().log('Menu item added', `${item.name} at ₹${item.price}`)
+  },
+  importMenu: (newCats, adds, updates) => {
+    const patch = new Map(updates.map((u) => [u.id, u.patch]))
+    set((s) => {
+      let sort = Math.max(0, ...s.categories.map((x) => x.sort ?? 0))
+      return {
+        categories: [...s.categories, ...newCats.map((c) => ({ ...c, sort: c.sort ?? ++sort }))],
+        menu: [...s.menu.map((m) => (patch.has(m.id) ? { ...m, ...patch.get(m.id) } : m)), ...adds]
+      }
+    })
+    get().log('Menu imported', `${adds.length} added, ${updates.length} updated${newCats.length ? `, ${newCats.length} new ${newCats.length === 1 ? 'category' : 'categories'}` : ''}`)
+    for (const u of updates) queueSync('menu.update', { id: u.id, ...u.patch })
+    if (updates.length) get().refreshSync()
   },
   removeMenuItem: (id) => {
     const old = get().menu.find((m) => m.id === id)

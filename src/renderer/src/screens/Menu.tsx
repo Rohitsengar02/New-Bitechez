@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown, Images } from 'lucide-react'
+import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown, Images, Upload } from 'lucide-react'
 import { usePos, newId, sortedCategories } from '@/store/pos'
 import type { MenuItem, CategoryId, Category, Station } from '@/data/seed'
 import { Page, StatCard, Badge, Button, Toggle, VegDot, Drawer, Field, inputCls, Segmented, Modal, Empty } from '@/components/ui'
 import { ItemPhoto } from '@/components/ItemPhoto'
+import { MenuImport } from '@/components/MenuImport'
 import { uploadMenuPhoto } from '@/lib/media'
 import { apiBase } from '@/lib/api'
 import { MediaPicker } from '@/components/MediaLibrary'
@@ -83,7 +84,7 @@ function CategoryModal({ cat, onClose, onSaved }: { cat: Category | 'new' | null
 
 // ------------------------------------------------------------------ item editor
 
-function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
+function Editor({ item, onClose, onImport }: { item: MenuItem; onClose: () => void; onImport?: () => void }) {
   const { updateItem, addMenuItem, removeMenuItem, menu, toast } = usePos()
   const categories = sortedCategories(usePos((s) => s.categories))
   const [d, setD] = useState(item)
@@ -141,6 +142,12 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
         <button onClick={onClose} className="grid size-8 place-items-center rounded-lg text-ink-400 hover:bg-ink-100" aria-label="Close"><X size={17} /></button>
       </div>
       <div className="scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        {isNew && onImport && (
+          <button onClick={onImport} className="flex w-full items-center gap-3 rounded-2xl bg-brand-50 px-3 py-2.5 text-left ring-1 ring-brand-100 transition hover:bg-brand-100/70">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white text-brand-600 ring-1 ring-brand-100"><Upload size={17} /></span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-brand-800">Adding many dishes?</span><span className="block text-xs text-brand-700/80">Import your whole menu from Excel, CSV or text</span></span>
+          </button>
+        )}
         <div>
           <span className="mb-1 block text-xs font-semibold text-ink-500">Photo (optional)</span>
           <div
@@ -310,6 +317,7 @@ export default function MenuScreen() {
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<MenuItem | null>(null)
   const [editCat, setEditCat] = useState<Category | 'new' | null>(null)
+  const [importing, setImporting] = useState(false)
   const wide = useMedia('(min-width: 1280px)')
   useEffect(() => {
     if (cat !== 'all' && !categories.some((c) => c.id === cat)) setCat('all')
@@ -336,6 +344,7 @@ export default function MenuScreen() {
           toolbar={<div className="relative w-full sm:w-80"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items or codes" className={cn(inputCls, 'pl-9')} /></div>}
           actions={
             <>
+              <Button aria-label="Import menu" onClick={() => setImporting(true)}><Upload size={16} /> <span className="hidden sm:inline">Import</span></Button>
               <Button onClick={() => setEditCat('new')}><FolderPlus size={16} /> <span className="hidden sm:inline">Add category</span></Button>
               <Button tone="primary" onClick={() => (categories.length ? setEdit(blank()) : setEditCat('new'))}><Plus size={16} /> Add item</Button>
             </>
@@ -351,7 +360,7 @@ export default function MenuScreen() {
 
           {!categories.length ? (
             <div className="card">
-              <Empty icon={<Shapes size={26} />} title="Start with your categories" body="Add categories like Starters, Main Course or Beverages, then add items with photos and prices." action={<Button tone="primary" onClick={() => setEditCat('new')}><FolderPlus size={16} /> Add first category</Button>} />
+              <Empty icon={<Shapes size={26} />} title="Start with your categories" body="Add categories like Starters, Main Course or Beverages, then add items with photos and prices." action={<div className="flex flex-wrap justify-center gap-2"><Button tone="primary" onClick={() => setEditCat('new')}><FolderPlus size={16} /> Add first category</Button><Button onClick={() => setImporting(true)}><Upload size={16} /> Import from Excel or CSV</Button></div>} />
             </div>
           ) : (
             <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
@@ -420,14 +429,15 @@ export default function MenuScreen() {
         <AnimatePresence>
           {edit && (
             <motion.aside initial={{ width: 0, opacity: 0 }} animate={{ width: 400, opacity: 1 }} exit={{ width: 0, opacity: 0 }} className="shrink-0 overflow-hidden py-5 pr-5">
-              <div className="card h-full w-[380px] overflow-hidden bg-ink-50"><Editor item={edit} onClose={() => setEdit(null)} /></div>
+              <div className="card h-full w-[380px] overflow-hidden bg-ink-50"><Editor item={edit} onClose={() => setEdit(null)} onImport={() => { setEdit(null); setImporting(true) }} /></div>
             </motion.aside>
           )}
         </AnimatePresence>
       ) : (
-        <Drawer open={!!edit} onClose={() => setEdit(null)}>{edit && <Editor item={edit} onClose={() => setEdit(null)} />}</Drawer>
+        <Drawer open={!!edit} onClose={() => setEdit(null)}>{edit && <Editor item={edit} onClose={() => setEdit(null)} onImport={() => { setEdit(null); setImporting(true) }} />}</Drawer>
       )}
       <CategoryModal cat={editCat} onClose={() => setEditCat(null)} />
+      <MenuImport open={importing} onClose={() => setImporting(false)} />
     </div>
   )
 }
