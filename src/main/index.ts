@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { openDb, kvGet, kvSet, kvDel, outboxAdd, outboxPending, auditAppend, auditVerify } from './db'
 import { startLanServer, setMenu, setStatus, lanAddress, LAN_PORT } from './lan'
 import { registerPrinterIpc, attachDeviceChooser } from './printers'
+import { registerSerialIpc, releaseAllSerial } from './serial'
 import { loadPrefs, claimSingleInstance, windowBounds, attachWindow, initDesktop } from './desktop'
 
 let win: BrowserWindow | null = null
@@ -76,6 +77,8 @@ else app.whenReady().then(() => {
   openDb()
   registerIpc()
   registerPrinterIpc(() => win)
+  registerSerialIpc()
+  app.on('before-quit', () => void releaseAllSerial())
   initDesktop(() => win)
   createWindow()
   startLanServer(join(__dirname, '../renderer'), (e) => win?.webContents.send('qr:event', e))

@@ -1,7 +1,7 @@
 {
   "name": "bitechez-pos",
   "productName": "BiteChez POS",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "BiteChez: offline-first restaurant POS",
   "private": true,
   "main": "./out/main/index.js",
@@ -29,6 +29,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "recharts": "^3.10.1",
+    "serialport": "^12.0.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -61,7 +62,9 @@
       "package.json"
     ],
     "asarUnpack": [
-      "node_modules/better-sqlite3-multiple-ciphers/**"
+      "node_modules/better-sqlite3-multiple-ciphers/**",
+      "node_modules/@serialport/**",
+      "node_modules/serialport/**"
     ],
     "win": {
       "icon": "build/icon.ico",

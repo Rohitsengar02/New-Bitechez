@@ -2,18 +2,22 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Printer as PrinterIcon, Wifi, Usb, Bluetooth, CheckCircle2, AlertTriangle, Radar, FileText, Plus, Trash2, Monitor, Globe, Loader2,
-  Settings2, RefreshCw, Receipt, ChefHat, Banknote, Info, Search
+  Settings2, RefreshCw, Receipt, ChefHat, Banknote, Info, Search, Cable, LayoutTemplate, Upload, Star
 } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { Page, StatCard, Badge, Button, Toggle, Modal, Field, inputCls } from '@/components/ui'
 import { cn } from '@/lib/format'
 import { bridge, isDesktop, type DevicePick } from '@/lib/platform'
-import { usePrinters, newPrinter, support, testPrint, openDrawer, pickBluetooth, pickUsb, type PrinterCfg, type PrinterKind } from '@/lib/printing'
-import { previewLines, billBytes } from '@/lib/escpos'
+import {
+  usePrinters, newPrinter, support, testPrint, openDrawer, pickBluetooth, pickUsb, serialStatus, colsOf, previewImage, useReceipt, BAUD_RATES, defaultSerial,
+  type PrinterCfg, type PrinterKind
+} from '@/lib/printing'
+import { colsFor, makeLogo, type BillStyle, type ReceiptTemplate } from '@/lib/escpos'
 import { useOps } from '@/store/ops'
 
 const STATIONS = ['Main', 'Tandoor', 'Bar', 'Dessert']
 const kindMeta: Record<PrinterKind, { label: string; icon: typeof Wifi; desc: string }> = {
+  serial: { label: 'Built-in / COM', icon: Cable, desc: 'POS printer on COM3, COM4…' },
   lan: { label: 'Wi-Fi / LAN', icon: Wifi, desc: 'Network printer on port 9100' },
   bluetooth: { label: 'Bluetooth', icon: Bluetooth, desc: 'Portable and Bluetooth printers' },
   usb: { label: 'USB', icon: Usb, desc: 'Cable printer, no driver needed' },
@@ -31,12 +35,14 @@ export default function Printers() {
   const [edit, setEdit] = useState<PrinterCfg | null>(null)
   const [manual, setManual] = useState(false)
   const [picker, setPicker] = useState<DevicePick | null>(null)
+  const [serialAdd, setSerialAdd] = useState(false)
+  const [tplOpen, setTplOpen] = useState(false)
   const toast = usePos((s) => s.toast)
 
   // The desktop app's own chooser for Bluetooth and USB devices.
   useEffect(() => bridge?.printers?.onDevices((d) => setPicker(d)), [])
 
-  const known = useMemo(() => new Set(printers.map((p) => p.host ?? p.deviceName ?? p.deviceId ?? '')), [printers])
+  const known = useMemo(() => new Set(printers.map((p) => p.comPath ?? p.host ?? p.deviceName ?? p.deviceId ?? '')), [printers])
 
   const scan = async () => {
     setScanning(true)
@@ -45,10 +51,11 @@ export default function Printers() {
     const list: Found[] = []
     try {
       if (bridge?.printers) {
-        const [lan, sys] = await Promise.all([bridge.printers.scan(), bridge.printers.system()])
+        const [lan, sys, com] = await Promise.all([bridge.printers.scan(), bridge.printers.system(), bridge.printers.serialList?.().catch(() => []) ?? []])
+        for (const c of com) list.push({ key: 'com' + c.path, kind: 'serial', name: `Built-in printer ${c.path}`, detail: [c.path, c.chip || c.manufacturer].filter(Boolean).join(' · '), data: { comPath: c.path } })
         for (const f of lan.found) list.push({ key: 'lan' + f.host, kind: 'lan', name: `Network printer ${f.host.split('.').pop()}`, detail: `${f.host}:${f.port}`, data: { host: f.host, port: f.port } })
         for (const s of sys) list.push({ key: 'sys' + s.name, kind: 'system', name: s.displayName, detail: s.isDefault ? 'Installed · default' : 'Installed', data: { deviceName: s.name } })
-        setScanNote(`Checked ${lan.subnets.map((s) => s + '.x').join(', ') || 'no network'} and printers installed on this computer.`)
+        setScanNote(`Checked ${lan.subnets.map((s) => s + '.x').join(', ') || 'no network'}, COM ports and printers installed on this computer.`)
       } else {
         setScanNote('Browsers cannot search the network. Use Bluetooth or USB below, or the BiteChez desktop app for Wi-Fi and LAN printers.')
       }
@@ -127,7 +134,7 @@ export default function Printers() {
                 <div className="grid gap-2 sm:grid-cols-2">
                   {found.map((f, i) => {
                     const M = kindMeta[f.kind]
-                    const added = known.has(f.data.host ?? f.data.deviceName ?? '')
+                    const added = known.has(f.data.comPath ?? f.data.host ?? f.data.deviceName ?? '')
                     return (
                       <motion.div key={f.key} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="flex items-center gap-3 rounded-xl p-3 ring-1 ring-ink-100">
                         <span className="grid size-9 place-items-center rounded-lg bg-ink-50 text-ink-600"><M.icon size={17} /></span>
@@ -163,6 +170,7 @@ export default function Printers() {
           <div className="card p-4">
             <div className="mb-3 font-bold">Connect a printer</div>
             <div className="grid grid-cols-2 gap-2">
+              {isDesktop && <ConnectTile kind="serial" ok={support.serial} onClick={() => setSerialAdd(true)} />}
               <ConnectTile kind="bluetooth" ok={support.bluetooth} onClick={addBluetooth} />
               <ConnectTile kind="usb" ok={support.usb} onClick={addUsb} />
               <ConnectTile kind="lan" ok={support.lan} onClick={() => (support.lan ? scan() : setManual(true))} />
@@ -172,10 +180,19 @@ export default function Printers() {
               <p className="mt-3 flex gap-2 rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800"><Info size={14} className="mt-0.5 shrink-0" /> Wi-Fi, LAN and installed printers need the BiteChez desktop app. Bluetooth and USB work here in Chrome.</p>
             )}
           </div>
+          <button onClick={() => setTplOpen(true)} className="card flex w-full items-center gap-3 p-4 text-left transition hover:ring-2 hover:ring-brand-200">
+            <span className="grid size-10 place-items-center rounded-xl bg-saffron-50 text-saffron-600"><LayoutTemplate size={19} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold">Bill and KOT template</span>
+              <span className="block text-xs text-ink-400">Style, logo, Hindi, what the bill shows</span>
+            </span>
+            <Settings2 size={16} className="text-ink-400" />
+          </button>
           <Routing printers={printers} />
           <div className="card p-4 text-xs leading-relaxed text-ink-500">
             <div className="mb-1 text-sm font-bold text-ink-800">Tips</div>
             <ul className="list-disc space-y-1 pl-4">
+              <li>Built-in printer: only one program can use a COM port. Close any other POS software before printing from BiteChez.</li>
               <li>Wi-Fi and LAN printers: give the printer a fixed IP in your router so it is found the same way every day.</li>
               <li>Bluetooth: turn the printer on and keep it close. Older printers that only use Bluetooth Classic should be paired in Windows first and added as an installed printer.</li>
               <li>USB on Windows: if the printer has a Windows driver, add it as an installed printer from the scan.</li>
@@ -188,6 +205,8 @@ export default function Printers() {
       <EditPrinter p={edit} onClose={() => setEdit(null)} />
       <ManualAdd open={manual} onClose={() => setManual(false)} onAdded={(p) => (setManual(false), setEdit(p))} />
       <DevicePicker pick={picker} onClose={() => setPicker(null)} />
+      <SerialAdd open={serialAdd} onClose={() => setSerialAdd(false)} onAdded={(p) => (setSerialAdd(false), setEdit(p))} />
+      <TemplateEditor open={tplOpen} onClose={() => setTplOpen(false)} />
     </Page>
   )
 }
@@ -207,7 +226,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
   const toast = usePos((s) => s.toast)
   const [busy, setBusy] = useState<'' | 'test' | 'drawer' | 'check'>('')
   const M = kindMeta[p.kind]
-  const where = p.kind === 'lan' ? `${p.host}:${p.port ?? 9100}` : p.kind === 'system' ? p.deviceName : p.kind === 'usb' ? 'USB' : p.kind === 'bluetooth' ? 'Bluetooth' : 'Print dialog'
+  const where = p.kind === 'serial' ? `${p.comPath ?? 'No port'} · ${p.serial?.baud ?? 9600}` : p.kind === 'lan' ? `${p.host}:${p.port ?? 9100}` : p.kind === 'system' ? p.deviceName : p.kind === 'usb' ? 'USB' : p.kind === 'bluetooth' ? 'Bluetooth' : 'Print dialog'
   const test = async () => {
     setBusy('test')
     const ok = await testPrint(p)
@@ -216,6 +235,13 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
     toast(ok ? { title: 'Test page sent', body: p.name, tone: 'success' } : { title: `${p.name} did not print`, body: cur?.lastError, tone: 'warn' })
   }
   const check = async () => {
+    if (p.kind === 'serial') {
+      setBusy('check')
+      const st = await serialStatus(p)
+      setBusy('')
+      if (st && !st.answered) toast({ title: `${p.comPath} is open`, body: 'The printer did not report its status. That is normal for many models; use Test print to check.', tone: 'info' })
+      return
+    }
     if (p.kind !== 'lan' || !bridge?.printers) return test()
     setBusy('check')
     const ok = await bridge.printers.probe(p.host!, p.port ?? 9100)
@@ -257,7 +283,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
             <span className="truncate font-bold">{p.name}</span>
             <Badge tone={status.tone} dot>{status.label}</Badge>
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-400"><M.icon size={12} /> {M.label} · {where} · {p.paper} mm</div>
+          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-400"><M.icon size={12} /> {M.label} · {where} · {p.paper} mm · {colsOf(p)} chars{p.render === 'image' && p.kind !== 'system' && p.kind !== 'browser' ? ' · image' : ''}</div>
           <div className="mt-2 flex flex-wrap gap-1">
             {p.bills && <Badge tone="green"><Receipt size={11} /> Bills{p.autoBill ? ' · auto' : ''}</Badge>}
             {p.kots && <Badge tone="amber"><ChefHat size={11} /> KOT {p.stations.length ? p.stations.join(', ') : 'all'}{p.autoKot ? ' · auto' : ''}</Badge>}
@@ -269,8 +295,8 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 pt-3">
         <span className="mr-auto text-xs text-ink-500"><b className="tabular text-ink-800">{p.day === new Date().toISOString().slice(0, 10) ? p.printed : 0}</b> today</span>
-        {p.status === 'error' && (p.kind === 'bluetooth' || p.kind === 'usb' || p.kind === 'lan') && (
-          <Button size="sm" tone="soft" onClick={reconnect} disabled={!!busy}><RefreshCw size={13} className={busy === 'check' ? 'animate-spin' : ''} /> Reconnect</Button>
+        {(p.status === 'error' || p.kind === 'serial') && (p.kind === 'bluetooth' || p.kind === 'usb' || p.kind === 'lan' || p.kind === 'serial') && (
+          <Button size="sm" tone="soft" onClick={reconnect} disabled={!!busy}><RefreshCw size={13} className={busy === 'check' ? 'animate-spin' : ''} /> {p.kind === 'serial' && p.status !== 'error' ? 'Status' : 'Reconnect'}</Button>
         )}
         {p.drawer && <Button size="sm" onClick={async () => (setBusy('drawer'), await openDrawer(p), setBusy(''))} disabled={!!busy}><Banknote size={13} /> Drawer</Button>}
         <Button size="sm" onClick={onEdit} aria-label="Printer settings"><Settings2 size={13} /></Button>
@@ -303,18 +329,52 @@ function Routing({ printers }: { printers: PrinterCfg[] }) {
   )
 }
 
+const seg = <T extends string | number>(opts: { v: T; label: string }[], cur: T, set: (v: T) => void) => (
+  <div className="flex gap-1 rounded-xl bg-ink-50 p-1">
+    {opts.map((o) => (
+      <button key={String(o.v)} onClick={() => set(o.v)} className={cn('flex-1 rounded-lg px-1 py-1.5 text-sm font-bold whitespace-nowrap', cur === o.v ? 'bg-white text-brand-700 shadow-sm' : 'text-ink-500')}>{o.label}</button>
+    ))}
+  </div>
+)
+
+/** The receipt as the printer will lay it out, drawn at the printer's own dot width. */
+function ReceiptPreview({ p, which, tpl }: { p: Pick<PrinterCfg, 'paper' | 'font' | 'cols'>; which: 'bill' | 'kot'; tpl?: ReceiptTemplate }) {
+  const outlet = useOps((s) => s.outlet)
+  const logo = useReceipt((s) => s.logo)
+  const storeTpl = useReceipt((s) => s.tpl)
+  const img = useMemo(() => previewImage(p, which, tpl ?? storeTpl), [p.paper, p.font, p.cols, which, tpl, storeTpl, logo, outlet]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Shown at the same scale for both papers, so 58 mm really looks narrower than 80 mm.
+  return (
+    <div className="max-h-[460px] overflow-auto rounded-xl bg-ink-100/70 p-3 shadow-inner">
+      <img src={img.url} alt={`${which === 'bill' ? 'Bill' : 'KOT'} preview`} style={{ width: `${(img.width / 576) * 100}%` }} className="mx-auto block bg-white shadow-sm" />
+    </div>
+  )
+}
+
 function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void }) {
   const live = usePrinters((s) => s.printers.find((x) => x.id === p?.id))
-  const outlet = useOps((s) => s.outlet)
+  const toast = usePos((s) => s.toast)
+  const [which, setWhich] = useState<'bill' | 'kot'>('bill')
+  const [ports, setPorts] = useState<{ path: string; label: string }[]>([])
+  const [advanced, setAdvanced] = useState(false)
   const up = (v: Partial<PrinterCfg>) => live && usePrinters.getState().update(live.id, v)
+  const loadPorts = async () => {
+    const list = (await bridge?.printers?.serialList?.().catch(() => [])) ?? []
+    setPorts(list.map((c) => ({ path: c.path, label: [c.path, c.chip || c.manufacturer].filter(Boolean).join(' · ') })))
+  }
+  useEffect(() => {
+    if (live?.kind === 'serial') void loadPorts()
+  }, [live?.kind, live?.id])
   if (!live) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
-  const sample = previewLines(
-    billBytes(
-      { billNo: 'B-1042', label: 'Table 4', at: Date.now(), lines: [{ name: 'Paneer Tikka', qty: 1, price: 280 }, { name: 'Butter Naan', qty: 2, price: 60 }], subtotal: 400, discount: 0, gst: (400 * (outlet.gstRate || 0)) / 100, total: 400 + (400 * (outlet.gstRate || 0)) / 100, payMode: 'UPI' },
-      { name: outlet.name, address: outlet.address, phone: outlet.phone, gstin: outlet.gstin, footer: outlet.billFooter, gstRate: outlet.gstRate },
-      { paper: live.paper }
-    )
-  )
+  const ser = live.serial ?? defaultSerial
+  const upSer = (v: Partial<typeof ser>) => up({ serial: { ...ser, ...v } })
+  const raw = live.kind !== 'system' && live.kind !== 'browser'
+  const auto = colsFor(live.paper, live.font ?? 'a')
+  const colChoices = [...new Set([auto, ...(live.paper === 58 ? [32, 42] : [42, 48, 56, 64])])].sort((a, b) => a - b)
+  const makeDefault = () => {
+    for (const x of usePrinters.getState().printers) usePrinters.getState().update(x.id, { bills: x.id === live.id, autoBill: x.id === live.id ? true : x.autoBill })
+    toast({ title: `${live.name} now prints every bill`, tone: 'success' })
+  }
   const row = (title: string, desc: string, on: boolean, set: (v: boolean) => void) => (
     <div className="flex items-center gap-3 py-2">
       <div className="flex-1">
@@ -326,14 +386,15 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
   )
   return (
     <Modal open={!!p} onClose={onClose} title="Printer settings" wide footer={
-      <div className="flex w-full items-center gap-2">
+      <div className="flex w-full flex-wrap items-center gap-2">
         <Button tone="soft" onClick={() => (usePrinters.getState().remove(live.id), onClose())}><Trash2 size={14} /> Remove</Button>
-        <Button className="ml-auto" onClick={() => testPrint(live)}><FileText size={14} /> Test print</Button>
+        <Button className="ml-auto" onClick={makeDefault}><Star size={14} /> Default bill printer</Button>
+        <Button onClick={() => testPrint(live)}><FileText size={14} /> Test print</Button>
         <Button tone="primary" onClick={onClose}>Done</Button>
       </div>
     }>
-      <div className="grid gap-5 md:grid-cols-[1fr_260px]">
-        <div className="space-y-3">
+      <div className="grid gap-5 md:grid-cols-[1fr_280px]">
+        <div className="min-w-0 space-y-3">
           <Field label="Name"><input className={inputCls} value={live.name} onChange={(e) => up({ name: e.target.value })} /></Field>
           {live.kind === 'lan' && (
             <div className="grid grid-cols-[1fr_110px] gap-2">
@@ -341,30 +402,69 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
               <Field label="Port"><input className={inputCls} inputMode="numeric" value={live.port ?? 9100} onChange={(e) => up({ port: Number(e.target.value) || 9100 })} /></Field>
             </div>
           )}
+          {live.kind === 'serial' && (
+            <div className="space-y-2 rounded-xl bg-ink-50/70 p-3">
+              <div className="grid grid-cols-[1fr_130px] gap-2">
+                <Field label="COM port" group>
+                  <div className="flex gap-1">
+                    <select aria-label="COM port" className={inputCls} value={live.comPath ?? ''} onChange={(e) => up({ comPath: e.target.value })}>
+                      {!live.comPath && <option value="">Choose…</option>}
+                      {live.comPath && !ports.some((x) => x.path === live.comPath) && <option value={live.comPath}>{live.comPath} (not connected)</option>}
+                      {ports.map((x) => <option key={x.path} value={x.path}>{x.label}</option>)}
+                    </select>
+                    <Button size="sm" onClick={loadPorts} aria-label="Refresh ports"><RefreshCw size={13} /></Button>
+                  </div>
+                </Field>
+                <Field label="Baud rate">
+                  <select className={inputCls} value={ser.baud} onChange={(e) => upSer({ baud: Number(e.target.value) })}>
+                    {BAUD_RATES.map((b) => <option key={b} value={b}>{b}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <button onClick={() => setAdvanced(!advanced)} className="text-xs font-semibold text-brand-700">{advanced ? 'Hide' : 'Show'} line settings ({ser.dataBits}{ser.parity[0].toUpperCase()}{ser.stopBits}, flow {ser.flow})</button>
+              {advanced && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <Field label="Data bits" group>{seg([{ v: 8, label: '8' }, { v: 7, label: '7' }], ser.dataBits, (v) => upSer({ dataBits: v as 7 | 8 }))}</Field>
+                  <Field label="Stop bits" group>{seg([{ v: 1, label: '1' }, { v: 2, label: '2' }], ser.stopBits, (v) => upSer({ stopBits: v as 1 | 2 }))}</Field>
+                  <Field label="Parity">
+                    <select className={inputCls} value={ser.parity} onChange={(e) => upSer({ parity: e.target.value as typeof ser.parity })}><option value="none">None</option><option value="even">Even</option><option value="odd">Odd</option></select>
+                  </Field>
+                  <Field label="Flow control">
+                    <select className={inputCls} value={ser.flow} onChange={(e) => upSer({ flow: e.target.value as typeof ser.flow })}><option value="none">None</option><option value="rtscts">RTS/CTS</option><option value="xonxoff">XON/XOFF</option></select>
+                  </Field>
+                </div>
+              )}
+              <p className="text-[11px] leading-snug text-ink-500">Use the same port and baud rate as your other POS software, and close that software first: only one program can use a COM port.</p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Paper width" group>
-              <div className="flex gap-1 rounded-xl bg-ink-50 p-1">
-                {([58, 80] as const).map((w) => (
-                  <button key={w} onClick={() => up({ paper: w })} className={cn('flex-1 rounded-lg py-1.5 text-sm font-bold', live.paper === w ? 'bg-white text-brand-700 shadow-sm' : 'text-ink-500')}>{w} mm</button>
-                ))}
-              </div>
-            </Field>
-            <Field label="Copies" group>
-              <div className="flex gap-1 rounded-xl bg-ink-50 p-1">
-                {[1, 2, 3].map((n) => (
-                  <button key={n} onClick={() => up({ copies: n })} className={cn('flex-1 rounded-lg py-1.5 text-sm font-bold', live.copies === n ? 'bg-white text-brand-700 shadow-sm' : 'text-ink-500')}>{n}</button>
-                ))}
-              </div>
+            <Field label="Paper width" group>{seg([{ v: 58, label: '58 mm' }, { v: 80, label: '80 mm' }], live.paper, (v) => up({ paper: v as 58 | 80, cols: 0 }))}</Field>
+            <Field label="Copies" group>{seg([{ v: 1, label: '1' }, { v: 2, label: '2' }, { v: 3, label: '3' }], live.copies, (v) => up({ copies: v }))}</Field>
+            <Field label="Printer font" group>{seg([{ v: 'a', label: 'Normal' }, { v: 'b', label: 'Small' }], live.font ?? 'a', (v) => up({ font: v as 'a' | 'b', cols: 0 }))}</Field>
+            <Field label="Characters per line">
+              <select className={inputCls} value={live.cols || 0} onChange={(e) => up({ cols: Number(e.target.value) })}>
+                <option value={0}>Auto ({auto})</option>
+                {colChoices.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
             </Field>
           </div>
+          <p className="-mt-1 text-[11px] text-ink-400">If the ruler line on the test print wraps or stops short, change characters per line until it fills the paper exactly.</p>
+          {raw && (
+            <Field label="Print as" group>
+              {seg([{ v: 'text', label: 'Text (fast)' }, { v: 'image', label: 'Image (logo, Hindi)' }], live.render ?? 'text', (v) => up({ render: v as 'text' | 'image' }))}
+            </Field>
+          )}
+          {raw && live.render === 'image' && live.kind === 'serial' && ser.baud < 38400 && (
+            <p className="rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800">Image mode sends about 60 KB per bill. At {ser.baud} baud that takes {Math.round((60000 * 10) / ser.baud)} seconds. Use 115200 baud if the printer supports it, or Text mode.</p>
+          )}
           <div className="divide-y divide-ink-100 rounded-xl px-3 ring-1 ring-ink-100">
             {row('Print bills', 'Customer bills and pre-bills', live.bills, (v) => up({ bills: v }))}
             {live.bills && row('Print the bill when paid', 'Automatically, on this device', live.autoBill, (v) => up({ autoBill: v }))}
             {row('Print KOTs', 'Kitchen order tickets', live.kots, (v) => up({ kots: v }))}
             {live.kots && row('Print new KOTs automatically', 'On this device, when “Print KOT automatically” is on in Settings', live.autoKot, (v) => up({ autoKot: v }))}
             {row('Cut paper', 'For printers with an auto cutter', live.cut, (v) => up({ cut: v }))}
-            {row('Open cash drawer', 'On cash payments (drawer plugged into this printer)', live.drawer, (v) => up({ drawer: v }))}
-            {row('Beep on new KOT', 'For printers with a buzzer', live.beep, (v) => up({ beep: v }))}
+            {raw && row('Open cash drawer', 'On cash payments (drawer plugged into this printer)', live.drawer, (v) => up({ drawer: v }))}
+            {raw && row('Beep on new KOT', 'For printers with a buzzer', live.beep, (v) => up({ beep: v }))}
           </div>
           {live.kots && (
             <Field label="KOTs for these stations (none picked means all)" group>
@@ -379,11 +479,212 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
             </Field>
           )}
         </div>
-        <div>
-          <div className="mb-1.5 text-xs font-semibold text-ink-500">Bill preview</div>
-          <div className="max-h-[420px] overflow-auto rounded-xl bg-white p-3 shadow-inner ring-1 ring-ink-100">
-            <pre className={cn('font-mono leading-snug text-ink-800', live.paper === 58 ? 'text-[9.5px]' : 'text-[8px]')}>{sample.join('\n')}</pre>
+        <div className="min-w-0">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink-500">Preview · {colsOf(live)} characters</span>
+            <div className="w-32">{seg([{ v: 'bill', label: 'Bill' }, { v: 'kot', label: 'KOT' }], which, setWhich)}</div>
           </div>
+          <ReceiptPreview p={live} which={which} />
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+/** Desktop app only: finds the built-in printer on a COM port and works out its baud rate. */
+function SerialAdd({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (p: PrinterCfg) => void }) {
+  const toast = usePos((s) => s.toast)
+  const [ports, setPorts] = useState<{ path: string; chip: string; manufacturer: string }[]>([])
+  const [path, setPath] = useState('')
+  const [baud, setBaud] = useState(9600)
+  const [paper, setPaper] = useState<58 | 80>(80)
+  const [busy, setBusy] = useState<'' | 'list' | 'detect' | 'test'>('')
+  const [note, setNote] = useState('')
+  const list = async () => {
+    setBusy('list')
+    const l = (await bridge?.printers?.serialList?.().catch(() => [])) ?? []
+    setPorts(l)
+    if (!path && l[0]) setPath((l.find((x) => x.chip) ?? l[0]).path)
+    setNote(l.length ? '' : 'No COM ports found. Check the printer cable and that its driver (often CH340) is installed in Windows.')
+    setBusy('')
+  }
+  useEffect(() => {
+    if (open) void list()
+  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const detect = async () => {
+    if (!bridge?.printers?.serialDetect) return
+    setBusy('detect')
+    setNote('Asking each port at 9600, 19200, 38400, 115200 and 57600 baud…')
+    try {
+      const r = await bridge.printers.serialDetect(path ? [path, ...ports.map((x) => x.path).filter((x) => x !== path)] : ports.map((x) => x.path))
+      if (r.found[0]) {
+        setPath(r.found[0].path)
+        setBaud(r.found[0].baud)
+        setNote(`A printer answered on ${r.found[0].path} at ${r.found[0].baud} baud.`)
+      } else {
+        const busyPort = r.tried.find((x) => x.error && /in use/.test(x.error))
+        setNote(busyPort ? busyPort.error! : 'No printer answered. Many printers do not answer status requests: pick the port, set the baud rate from your other POS and use Test print.')
+      }
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e))
+    }
+    setBusy('')
+  }
+  const draft = () => newPrinter({ name: `Built-in printer ${path}`, kind: 'serial', comPath: path, serial: { ...defaultSerial, baud }, paper })
+  const test = async () => {
+    setBusy('test')
+    const p = draft()
+    usePrinters.getState().add(p)
+    const ok = await testPrint(p)
+    const err = usePrinters.getState().printers.find((x) => x.id === p.id)?.lastError
+    usePrinters.getState().remove(p.id)
+    setBusy('')
+    toast(ok ? { title: 'Test page sent', body: `${path} at ${baud} baud. If the page shows garbage, try another baud rate.`, tone: 'success' } : { title: 'Did not print', body: err, tone: 'warn' })
+  }
+  const save = () => {
+    const p = draft()
+    p.status = 'unknown'
+    usePrinters.getState().add(p)
+    onAdded(p)
+  }
+  return (
+    <Modal open={open} onClose={onClose} title="Add the built-in printer (COM port)" footer={
+      <div className="flex w-full gap-2">
+        <Button onClick={test} disabled={!path || !!busy}>{busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} Test print</Button>
+        <Button tone="primary" className="ml-auto" onClick={save} disabled={!path || !!busy}><Plus size={14} /> Save printer</Button>
+      </div>
+    }>
+      <div className="space-y-3">
+        <p className="flex gap-2 rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800"><Info size={14} className="mt-0.5 shrink-0" /> Close your other POS software first. Only one program can use a COM port at a time. Its printer settings show the port (like COM3) and baud rate to use here.</p>
+        <Field label="COM port" group>
+          <div className="space-y-1.5">
+            {ports.map((x) => (
+              <button key={x.path} onClick={() => setPath(x.path)} className={cn('flex w-full items-center gap-3 rounded-xl p-2.5 text-left ring-1', path === x.path ? 'bg-brand-50/60 ring-brand-300' : 'ring-ink-100 hover:bg-ink-50')}>
+                <span className="grid size-8 place-items-center rounded-lg bg-white text-brand-600 ring-1 ring-ink-100"><Cable size={15} /></span>
+                <span className="flex-1">
+                  <span className="block text-sm font-bold">{x.path}</span>
+                  <span className="block text-[11px] text-ink-400">{[x.chip && `${x.chip} USB-serial`, x.manufacturer].filter(Boolean).join(' · ') || 'Serial port'}</span>
+                </span>
+                {path === x.path && <CheckCircle2 size={16} className="text-brand-600" />}
+              </button>
+            ))}
+            <div className="flex gap-2">
+              <Button size="sm" onClick={list} disabled={!!busy}>{busy === 'list' ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Scan ports</Button>
+              <Button size="sm" tone="soft" onClick={detect} disabled={!ports.length || !!busy}>{busy === 'detect' ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />} Find printer and baud</Button>
+            </div>
+          </div>
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Baud rate">
+            <select className={inputCls} value={baud} onChange={(e) => setBaud(Number(e.target.value))}>{BAUD_RATES.map((b) => <option key={b} value={b}>{b}</option>)}</select>
+          </Field>
+          <Field label="Paper width" group>{seg([{ v: 58, label: '58 mm' }, { v: 80, label: '80 mm' }], paper, (v) => setPaper(v as 58 | 80))}</Field>
+        </div>
+        {note && <p className="rounded-xl bg-ink-50 p-2.5 text-xs text-ink-600">{note}</p>}
+      </div>
+    </Modal>
+  )
+}
+
+const STYLES: { v: BillStyle; label: string; desc: string }[] = [
+  { v: 'classic', label: 'Classic', desc: 'Big name, full details' },
+  { v: 'compact', label: 'Compact', desc: 'Saves paper' },
+  { v: 'modern', label: 'Modern', desc: 'Bold total, dotted lines' },
+  { v: 'minimal', label: 'Minimal', desc: 'Items and total only' }
+]
+
+function TemplateEditor({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { tpl, set, logo, setLogo, reset } = useReceipt()
+  const printers = usePrinters((s) => s.printers)
+  const toast = usePos((s) => s.toast)
+  const first = printers.find((p) => p.bills) ?? printers[0]
+  const [paper, setPaper] = useState<58 | 80>(first?.paper ?? 80)
+  const [which, setWhich] = useState<'bill' | 'kot'>('bill')
+  const view = first && first.paper === paper ? first : { paper, font: 'a' as const, cols: 0 }
+  const pickLogo = () => {
+    const i = document.createElement('input')
+    i.type = 'file'
+    i.accept = 'image/*'
+    i.onchange = async () => {
+      const f = i.files?.[0]
+      if (!f) return
+      try {
+        setLogo(await makeLogo(f))
+        set({ logo: true })
+      } catch (e) {
+        toast({ title: 'Logo not added', body: e instanceof Error ? e.message : String(e), tone: 'warn' })
+      }
+    }
+    i.click()
+  }
+  const t = (k: keyof ReceiptTemplate, title: string) => {
+    const on = !!tpl[k]
+    return (
+      <button role="switch" aria-checked={on} onClick={() => set({ [k]: !on })} className={cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition', on ? 'bg-brand-50 text-brand-700 ring-brand-200' : 'text-ink-400 ring-ink-200 hover:bg-ink-50')}>
+        <span className={cn('grid size-3.5 place-items-center rounded-full', on ? 'bg-brand-500 text-white' : 'ring-1 ring-ink-300')}>{on && <CheckCircle2 size={14} />}</span>
+        {title}
+      </button>
+    )
+  }
+  return (
+    <Modal open={open} onClose={onClose} title="Bill and KOT template" wide footer={
+      <div className="flex w-full items-center gap-2">
+        <Button tone="soft" onClick={reset}>Reset</Button>
+        <span className="ml-auto hidden text-xs text-ink-400 sm:block">Used by every printer on this device</span>
+        <Button tone="primary" onClick={onClose}>Done</Button>
+      </div>
+    }>
+      <div className="grid gap-5 md:grid-cols-[1fr_300px]">
+        <div className="min-w-0 space-y-4">
+          <Field label="Bill style" group>
+            <div className="grid grid-cols-2 gap-2">
+              {STYLES.map((s) => (
+                <button key={s.v} onClick={() => set({ style: s.v })} className={cn('rounded-xl p-2.5 text-left ring-1 transition', tpl.style === s.v ? 'bg-brand-50/70 ring-2 ring-brand-400' : 'ring-ink-100 hover:bg-ink-50')}>
+                  <span className="block text-sm font-bold">{s.label}</span>
+                  <span className="block text-[11px] leading-tight text-ink-400">{s.desc}</span>
+                </button>
+              ))}
+            </div>
+          </Field>
+          <div className="flex items-center gap-3 rounded-xl p-3 ring-1 ring-ink-100">
+            <span className="grid h-12 w-20 place-items-center overflow-hidden rounded-lg bg-ink-50">{logo ? <img src={logo.dataUrl} alt="Logo" className="max-h-full max-w-full" /> : <Upload size={18} className="text-ink-400" />}</span>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold">Logo</div>
+              <div className="text-[11px] text-ink-400">Printed in black and white at the top. A simple dark logo on white prints best.</div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Button size="sm" onClick={pickLogo}>{logo ? 'Change' : 'Upload'}</Button>
+              {logo && <Button size="sm" tone="soft" onClick={() => (setLogo(null), set({ logo: false }))}>Remove</Button>}
+            </div>
+          </div>
+          <div className="text-xs font-semibold text-ink-500">Show on the bill</div>
+          <div className="-mt-2.5 flex flex-wrap gap-1.5">
+            {logo && t('logo', 'Logo')}
+            {t('address', 'Address')}
+            {t('phone', 'Phone')}
+            {t('gstin', 'GSTIN')}
+            {t('fssai', 'FSSAI')}
+            {t('customer', 'Customer')}
+            {t('staff', 'Served by')}
+            {t('rate', 'Rate column')}
+            {t('taxBreakup', 'CGST + SGST')}
+            {t('powered', 'Powered by BiteChez')}
+            {t('qr', 'QR code')}
+            {t('kotPrices', 'Prices on KOT')}
+          </div>
+          <div className="grid gap-2">
+            <Field label="Line under the name" hint="Hindi works when the printer prints as Image."><input className={inputCls} value={tpl.header} placeholder="e.g. Pure Veg · शुद्ध शाकाहारी" onChange={(e) => set({ header: e.target.value })} /></Field>
+            <Field label="Footer" hint="Empty uses the bill footer from Settings."><input className={inputCls} value={tpl.footer} placeholder="Thank you, visit again!" onChange={(e) => set({ footer: e.target.value })} /></Field>
+            {tpl.qr && <Field label="QR code text or link" hint="Your UPI link, Google review link or menu link."><input className={inputCls} value={tpl.qrText} placeholder="upi://pay?pa=yourname@upi or https://g.page/r/…" onChange={(e) => set({ qrText: e.target.value })} /></Field>}
+            <Field label="KOT item size" group>{seg([{ v: 'large', label: 'Large' }, { v: 'normal', label: 'Normal' }], tpl.kotSize, (v) => set({ kotSize: v as 'large' | 'normal' }))}</Field>
+          </div>
+        </div>
+        <div className="min-w-0">
+          <div className="mb-1.5 grid grid-cols-2 gap-2">
+            {seg([{ v: 58, label: '58 mm' }, { v: 80, label: '80 mm' }], paper, (v) => setPaper(v as 58 | 80))}
+            {seg([{ v: 'bill', label: 'Bill' }, { v: 'kot', label: 'KOT' }], which, setWhich)}
+          </div>
+          <ReceiptPreview p={view} which={which} tpl={tpl} />
         </div>
       </div>
     </Modal>

@@ -1,10 +1,23 @@
-// Small ESC/POS encoder for 58 mm and 80 mm thermal printers (Epson, TVS, Everycom, Rugtek, Xprinter and other
-// ESC/POS compatible models). Text is sent as plain ASCII: the rupee sign becomes "Rs" and other symbols are dropped.
+import QRCode from 'qrcode'
+
+// Receipts for 58 mm and 80 mm thermal printers (Epson, TVS, Everycom, Rugtek, Xprinter, built-in POS printers and other
+// ESC/POS models). A receipt is first laid out on a character grid (the Doc below), then turned into:
+//   - ESC/POS text: fastest, works on every printer. ASCII only, so the rupee sign becomes "Rs" and Hindi is dropped.
+//   - an image: the same grid drawn on a canvas at the printer's own dot width, then sent as a raster.
+//     Prints the logo, Hindi and any other script, and looks the same on every printer.
+// Installed printers and the print dialog get that same image scaled to the paper, so every bill keeps one proportion.
 
 export type Paper = 58 | 80
-export const colsFor = (paper: Paper, font: 'a' | 'b' = 'a') => (paper === 58 ? (font === 'a' ? 32 : 42) : font === 'a' ? 48 : 64)
+export type Font = 'a' | 'b'
+export type Align = 'left' | 'center' | 'right'
 
-const ascii = (s: string) =>
+export const colsFor = (paper: Paper, font: Font = 'a') => (paper === 58 ? (font === 'a' ? 32 : 42) : font === 'a' ? 48 : 64)
+/** Printable dots across the paper (203 dpi printers: 384 on 58 mm, 576 on 80 mm). */
+export const dotsFor = (paper: Paper, cols: number, font: Font = 'a') => Math.min(paper === 58 ? 384 : 576, cols * (font === 'a' ? 12 : 9))
+/** 203 dpi printers put 8 dots in a millimetre. */
+export const DOTS_PER_MM = 8
+
+export const ascii = (s: string) =>
   s
     .replace(/₹/g, 'Rs ')
     .replace(/[“”]/g, '"')
@@ -15,90 +28,18 @@ const ascii = (s: string) =>
     .normalize('NFKD')
     .replace(/[^\x20-\x7e\n]/g, '')
 
-export class Esc {
-  private out: number[] = []
-  constructor(public paper: Paper = 80) {
-    this.raw(0x1b, 0x40) // initialise
-  }
-  get cols() {
-    return colsFor(this.paper)
-  }
-  raw(...b: number[]) {
-    this.out.push(...b)
-    return this
-  }
-  text(s: string) {
-    for (const ch of ascii(s)) this.out.push(ch.charCodeAt(0))
-    return this
-  }
-  line(s = '') {
-    return this.text(s).raw(0x0a)
-  }
-  align(a: 'left' | 'center' | 'right') {
-    return this.raw(0x1b, 0x61, a === 'left' ? 0 : a === 'center' ? 1 : 2)
-  }
-  bold(on = true) {
-    return this.raw(0x1b, 0x45, on ? 1 : 0)
-  }
-  /** 1 = normal, 2 = double width and height. */
-  size(w: 1 | 2, h: 1 | 2 = w) {
-    return this.raw(0x1d, 0x21, ((w - 1) << 4) | (h - 1))
-  }
-  rule(ch = '-') {
-    return this.line(ch.repeat(this.cols))
-  }
-  /** Left text and right text on one line, wrapping the left side when it is long. */
-  pair(left: string, right: string, width = this.cols) {
-    const l = ascii(left)
-    const r = ascii(right)
-    const room = Math.max(4, width - r.length - 1)
-    const parts = wrap(l, room)
-    parts.forEach((p, i) => this.line(i === parts.length - 1 ? p.padEnd(width - r.length) + r : p))
-    return this
-  }
-  wrapLine(s: string) {
-    for (const p of wrap(ascii(s), this.cols)) this.line(p)
-    return this
-  }
-  feed(n = 1) {
-    return this.raw(0x1b, 0x64, n)
-  }
-  cut() {
-    return this.feed(3).raw(0x1d, 0x56, 0x42, 0x00)
-  }
-  /** Kicks the cash drawer on pin 2. */
-  drawer() {
-    return this.raw(0x1b, 0x70, 0x00, 0x19, 0xfa)
-  }
-  beep() {
-    return this.raw(0x1b, 0x42, 0x02, 0x02)
-  }
-  qr(data: string, size = 6) {
-    const d = Array.from(new TextEncoder().encode(data))
-    const len = d.length + 3
-    return this.raw(0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00)
-      .raw(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, size)
-      .raw(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31)
-      .raw(0x1d, 0x28, 0x6b, len & 0xff, len >> 8, 0x31, 0x50, 0x30, ...d)
-      .raw(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30)
-  }
-  bytes() {
-    return new Uint8Array(this.out)
-  }
-}
-
 export function wrap(s: string, width: number) {
   const words = s.split(/\s+/)
   const lines: string[] = []
   let cur = ''
   for (let w of words) {
-    while (w.length > width) {
+    while ([...w].length > width) {
       if (cur) (lines.push(cur), (cur = ''))
-      lines.push(w.slice(0, width))
-      w = w.slice(width)
+      lines.push([...w].slice(0, width).join(''))
+      w = [...w].slice(width).join('')
     }
     if (!cur) cur = w
-    else if (cur.length + 1 + w.length <= width) cur += ' ' + w
+    else if ([...cur].length + 1 + [...w].length <= width) cur += ' ' + w
     else (lines.push(cur), (cur = w))
   }
   if (cur || !lines.length) lines.push(cur)
@@ -111,7 +52,374 @@ export const toB64 = (b: Uint8Array) => {
   return btoa(s)
 }
 
-// ---------- receipt layouts ----------
+// ---------- the layout grid ----------
+
+export type Cell = { s: string; w: number; align?: Align }
+export type Row =
+  | { t: 'text'; s: string; align: Align; bold?: boolean; w?: 1 | 2; h?: 1 | 2 }
+  | { t: 'cells'; cells: Cell[]; bold?: boolean; h?: 1 | 2 }
+  | { t: 'rule'; ch: string }
+  | { t: 'qr'; data: string }
+  | { t: 'logo' }
+  | { t: 'gap' }
+
+type TextOpt = { align?: Align; bold?: boolean; w?: 1 | 2; h?: 1 | 2 }
+
+export class Doc {
+  rows: Row[] = []
+  constructor(public cols: number) {}
+  text(s: string, o: TextOpt = {}) {
+    const width = Math.floor(this.cols / (o.w ?? 1))
+    for (const part of String(s).split('\n')) for (const line of wrap(part, width)) this.rows.push({ t: 'text', s: line, align: o.align ?? 'left', bold: o.bold, w: o.w, h: o.h })
+    return this
+  }
+  center(s: string, o: TextOpt = {}) {
+    return this.text(s, { ...o, align: 'center' })
+  }
+  /** Left text and right text on one line; the left side wraps when it is long. */
+  pair(left: string, right: string, o: { bold?: boolean; h?: 1 | 2 } = {}) {
+    const rw = Math.min(this.cols - 4, [...right].length)
+    const lw = this.cols - rw
+    const parts = wrap(left, Math.max(4, lw - 1))
+    parts.forEach((p, i) =>
+      this.rows.push(i === parts.length - 1 ? { t: 'cells', cells: [{ s: p, w: lw }, { s: right, w: rw, align: 'right' }], ...o } : { t: 'cells', cells: [{ s: p, w: this.cols }], ...o })
+    )
+    return this
+  }
+  cells(cells: Cell[], o: { bold?: boolean; h?: 1 | 2 } = {}) {
+    this.rows.push({ t: 'cells', cells, ...o })
+    return this
+  }
+  rule(ch = '-') {
+    this.rows.push({ t: 'rule', ch })
+    return this
+  }
+  qr(data: string) {
+    if (data) this.rows.push({ t: 'qr', data })
+    return this
+  }
+  logo() {
+    this.rows.push({ t: 'logo' })
+    return this
+  }
+  gap() {
+    this.rows.push({ t: 'gap' })
+    return this
+  }
+}
+
+const padCell = (c: Cell, text: string) => {
+  const chars = [...text].slice(0, c.w)
+  const room = c.w - chars.length
+  const s = chars.join('')
+  if (c.align === 'right') return ' '.repeat(room) + s
+  if (c.align === 'center') return ' '.repeat(Math.floor(room / 2)) + s + ' '.repeat(Math.ceil(room / 2))
+  return s + ' '.repeat(room)
+}
+
+/** Plain text lines of a doc (for searching, tests and a text preview). */
+export function docLines(d: Doc) {
+  const out: string[] = []
+  for (const r of d.rows) {
+    if (r.t === 'text') {
+      const w = Math.floor(d.cols / (r.w ?? 1))
+      out.push(padCell({ s: r.s, w, align: r.align }, r.s).trimEnd())
+    } else if (r.t === 'cells') out.push(r.cells.map((c) => padCell(c, c.s)).join('').trimEnd())
+    else if (r.t === 'rule') out.push(r.ch.repeat(d.cols))
+    else if (r.t === 'qr') out.push('[QR]'.padStart(Math.floor(d.cols / 2) + 2))
+    else if (r.t === 'logo') out.push('[LOGO]'.padStart(Math.floor(d.cols / 2) + 3))
+    else out.push('')
+  }
+  return out
+}
+
+// ---------- logo ----------
+
+/** A logo turned into printer dots once, when it is uploaded: 1 bit per dot, rows padded to whole bytes. */
+export interface LogoBits { w: number; h: number; bits: string; dataUrl: string }
+
+export async function makeLogo(file: Blob, maxW = 320, maxH = 160): Promise<LogoBits> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image()
+      i.onload = () => res(i)
+      i.onerror = () => rej(new Error('That file is not an image'))
+      i.src = url
+    })
+    const scale = Math.min(1, maxW / img.width, maxH / img.height)
+    const w = Math.max(8, Math.round(img.width * scale))
+    const h = Math.max(8, Math.round(img.height * scale))
+    const c = document.createElement('canvas')
+    c.width = w
+    c.height = h
+    const g = c.getContext('2d')!
+    g.fillStyle = '#fff'
+    g.fillRect(0, 0, w, h)
+    g.drawImage(img, 0, 0, w, h)
+    const bytes = rasterOf(g.getImageData(0, 0, w, h))
+    return { w, h, bits: toB64(bytes), dataUrl: c.toDataURL('image/png') }
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** Black and white dots from image data, using simple error diffusion so photos and gradients stay readable. */
+function rasterOf(img: ImageData) {
+  const { width: w, height: h, data } = img
+  const lum = new Float32Array(w * h)
+  for (let i = 0; i < w * h; i++) {
+    const a = data[i * 4 + 3] / 255
+    lum[i] = 255 - a * (255 - (data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114))
+  }
+  const bw = Math.ceil(w / 8)
+  const out = new Uint8Array(bw * h)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      const old = lum[i]
+      const black = old < 128
+      if (black) out[y * bw + (x >> 3)] |= 0x80 >> (x & 7)
+      const err = old - (black ? 0 : 255)
+      if (x + 1 < w) lum[i + 1] += (err * 7) / 16
+      if (y + 1 < h) {
+        if (x > 0) lum[i + w - 1] += (err * 3) / 16
+        lum[i + w] += (err * 5) / 16
+        if (x + 1 < w) lum[i + w + 1] += err / 16
+      }
+    }
+  return out
+}
+
+/** Hard threshold for text images: crisp edges, no dither noise. */
+function thresholdOf(img: ImageData) {
+  const { width: w, height: h, data } = img
+  const bw = Math.ceil(w / 8)
+  const out = new Uint8Array(bw * h)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4
+      if (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114 < 150) out[y * bw + (x >> 3)] |= 0x80 >> (x & 7)
+    }
+  return out
+}
+
+const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+
+/** GS v 0 raster, sent in bands so small printer buffers keep up. */
+function rasterCmd(bits: Uint8Array, w: number, h: number) {
+  const bw = Math.ceil(w / 8)
+  const out: number[] = []
+  for (let y0 = 0; y0 < h; y0 += 128) {
+    const rows = Math.min(128, h - y0)
+    out.push(0x1d, 0x76, 0x30, 0x00, bw & 0xff, bw >> 8, rows & 0xff, rows >> 8)
+    for (let i = y0 * bw; i < (y0 + rows) * bw; i++) out.push(bits[i])
+  }
+  return out
+}
+
+// ---------- ESC/POS text output ----------
+
+export interface OutOpts { paper: Paper; font?: Font; cols?: number; cut?: boolean; drawer?: boolean; beep?: boolean; logo?: LogoBits | null }
+
+const tail = (o: OutOpts, out: number[]) => {
+  if (o.drawer) out.push(0x1b, 0x70, 0x00, 0x19, 0xfa)
+  if (o.cut !== false) out.push(0x1b, 0x64, 3, 0x1d, 0x56, 0x42, 0x00)
+  else out.push(0x1b, 0x64, 4)
+}
+
+export function toEscpos(d: Doc, o: OutOpts) {
+  const out: number[] = [0x1b, 0x40, 0x1b, 0x4d, o.font === 'b' ? 1 : 0]
+  if (o.beep) out.push(0x1b, 0x42, 0x02, 0x02)
+  const txt = (s: string) => {
+    for (const ch of ascii(s)) out.push(ch.charCodeAt(0))
+  }
+  const align = (a: Align) => out.push(0x1b, 0x61, a === 'left' ? 0 : a === 'center' ? 1 : 2)
+  const style = (bold?: boolean, w: 1 | 2 = 1, h: 1 | 2 = 1) => out.push(0x1b, 0x45, bold ? 1 : 0, 0x1d, 0x21, ((w - 1) << 4) | (h - 1))
+  for (const r of d.rows) {
+    if (r.t === 'text') {
+      align(r.align)
+      style(r.bold, r.w, r.h)
+      txt(r.s)
+    } else if (r.t === 'cells') {
+      align('left')
+      style(r.bold, 1, r.h)
+      // Pad on the ASCII form so the right column stays lined up after symbols are replaced.
+      txt(r.cells.map((c) => padCell(c, ascii(c.s))).join(''))
+    } else if (r.t === 'rule') {
+      align('left')
+      style(false)
+      txt(r.ch.repeat(d.cols))
+    } else if (r.t === 'qr') {
+      align('center')
+      const data = Array.from(new TextEncoder().encode(r.data))
+      const len = data.length + 3
+      const size = o.paper === 58 ? 4 : 6
+      out.push(0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00, 0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, size, 0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31)
+      out.push(0x1d, 0x28, 0x6b, len & 0xff, len >> 8, 0x31, 0x50, 0x30, ...data, 0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30)
+    } else if (r.t === 'logo') {
+      if (!o.logo) continue
+      align('center')
+      out.push(...rasterCmd(fromB64(o.logo.bits), o.logo.w, o.logo.h))
+    }
+    out.push(0x0a)
+  }
+  style(false)
+  align('left')
+  tail(o, out)
+  return new Uint8Array(out)
+}
+
+// ---------- image output ----------
+
+const FONT = '"Consolas","Courier New","Nirmala UI","Mangal","Noto Sans Devanagari",monospace'
+
+/** Draws the doc at the printer's own dot width. Hindi, symbols and the logo all print as they look here. */
+export function toCanvas(d: Doc, o: OutOpts) {
+  const font = o.font ?? 'a'
+  const dots = dotsFor(o.paper, d.cols, font)
+  const cell = dots / d.cols
+  const px = cell / 0.56
+  const lineH = Math.round(px * 1.22)
+  const heights = d.rows.map((r) => {
+    if (r.t === 'text') return lineH * (r.h ?? 1)
+    if (r.t === 'cells') return lineH * (r.h ?? 1)
+    if (r.t === 'rule') return Math.round(lineH * 0.8)
+    if (r.t === 'gap') return Math.round(lineH * 0.6)
+    if (r.t === 'logo') return o.logo ? Math.min(o.logo.h, 400) + 8 : 0
+    return Math.round(dots * 0.42) + 10
+  })
+  const H = Math.max(40, heights.reduce((a, b) => a + b, 0) + lineH)
+  const c = document.createElement('canvas')
+  c.width = dots
+  c.height = H
+  const g = c.getContext('2d')!
+  g.fillStyle = '#fff'
+  g.fillRect(0, 0, dots, H)
+  g.fillStyle = '#000'
+  g.textBaseline = 'middle'
+  let y = 0
+  const draw = (s: string, x: number, mid: number, bold: boolean | undefined, sx: number, sy: number, align: Align, max: number) => {
+    g.save()
+    g.translate(x, mid)
+    g.scale(sx, sy)
+    g.font = `${bold ? 700 : 500} ${px}px ${FONT}`
+    g.textAlign = align
+    g.fillText(s, 0, 0, max / sx)
+    g.restore()
+  }
+  d.rows.forEach((r, i) => {
+    const h = heights[i]
+    const mid = y + h / 2
+    if (r.t === 'text') {
+      const sx = r.w ?? 1
+      const sy = r.h ?? 1
+      const x = r.align === 'left' ? 0 : r.align === 'right' ? dots : dots / 2
+      draw(r.s, x, mid, r.bold, sx, sy, r.align, dots)
+    } else if (r.t === 'cells') {
+      let x = 0
+      for (const cl of r.cells) {
+        const w = cl.w * cell
+        const a = cl.align ?? 'left'
+        draw(cl.s, a === 'left' ? x : a === 'right' ? x + w : x + w / 2, mid, r.bold, 1, r.h ?? 1, a, w - (a === 'left' ? cell * 0.5 : 0))
+        x += w
+      }
+    } else if (r.t === 'rule') {
+      if (r.ch === '=') (g.fillRect(0, mid - 3, dots, 2), g.fillRect(0, mid + 1, dots, 2))
+      else if (r.ch === '.') for (let x = 0; x < dots; x += 8) g.fillRect(x, mid - 1, 3, 2)
+      else if (r.ch === '-') for (let x = 0; x < dots; x += 10) g.fillRect(x, mid - 1, 6, 2)
+      else g.fillRect(0, mid - 1, dots, 2)
+    } else if (r.t === 'qr') {
+      try {
+        const q = QRCode.create(r.data, { errorCorrectionLevel: 'M' })
+        const n = q.modules.size
+        const m = Math.max(2, Math.floor((dots * 0.42) / n))
+        const x0 = Math.round((dots - n * m) / 2)
+        const y0 = Math.round(mid - (n * m) / 2)
+        for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) if (q.modules.get(yy, xx)) g.fillRect(x0 + xx * m, y0 + yy * m, m, m)
+      } catch {
+        /* text too long for a QR code */
+      }
+    } else if (r.t === 'logo' && o.logo) {
+      const L = o.logo
+      const bits = fromB64(L.bits)
+      const bw = Math.ceil(L.w / 8)
+      const img = g.createImageData(L.w, L.h)
+      for (let yy = 0; yy < L.h; yy++)
+        for (let xx = 0; xx < L.w; xx++) {
+          const on = bits[yy * bw + (xx >> 3)] & (0x80 >> (xx & 7))
+          const k = (yy * L.w + xx) * 4
+          img.data[k] = img.data[k + 1] = img.data[k + 2] = on ? 0 : 255
+          img.data[k + 3] = 255
+        }
+      g.putImageData(img, Math.round((dots - L.w) / 2), y + 4)
+    }
+    y += h
+  })
+  return c
+}
+
+/** The doc as one raster image for the printer. */
+export function toRaster(d: Doc, o: OutOpts) {
+  const c = toCanvas(d, o)
+  const bits = thresholdOf(c.getContext('2d')!.getImageData(0, 0, c.width, c.height))
+  const out: number[] = [0x1b, 0x40]
+  if (o.beep) out.push(0x1b, 0x42, 0x02, 0x02)
+  out.push(0x1b, 0x61, 0x01, ...rasterCmd(bits, c.width, c.height))
+  tail(o, out)
+  return new Uint8Array(out)
+}
+
+/** A page with the receipt image at the paper's printable width, for installed printers and the print dialog. */
+export function receiptPage(d: Doc, o: OutOpts) {
+  const c = toCanvas(d, o)
+  const wMm = c.width / DOTS_PER_MM
+  const hMm = c.height / DOTS_PER_MM + 6
+  const html = `<!doctype html><meta charset="utf-8"><style>@page{size:${o.paper}mm ${Math.ceil(hMm)}mm;margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;margin:2mm auto 0;width:${wMm}mm;height:auto;image-rendering:pixelated}</style><body><img src="${c.toDataURL('image/png')}"></body>`
+  return { html, heightMm: hMm }
+}
+
+// ---------- templates ----------
+
+export type BillStyle = 'classic' | 'compact' | 'modern' | 'minimal'
+export interface ReceiptTemplate {
+  style: BillStyle
+  logo: boolean
+  address: boolean
+  phone: boolean
+  gstin: boolean
+  fssai: boolean
+  customer: boolean
+  staff: boolean
+  rate: boolean
+  taxBreakup: boolean
+  qr: boolean
+  qrText: string
+  powered: boolean
+  header: string
+  footer: string
+  kotSize: 'normal' | 'large'
+  kotPrices: boolean
+}
+export const defaultTemplate: ReceiptTemplate = {
+  style: 'classic',
+  logo: true,
+  address: true,
+  phone: true,
+  gstin: true,
+  fssai: true,
+  customer: true,
+  staff: true,
+  rate: false,
+  taxBreakup: true,
+  qr: false,
+  qrText: '',
+  powered: true,
+  header: '',
+  footer: '',
+  kotSize: 'large',
+  kotPrices: false
+}
 
 export interface ReceiptOutlet { name: string; address?: string; phone?: string; gstin?: string; fssai?: string; footer?: string; gstRate?: number }
 export interface ReceiptBill {
@@ -131,125 +439,130 @@ export interface ReceiptBill {
   payMode?: string
   draft?: boolean
   qr?: string
+  /** Printed in a box at the top, for copies, cancelled and refunded bills. */
+  mark?: string
 }
-export interface ReceiptKot { no: number; station: string; label: string; channel: string; at: number; items: { name: string; qty: number; note?: string }[]; note?: string; reprint?: boolean }
+export interface ReceiptKot { no: number; station: string; label: string; channel: string; at: number; items: { name: string; qty: number; note?: string; price?: number }[]; note?: string; reprint?: boolean }
 
 const money = (n: number) => n.toFixed(2)
 
-export function billBytes(b: ReceiptBill, o: ReceiptOutlet, opt: { paper: Paper; cut?: boolean; drawer?: boolean }) {
-  const e = new Esc(opt.paper)
+export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, cols: number, hasLogo: boolean) {
+  const d = new Doc(cols)
   const when = new Date(b.at)
-  e.align('center').bold().size(2).line(o.name || 'BiteChez').size(1).bold(false)
-  if (o.address) e.wrapLine(o.address)
-  if (o.phone) e.line(`Ph ${o.phone}`)
-  if (o.gstin) e.line(`GSTIN ${o.gstin}`)
-  if (o.fssai) e.line(`FSSAI ${o.fssai}`)
-  e.bold().line(b.draft ? 'PRE-BILL (NOT PAID)' : 'TAX INVOICE').bold(false)
-  e.align('left').rule()
-  e.pair(`Bill ${b.billNo ?? 'DRAFT'}`, b.label)
-  e.pair(when.toLocaleDateString('en-IN'), when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))
-  if (b.customer || b.phone) e.pair('Customer', [b.customer, b.phone].filter(Boolean).join(' '))
-  if (b.staff) e.pair('Served by', b.staff)
-  e.rule()
-  const w = e.cols
-  const amtW = 10
-  const qtyW = 4
-  e.bold().line('Item'.padEnd(w - amtW - qtyW) + 'Qty'.padStart(qtyW) + 'Amount'.padStart(amtW)).bold(false)
-  for (const l of b.lines) {
-    const name = wrap(l.name, w - amtW - qtyW - 1)
-    name.forEach((n, i) =>
-      e.line(i === 0 ? n.padEnd(w - amtW - qtyW) + String(l.qty).padStart(qtyW) + money(l.qty * l.price).padStart(amtW) : n)
-    )
-    if (l.qty > 1) e.line(`  @ ${money(l.price)}`)
+  const date = when.toLocaleDateString('en-IN')
+  const time = when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+  const s = t.style
+  const title = b.draft ? 'PRE-BILL (NOT PAID)' : o.gstin ? 'TAX INVOICE' : 'BILL'
+
+  if (t.logo && hasLogo) d.logo()
+  if (s === 'minimal' || s === 'compact') d.center(o.name || 'BiteChez', { bold: true, h: s === 'compact' ? 2 : 1 })
+  else d.center(o.name || 'BiteChez', { bold: true, w: 2, h: 2 })
+  if (t.header) d.center(t.header)
+  if (s === 'compact') {
+    const info = [t.address && o.address, t.phone && o.phone && `Ph ${o.phone}`].filter(Boolean).join(' | ')
+    if (info) d.center(info)
+    const ids = [t.gstin && o.gstin && `GSTIN ${o.gstin}`, t.fssai && o.fssai && `FSSAI ${o.fssai}`].filter(Boolean).join(' ')
+    if (ids) d.center(ids)
+  } else if (s !== 'minimal') {
+    if (t.address && o.address) d.center(o.address)
+    if (t.phone && o.phone) d.center(`Ph ${o.phone}`)
+    if (t.gstin && o.gstin) d.center(`GSTIN ${o.gstin}`)
+    if (t.fssai && o.fssai) d.center(`FSSAI ${o.fssai}`)
   }
-  e.rule()
-  e.pair('Subtotal', money(b.subtotal))
-  if (b.discount > 0) e.pair(b.discountLabel || 'Discount', '-' + money(b.discount))
-  if (b.gst > 0) {
-    const half = b.gst / 2
-    const r = (o.gstRate ?? 5) / 2
-    e.pair(`CGST @${r}%`, money(half))
-    e.pair(`SGST @${r}%`, money(half))
+  if (b.mark) d.rule('=').center(`*** ${b.mark} ***`, { bold: true }).rule('=')
+  if (s === 'modern') d.gap().center(title, { bold: true }).rule('=')
+  else if (s !== 'minimal') d.center(title, { bold: true }).rule()
+  else d.rule()
+
+  if (s === 'compact' || s === 'minimal') {
+    if (cols >= 42) d.pair(`#${b.billNo ?? 'DRAFT'}  ${b.label}`, `${date} ${time}`)
+    else d.pair(`#${b.billNo ?? 'DRAFT'}`, b.label).pair(date, time)
+  } else {
+    d.pair(`Bill: ${b.billNo ?? 'DRAFT'}`, b.label)
+    d.pair(date, time)
   }
-  e.rule('=')
-  e.bold().size(1, 2).pair('TOTAL', `Rs ${money(b.total)}`).size(1).bold(false)
-  if (b.payMode) e.pair('Paid by', b.payMode)
-  e.rule()
-  e.align('center')
-  if (b.qr) e.qr(b.qr, opt.paper === 58 ? 4 : 6).line()
-  e.wrapLine(o.footer || 'Thank you, visit again!')
-  e.line('Powered by BiteChez')
-  if (opt.drawer) e.drawer()
-  if (opt.cut !== false) e.cut()
-  else e.feed(4)
-  return e.bytes()
-}
+  if (t.customer && (b.customer || b.phone)) d.pair(s === 'minimal' ? 'Guest' : 'Customer', [b.customer, b.phone].filter(Boolean).join(' '))
+  if (t.staff && b.staff && s !== 'minimal') d.pair(s === 'compact' ? 'By' : 'Served by', b.staff)
+  d.rule(s === 'modern' ? '.' : '-')
 
-export function kotBytes(k: ReceiptKot, opt: { paper: Paper; cut?: boolean; beep?: boolean }) {
-  const e = new Esc(opt.paper)
-  if (opt.beep) e.beep()
-  e.align('center').bold().size(2).line(`KOT #${k.no}`).size(1)
-  e.line(k.station.toUpperCase()).bold(false)
-  if (k.reprint) e.line('** REPRINT **')
-  e.size(2, 2).bold().line(k.label).size(1).bold(false)
-  e.line(`${new Date(k.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} - ${k.channel}`)
-  e.align('left').rule()
-  for (const it of k.items) {
-    e.bold().size(1, 2).wrapLine(`${it.qty} x ${it.name}`).size(1).bold(false)
-    if (it.note) e.wrapLine(`   >> ${it.note}`)
-  }
-  if (k.note) e.rule().bold().wrapLine(`NOTE: ${k.note}`).bold(false)
-  e.rule()
-  if (opt.cut !== false) e.cut()
-  else e.feed(4)
-  return e.bytes()
-}
-
-export function testBytes(name: string, paper: Paper, how: string) {
-  const e = new Esc(paper)
-  e.align('center').bold().size(2).line('BiteChez').size(1).line('Printer test').bold(false)
-  e.rule().align('left')
-  e.pair('Printer', name)
-  e.pair('Connection', how)
-  e.pair('Paper', `${paper} mm (${colsFor(paper)} columns)`)
-  e.pair('Time', new Date().toLocaleString('en-IN'))
-  e.rule()
-  e.line('Normal text 0123456789')
-  e.bold().line('Bold text').bold(false)
-  e.size(2).line('Large').size(1)
-  e.align('center').qr('https://bitechez.com', paper === 58 ? 4 : 5).line().line('If you can read this, printing works.')
-  return e.cut().bytes()
-}
-
-/** The same receipt as plain HTML, for printers installed in Windows/macOS and the browser print dialog. */
-export function receiptHtml(lines: string[], paper: Paper) {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-  return `<!doctype html><meta charset="utf-8"><style>@page{size:${paper}mm auto;margin:0}body{margin:0;padding:2mm 3mm;font:${paper === 58 ? 10 : 11.5}px/1.35 'Courier New',monospace;color:#000;white-space:pre}</style><body>${lines.map(esc).join('\n')}</body>`
-}
-
-/** Turns ESC/POS bytes back into plain text lines (used for the HTML fallback and the on-screen preview). */
-export function previewLines(bytes: Uint8Array) {
-  const out: string[] = []
-  let cur = ''
-  for (let i = 0; i < bytes.length; i++) {
-    const b = bytes[i]
-    if (b === 0x1b || b === 0x1d) {
-      const c = bytes[i + 1]
-      if (b === 0x1d && c === 0x28) {
-        const len = bytes[i + 3] | (bytes[i + 4] << 8)
-        i += 4 + len
-        continue
-      }
-      if (b === 0x1b && c === 0x70) (i += 4)
-      else if (b === 0x1d && c === 0x56) (i += 3)
-      else if (b === 0x1b && c === 0x42) (i += 3)
-      else if (b === 0x1b && c === 0x40) (i += 1)
-      else i += 2
-      continue
+  // Items: columns sized from the paper so 58 mm and 80 mm keep the same look.
+  const amtW = cols >= 42 ? 10 : 9
+  const qtyW = cols >= 42 ? 5 : 4
+  // A rate column only fits from about 40 characters; narrower paper shows the rate under the item instead.
+  const rateW = t.rate && s !== 'minimal' && cols >= 40 ? 9 : 0
+  const nameW = cols - amtW - qtyW - rateW
+  if (s === 'minimal') {
+    for (const l of b.lines) d.pair(`${l.qty} x ${l.name}`, money(l.qty * l.price))
+  } else {
+    d.cells([{ s: 'Item', w: nameW }, { s: 'Qty', w: qtyW, align: 'right' }, ...(rateW ? [{ s: 'Rate', w: rateW, align: 'right' as Align }] : []), { s: 'Amount', w: amtW, align: 'right' }], { bold: true })
+    if (s === 'modern') d.rule('.')
+    for (const l of b.lines) {
+      const name = wrap(l.name, nameW - 1)
+      d.cells([{ s: name[0], w: nameW }, { s: String(l.qty), w: qtyW, align: 'right' }, ...(rateW ? [{ s: money(l.price), w: rateW, align: 'right' as Align }] : []), { s: money(l.qty * l.price), w: amtW, align: 'right' }])
+      for (const more of name.slice(1)) d.cells([{ s: ' ' + more, w: cols }])
+      if (!rateW && l.qty > 1 && (s === 'classic' || t.rate)) d.cells([{ s: `  @ ${money(l.price)}`, w: cols }])
     }
-    if (b === 0x0a) (out.push(cur), (cur = ''))
-    else if (b >= 0x20 && b < 0x7f) cur += String.fromCharCode(b)
   }
-  if (cur) out.push(cur)
-  return out
+  d.rule(s === 'modern' ? '.' : '-')
+  const items = b.lines.reduce((a, l) => a + l.qty, 0)
+  d.pair(s === 'minimal' ? 'Subtotal' : `Subtotal (${items} item${items === 1 ? '' : 's'})`, money(b.subtotal))
+  if (b.discount > 0) d.pair(b.discountLabel || 'Discount', '-' + money(b.discount))
+  if (b.gst > 0) {
+    const rate = o.gstRate ?? 5
+    if (t.taxBreakup && s !== 'minimal') {
+      d.pair(`CGST @${rate / 2}%`, money(b.gst / 2))
+      d.pair(`SGST @${rate / 2}%`, money(b.gst / 2))
+    } else d.pair(`GST @${rate}%`, money(b.gst))
+  }
+  d.rule(s === 'minimal' ? '-' : '=')
+  if (s === 'modern') d.center(`TOTAL  Rs ${money(b.total)}`, { bold: true, w: 2, h: 2 })
+  else d.pair('TOTAL', `Rs ${money(b.total)}`, { bold: true, h: s === 'minimal' ? 1 : 2 })
+  if (b.payMode) d.pair('Paid by', b.payMode)
+  d.rule(s === 'modern' ? '=' : '-')
+  const qr = b.qr || (t.qr ? t.qrText : '')
+  if (qr) d.qr(qr)
+  d.center(t.footer || o.footer || 'Thank you, visit again!', { bold: s === 'modern' })
+  if (t.powered) d.center('Powered by BiteChez')
+  return d
+}
+
+export function kotDoc(k: ReceiptKot, t: ReceiptTemplate, cols: number) {
+  const d = new Doc(cols)
+  const big = t.kotSize === 'large'
+  d.center(`KOT #${k.no}`, { bold: true, w: 2, h: 2 })
+  d.center(k.station.toUpperCase(), { bold: true })
+  if (k.reprint) d.center('** REPRINT **', { bold: true })
+  d.center(k.label, { bold: true, w: 2, h: 2 })
+  d.center(`${new Date(k.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} - ${k.channel}`)
+  d.rule()
+  for (const it of k.items) {
+    if (t.kotPrices && it.price != null) d.pair(`${it.qty} x ${it.name}`, money(it.qty * it.price), { bold: true, h: big ? 2 : 1 })
+    else d.text(`${it.qty} x ${it.name}`, { bold: true, h: big ? 2 : 1 })
+    if (it.note) d.text(`   >> ${it.note}`)
+  }
+  if (k.note) d.rule().text(`NOTE: ${k.note}`, { bold: true })
+  d.rule()
+  return d
+}
+
+export function testDoc(name: string, how: string, paper: Paper, cols: number, hasLogo: boolean) {
+  const d = new Doc(cols)
+  if (hasLogo) d.logo()
+  d.center('BiteChez', { bold: true, w: 2, h: 2 }).center('Printer test', { bold: true }).rule()
+  d.pair('Printer', name)
+  d.pair('Connection', how)
+  d.pair('Paper', `${paper} mm, ${cols} characters`)
+  d.pair('Time', new Date().toLocaleString('en-IN'))
+  d.rule()
+  d.text('Normal text 0123456789')
+  d.text('Bold text', { bold: true })
+  d.text('Large', { w: 2, h: 2 })
+  d.text('Hindi: धन्यवाद (prints in image mode)')
+  d.rule()
+  const ruler = '1234567890'.repeat(Math.ceil(cols / 10)).slice(0, cols)
+  d.text(ruler)
+  d.center('The line above should fill the paper exactly.')
+  d.qr('https://bitechez.com')
+  d.center('If you can read this, printing works.')
+  return d
 }

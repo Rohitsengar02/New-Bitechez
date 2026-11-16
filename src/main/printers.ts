@@ -72,13 +72,13 @@ function sendRaw(host: string, port: number, data: Buffer) {
   })
 }
 
-async function printHtml(deviceName: string, html: string, widthMm: number) {
+async function printHtml(deviceName: string, html: string, widthMm: number, heightMm = 297) {
   const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } })
   try {
     await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
     return await new Promise<boolean>((resolve) =>
       w.webContents.print(
-        { silent: true, deviceName, printBackground: false, margins: { marginType: 'none' }, pageSize: { width: widthMm * 1000, height: 297000 } },
+        { silent: true, deviceName, printBackground: false, margins: { marginType: 'none' }, pageSize: { width: widthMm * 1000, height: Math.round(heightMm * 1000) } },
         (ok) => resolve(ok)
       )
     )
@@ -113,9 +113,10 @@ export function registerPrinterIpc(getWin: () => BrowserWindow | null) {
     const list = await w.webContents.getPrintersAsync()
     return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!(p as { isDefault?: boolean }).isDefault }))
   })
-  ipcMain.handle('printers:html', (_e, device, html, width) => {
-    if (typeof device !== 'string' || typeof html !== 'string' || html.length > 2_000_000) throw new Error('bad argument')
-    return printHtml(device, html, Number(width) === 58 ? 58 : 80)
+  ipcMain.handle('printers:html', (_e, device, html, width, height) => {
+    if (typeof device !== 'string' || typeof html !== 'string' || html.length > 8_000_000) throw new Error('bad argument')
+    const h = Number(height)
+    return printHtml(device, html, Number(width) === 58 ? 58 : 80, Number.isFinite(h) && h >= 40 && h <= 3000 ? h : 297)
   })
   // Device chooser for Web Bluetooth / WebUSB: the renderer shows the list and answers with an id ('' cancels).
   ipcMain.handle('printers:pick', (_e, id) => {
