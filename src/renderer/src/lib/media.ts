@@ -36,7 +36,15 @@ export const fileSrc = (f: { url: string }) => mediaSrc(f.url)!
 export const fmtBytes = (n: number) =>
   n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`
 
-const dataUrlToBlob = async (d: string) => (await fetch(d)).blob()
+/** A data: URL as a Blob, without fetch (the site's security policy does not allow fetching data: URLs). */
+export function dataUrlToBlob(d: string): Blob {
+  const [head, body] = d.split(',', 2)
+  const mime = /data:([^;,]+)/.exec(head)?.[1] ?? 'application/octet-stream'
+  const bin = atob(body ?? '')
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
 
 /** Resizes a photo to at most `max` px on its longer side and returns a WebP (or JPEG) data URL. */
 export async function shrinkImage(file: Blob, max = 800, quality = 0.82): Promise<string> {
@@ -72,7 +80,7 @@ export async function uploadMenuPhoto(file: Blob): Promise<string> {
   const a = useAccount.getState().account
   if (!a) return data // live demo: keep it on this device
   try {
-    const blob = await dataUrlToBlob(data)
+    const blob = dataUrlToBlob(data)
     const base = file instanceof File ? file.name.replace(/\.[^.]+$/, '') : 'menu-photo'
     const f = await uploadFile(blob, { name: `${base}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`, folder: 'Menu' })
     return f.url.startsWith('/api/') ? apiBase() + f.url : f.url

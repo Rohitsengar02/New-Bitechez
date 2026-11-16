@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Plus, Pencil, Trash2, Package, ImagePlus, Loader2, Truck, IndianRupee, ShoppingCart, AlertTriangle, Settings2, Boxes, Star } from 'lucide-react'
 import { Button, Modal, Field, Toggle, StatCard, Badge, inputCls } from '@/components/ui'
 import { cn } from '@/lib/format'
-import { mediaSrc, shrinkImage, uploadFile } from '@/lib/media'
+import { mediaSrc, shrinkImage, uploadFile, dataUrlToBlob } from '@/lib/media'
 import { ApiError } from '@/lib/api'
 import { MediaPicker } from '@/components/MediaLibrary'
 import { storeIcons } from '@/screens/Supplies'
@@ -66,7 +66,7 @@ function ProductModal({ value, cats, onClose, onSaved }: { value: (Omit<Prod, 'i
       const data = await shrinkImage(f, 1000)
       try {
         // Product photos live on Cloudflare R2 with the rest of the BiteChez media.
-        const blob = await (await fetch(data)).blob()
+        const blob = dataUrlToBlob(data)
         const r = await uploadFile(blob, { admin: useAdmin.getState().session?.token, name: `${f.name.replace(/\.[^.]+$/, '')}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`, folder: 'Store' })
         setP((x) => x && { ...x, image: r.url })
         return
