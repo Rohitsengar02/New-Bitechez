@@ -5,7 +5,7 @@ import {
   ExternalLink, CloudOff, Package
 } from 'lucide-react'
 import { api, ApiError, errMsg } from '@/lib/api'
-import { uploadFile, fileSrc, fmtBytes, type LibFile, type FileKind } from '@/lib/media'
+import { uploadFile, fileSrc, mediaSrc, fmtBytes, type LibFile, type FileKind } from '@/lib/media'
 import { useAccount } from '@/store/account'
 import { cn } from '@/lib/format'
 import { Button, Modal, inputCls, spring } from './ui'
@@ -224,10 +224,13 @@ const bump = (stats: ListRes['stats'], f: LibFile) => {
 }
 
 function Thumb({ f, big }: { f: LibFile; big?: boolean }) {
-  const [broken, setBroken] = useState(false)
-  if (f.kind === 'image' && !broken) return <div className={cn('bg-ink-50', big ? 'max-h-[50vh]' : 'aspect-square')}><img src={fileSrc(f)} alt="" loading="lazy" onError={() => setBroken(true)} className={cn('h-full w-full', big ? 'max-h-[50vh] object-contain' : 'object-cover transition duration-300 group-hover:scale-105')} /></div>
-  if (f.kind === 'video' && big) return <video src={fileSrc(f)} controls className="max-h-[50vh] w-full rounded-xl bg-black" />
-  if (f.kind === 'audio' && big) return <audio src={fileSrc(f)} controls className="w-full" />
+  // The public R2 address first; if it does not load (public access off or a wrong domain), the server's signed link.
+  const [tries, setTries] = useState(0)
+  const src = tries === 0 ? fileSrc(f) : mediaSrc(`/api/files/${f.id}/raw`)!
+  const broken = tries > 1 || (tries === 1 && fileSrc(f) === src)
+  if (f.kind === 'image' && !broken) return <div className={cn('bg-ink-50', big ? 'max-h-[50vh]' : 'aspect-square')}><img src={src} alt="" loading="lazy" onError={() => setTries((t) => t + 1)} className={cn('h-full w-full', big ? 'max-h-[50vh] object-contain' : 'object-cover transition duration-300 group-hover:scale-105')} /></div>
+  if (f.kind === 'video' && big) return <video src={src} controls className="max-h-[50vh] w-full rounded-xl bg-black" />
+  if (f.kind === 'audio' && big) return <audio src={src} controls className="w-full" />
   const m = KIND_META[f.kind]
   return (
     <div className={cn('grid place-items-center', big ? 'h-40 rounded-xl' : 'aspect-square', m?.tint ?? 'bg-ink-50 text-ink-500')}>
