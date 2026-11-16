@@ -226,7 +226,7 @@ export default function Tables() {
 
           <AnimatePresence>
             {moveMode && (
-              <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} className="fixed inset-x-3 bottom-28 z-30 mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-ink-900 p-3 pl-4 text-sm text-white shadow-2xl lg:bottom-6">
+              <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} className="fixed inset-x-3 bottom-[calc(var(--bb-h)+0.75rem)] z-30 mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-ink-900 p-3 pl-4 text-sm text-white shadow-2xl lg:bottom-6">
                 <CircleDot size={18} className="text-saffron-400" />
                 <span className="flex-1">Tap the table to {moveMode} {sel} {moveMode === 'move' ? 'to' : 'into'}</span>
                 <Button size="sm" tone="secondary" onClick={() => setMoveMode(null)}>Cancel</Button>

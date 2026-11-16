@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeft, ArrowRight, Check, Eye, EyeOff, Phone, Mail, User, Lock, Store, MapPin, FileCheck2, Settings2, Crown, KeyRound, ShieldCheck,
-  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn
+  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn, CreditCard, BadgeCheck
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
-import { useAccount, usePlans, usePlansFailed, useTrialDays, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
+import { payForPlan } from '@/components/Cloud'
+import { useAccount, usePlans, usePlansFailed, useTrialDays, useOnlinePayments, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
 import { api, ApiError, needsServerAddress, setServerAddress, apiBase } from '@/lib/api'
 import { BrandMark } from './brand'
 import { sitePage } from '@/lib/site'
@@ -406,6 +407,7 @@ export function Register() {
   const trialDays = useTrialDays()
   // Plans and prices come straight from the admin panel. The built-in list only shows when the server cannot be reached.
   const plans = useMemo(() => (live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : failed ? fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id })) : []), [live, failed])
+  const pickedPaid = (plans.find((p) => p.id === d.plan)?.price ?? 0) > 0
   const [otpToken, setOtpToken] = useState('')
   const [otpOff, setOtpOff] = useState(false)
   const [serverErr, setServerErr] = useState('')
@@ -427,6 +429,10 @@ export function Register() {
   })
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
+  const payOnline = useOnlinePayments()
+  const [payNow, setPayNow] = useState(true)
+  const [paid, setPaid] = useState<'paid' | 'skipped' | null>(null)
+  const [payErr, setPayErr] = useState('')
   const [created, setCreated] = useState<Account | null>(null)
   const otp = useOtp()
   const [code, setCode] = useState('')
@@ -547,6 +553,15 @@ export function Register() {
       } catch {
         /* ignore */
       }
+      // Paid plan picked with "Pay now": open BiteChez's Cashfree checkout right away. The account already works on the trial if they close it.
+      if (payOnline && pickedPaid && payNow) {
+        try {
+          setPaid((await payForPlan(d.plan, d.billing)) ? 'paid' : 'skipped')
+        } catch (e) {
+          setPaid('skipped')
+          setPayErr(errMsg(e))
+        }
+      }
       setCreated(useAccount.getState().account)
     } catch (e) {
       // Send them back to the step with the problem.
@@ -563,7 +578,7 @@ export function Register() {
   }
   const back = () => (setDir(-1), setTouched(false), setStep(Math.max(0, step - 1)))
 
-  if (created) return <Welcome account={created} />
+  if (created) return <Welcome account={created} paid={paid} payErr={payErr} />
 
   const S = steps[step]
   return (
@@ -740,7 +755,7 @@ export function Register() {
 
             {step === 4 && (
               <section className="space-y-4">
-                <Heading title="Pick a plan" body={`Paid plans start with ${trialDays} days free. No card needed now; you can change plans any time.`} />
+                <Heading title="Pick a plan" body={payOnline ? `Pay securely with Cashfree (UPI, cards, netbanking) or start with ${trialDays} days free. Change plans any time.` : `Paid plans start with ${trialDays} days free. You can change plans any time.`} />
                 <div className="flex justify-center">
                   <div className="flex rounded-xl bg-ink-50 p-1 ring-1 ring-ink-100">
                     {(['monthly', 'yearly'] as const).map((b) => (
@@ -780,6 +795,19 @@ export function Register() {
                     )
                   })}
                 </div>
+                {payOnline && pickedPaid && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {([
+                      [true, 'Pay now', `Your paid ${d.billing === 'yearly' ? 'year' : 'month'} starts after the ${trialDays} free days, so you lose nothing.`],
+                      [false, `Start ${trialDays} days free`, 'Pay later from Settings › Plan & billing.']
+                    ] as const).map(([v, t, b]) => (
+                      <button key={t} type="button" onClick={() => setPayNow(v)} className={cn('rounded-2xl p-3.5 text-left ring-1 transition', payNow === v ? 'bg-brand-50 ring-2 ring-brand-400' : 'bg-white ring-ink-200 hover:ring-ink-300')}>
+                        <div className="flex items-center gap-2 text-sm font-extrabold">{v ? <CreditCard size={16} className="text-brand-600" /> : <Sparkles size={16} className="text-saffron-500" />}{t}</div>
+                        <div className="mt-0.5 text-xs text-ink-500">{b}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
 
@@ -833,7 +861,7 @@ export function Register() {
             <button type="button" onClick={back} className="inline-flex h-12 items-center gap-1.5 rounded-xl px-5 text-[15px] font-bold text-ink-700 ring-1 ring-ink-200 transition hover:bg-ink-50"><ArrowLeft size={18} /> Back</button>
           )}
           <div className="flex-1">
-            <Primary onClick={next} loading={busy}>{step === steps.length - 1 ? <><Sparkles size={18} /> Create my restaurant</> : <>Continue <ArrowRight size={18} /></>}</Primary>
+            <Primary onClick={next} loading={busy}>{step === steps.length - 1 ? payOnline && pickedPaid && payNow ? <><CreditCard size={18} /> Create & pay</> : <><Sparkles size={18} /> Create my restaurant</> : <>Continue <ArrowRight size={18} /></>}</Primary>
           </div>
         </div>
         {step === 0 && (
@@ -886,7 +914,24 @@ function PinInput({ value, onChange, autoFocus }: { value: string; onChange: (v:
 
 // ---------------------------------------------------------------- welcome
 
-function Welcome({ account }: { account: Account }) {
+function Welcome({ account: first, paid: paid0, payErr }: { account: Account; paid: 'paid' | 'skipped' | null; payErr: string }) {
+  const account = useAccount((s) => s.account) ?? first
+  const payOnline = useOnlinePayments()
+  const [paid, setPaid] = useState(paid0)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(payErr)
+  const pay = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      if (await payForPlan(account.plan?.id ?? '', account.billing ?? 'monthly')) setPaid('paid')
+      else setErr('Payment was not completed. You can try again, or pay later from Settings.')
+    } catch (e) {
+      setErr(errMsg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   const bits = useMemo(() => Array.from({ length: 40 }, (_, i) => ({ x: (Math.random() - 0.5) * 700, y: -Math.random() * 500 - 80, r: Math.random() * 540, c: ['#31d17f', '#ffb02e', '#0fb866', '#ffd27a', '#0b4d31'][i % 5], d: Math.random() * 0.3 })), [])
   const checklist = [
     ['Restaurant name, address and GSTIN on bills', true],
@@ -906,8 +951,21 @@ function Welcome({ account }: { account: Account }) {
         <motion.span initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 0.2 }} className="mx-auto grid size-16 place-items-center rounded-2xl bg-brand-500 text-white shadow-(--shadow-glow)"><PartyPopper size={30} /></motion.span>
         <h1 className="mt-5 text-3xl font-extrabold tracking-tight">{account.restaurant.name} is ready</h1>
         <p className="mt-2 text-ink-500">
-          Welcome, {account.owner.name.split(' ')[0]}. {!account.plan?.price_monthly ? `You are on the free ${account.plan?.name ?? 'Starter'} plan.` : `Your ${account.plan.name} trial runs until ${new Date(account.trialEnds ?? Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}.`}
+          Welcome, {account.owner.name.split(' ')[0]}. {!account.plan?.price_monthly ? `You are on the free ${account.plan?.name ?? 'Starter'} plan.` : paid === 'paid' ? `Payment received. Your ${account.plan.name} plan is active.` : `Your ${account.plan.name} trial runs until ${new Date(account.trialEnds ?? Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}.`}
         </p>
+        {!!account.plan?.price_monthly && paid !== 'paid' && payOnline && (
+          <div className="mt-4 rounded-2xl bg-saffron-50 p-3.5 text-left text-sm ring-1 ring-saffron-100">
+            <div className="flex items-center gap-3">
+              <CreditCard size={18} className="shrink-0 text-saffron-600" />
+              <span className="flex-1 font-semibold text-ink-700">Pay for {account.plan.name} now and keep your trial days.</span>
+              <button onClick={pay} disabled={busy} className="h-9 shrink-0 rounded-xl bg-ink-900 px-3.5 text-xs font-bold text-white disabled:opacity-60">{busy ? 'Opening…' : 'Pay now'}</button>
+            </div>
+            {err && <div className="mt-2 text-xs text-ink-600">{err}</div>}
+          </div>
+        )}
+        {paid === 'paid' && (
+          <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-brand-50 p-3 text-sm font-bold text-brand-700"><BadgeCheck size={18} /> Paid with Cashfree</div>
+        )}
         <ul className="mt-6 space-y-2 text-left">
           {checklist.map(([t, done], i) => (
             <motion.li key={t} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.4 + i * 0.08 }} className="flex items-center gap-3 rounded-xl bg-ink-50 px-3.5 py-2.5 text-sm font-semibold">

@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { openDb, kvGet, kvSet, kvDel, outboxAdd, outboxPending, auditAppend, auditVerify } from './db'
 import { startLanServer, setMenu, setStatus, lanAddress, LAN_PORT } from './lan'
+import { registerPrinterIpc, attachDeviceChooser } from './printers'
 import { loadPrefs, claimSingleInstance, windowBounds, attachWindow, initDesktop } from './desktop'
 
 let win: BrowserWindow | null = null
@@ -31,6 +32,7 @@ function createWindow(): void {
     win?.show()
   })
   attachWindow(win)
+  attachDeviceChooser(win)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
@@ -73,6 +75,7 @@ if (!claimSingleInstance(() => win)) app.quit()
 else app.whenReady().then(() => {
   openDb()
   registerIpc()
+  registerPrinterIpc(() => win)
   initDesktop(() => win)
   createWindow()
   startLanServer(join(__dirname, '../renderer'), (e) => win?.webContents.send('qr:event', e))

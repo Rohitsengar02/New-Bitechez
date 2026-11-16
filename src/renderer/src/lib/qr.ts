@@ -19,7 +19,8 @@ export type QrEvent =
   | { type: 'order'; ref: string; table: string; lines: QrLine[]; name?: string; phone?: string; at: number }
   | { type: 'request'; table: string; kind: 'Service' | 'Refill' | 'Bill' | 'Assistance' | 'Special'; note: string; at: number }
   | { type: 'feedback'; table: string; ref: string; stars: number; comment?: string; at: number }
-  | { type: 'reward'; ref: string; orderRef: string; table: string; amount: number; points: number; name?: string; phone?: string; at: number }
+  | { type: 'reward'; ref: string; orderRef: string; table: string; amount: number; points: number; name?: string; phone?: string; source?: 'loyalty' | 'games'; at: number }
+  | { type: 'online'; ref: string; channelOrderId: string; platform: string; platformName: string; channel: string; extId: string; name?: string; phone?: string; address?: string; note?: string; payment?: string; total: number; test?: boolean; lines: { name: string; qty: number; price: number; itemId?: string; note?: string }[]; at: number }
   | { type: 'payment'; ref: string; table: string; orderId: string; amount: number; provider: string; paymentId?: string | null; source: 'pos' | 'qr'; device?: string | null; at: number }
 
 export type QrStage = 'received' | 'preparing' | 'ready' | 'served' | 'paid'

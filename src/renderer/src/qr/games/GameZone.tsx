@@ -1,8 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, animate } from 'motion/react'
-import { X, Coins, Trophy, Gamepad2, ChefHat, Sparkles, Loader2, RotateCcw, LayoutGrid, Flag, Gift, Lock, CheckCircle2 } from 'lucide-react'
-import { Console } from './Console'
-import { Bus, sfx, type GameInfo, type GameProps } from './kit'
+import { X, Coins, Trophy, Gamepad2, ChefHat, Sparkles, Loader2, RotateCcw, LayoutGrid, Flag, Gift, Lock, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { Bus, sfx, type GameInfo, type GameProps, type Key } from './kit'
 import { gz, live, GzError, type Session } from './api'
 
 // Game Zone: opens on the guest's QR page once they order, and stays open until the food is ready.
@@ -90,7 +89,7 @@ export default function GameZone({ open, onClose, phone, name, order, stage, out
 
             <AnimatePresence mode="wait">
               {game && !result ? (
-                <Play key={`${game}-${round}`} id={game} live={canPlay} ses={ses} phone={phone} order={order} onDone={(r) => (setResult(r), r.points > 0 && ses && void load())} />
+                <Play key={`${game}-${round}`} id={game} live={canPlay} ses={ses} phone={phone} order={order} stage={stage} onBack={() => (setGame(null), setResult(null))} onDone={(r) => (setResult(r), r.points > 0 && ses && void load())} />
               ) : game && result ? (
                 <ResultCard key="result" r={result} ses={ses} onAgain={() => startGame(game)} onGames={() => (setGame(null), setResult(null))} />
               ) : (
@@ -214,7 +213,7 @@ function Redeem({ ses, phone, stage, onDone }: { ses: Session; phone: string; st
   )
 }
 
-function Play({ id, live: isLive, ses, phone, order, onDone }: { id: string; live: boolean; ses: Session | null; phone: string; order: Order; onDone: (r: Result) => void }) {
+function Play({ id, live: isLive, ses, phone, order, stage, onDone, onBack }: { id: string; live: boolean; ses: Session | null; phone: string; order: Order; stage: string | null; onDone: (r: Result) => void; onBack: () => void }) {
   const g = GAMES.find((x) => x.id === id)!
   const bus = useMemo(() => new Bus(), [])
   const [score, setScore] = useState(0)
@@ -257,24 +256,56 @@ function Play({ id, live: isLive, ses, phone, order, onDone }: { id: string; liv
   )
   const onOver = useCallback((n: number) => void finish(n), [finish])
 
+  // Keyboard on laptops: arrows, space and enter.
+  useEffect(() => {
+    const m: Record<string, Key> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', ' ': 'a', Enter: 'a' }
+    const d = (e: KeyboardEvent) => m[e.key] && !e.repeat && (e.preventDefault(), bus.emit(m[e.key], true))
+    const u = (e: KeyboardEvent) => m[e.key] && bus.emit(m[e.key], false)
+    window.addEventListener('keydown', d)
+    window.addEventListener('keyup', u)
+    return () => (window.removeEventListener('keydown', d), window.removeEventListener('keyup', u))
+  }, [bus])
+
+  const steps = ['received', 'preparing', 'ready']
+  const at = Math.max(0, steps.indexOf(stage ?? 'received'))
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-4">
-      <div className="mb-3 flex items-center justify-between">
-        <div><div className="text-base font-extrabold">{g.icon} {g.name}</div><div className="text-xs text-white/55">{g.tag} · {g.how}</div></div>
-        <button onClick={() => void finish(scoreRef.current)} disabled={saving} className="flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold ring-1 ring-white/15">{saving ? <Loader2 size={14} className="animate-spin" /> : <Flag size={14} />} End & save</button>
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[80] flex flex-col overflow-hidden text-white" style={{ background: `radial-gradient(120% 80% at 50% 0%, ${g.from}55, transparent 60%), linear-gradient(180deg, #0b1512, #050908)` }}>
+      {/* top: back, game, score, end */}
+      <div className="relative z-10 flex items-center gap-2.5 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <button onClick={onBack} className="grid size-10 shrink-0 place-items-center rounded-2xl bg-white/10 ring-1 ring-white/15 backdrop-blur" aria-label="Back to games"><ArrowLeft size={19} /></button>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[15px] font-extrabold">{g.icon} {g.name}</div>
+          <div className="truncate text-[11px] text-white/55">{g.how}</div>
+        </div>
+        <span className="rounded-2xl bg-black/30 px-3 py-1.5 text-right ring-1 ring-white/10"><span className="block text-[9px] font-bold tracking-wider text-white/50 uppercase">Score</span><span className="block text-lg leading-none font-black text-saffron-300 tabular-nums">{score}</span></span>
+        <button onClick={() => void finish(scoreRef.current)} disabled={saving} className="flex h-10 items-center gap-1.5 rounded-2xl bg-white px-3 text-xs font-black text-ink-900 disabled:opacity-60">{saving ? <Loader2 size={14} className="animate-spin" /> : <Flag size={14} />} End</button>
       </div>
-      <Console bus={bus} title={g.name} score={score} accent={[g.from, g.to]} hint={g.how}>
-        {countdown > 0 ? (
-          <div className="grid h-full place-items-center">
-            <motion.span key={countdown} initial={{ scale: 2.2, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-7xl font-black text-white drop-shadow-[0_0_24px_rgb(255_176_46/0.8)]">{countdown}</motion.span>
+      {/* order tracking */}
+      {order && (
+        <div className="relative z-10 mx-3 mt-2.5 rounded-2xl bg-white/[0.07] px-3 py-2 ring-1 ring-white/10 backdrop-blur">
+          <div className="flex items-center gap-2 text-xs">
+            <ChefHat size={15} className={isLive ? 'text-brand-300' : 'text-saffron-300'} />
+            <span className="min-w-0 flex-1 truncate font-bold">{STAGE_TEXT[stage ?? 'received'] ?? 'Order placed'} <span className="font-semibold text-white/50">· #{order.ref.slice(-4).toUpperCase()}</span></span>
+            <span className="shrink-0 font-semibold text-white/55">{isLive ? `${ses?.order.earned ?? 0}/${ses?.settings.maxEarnPerOrder ?? 0} pts` : 'Practice'}</span>
           </div>
-        ) : (
-          <Suspense fallback={<div className="grid h-full place-items-center"><Loader2 className="animate-spin text-white/60" /></div>}>
-            <g.C bus={bus} onScore={onScore} onOver={onOver} />
-          </Suspense>
-        )}
-        {saving && <div className="absolute inset-0 grid place-items-center bg-black/60 text-sm font-bold"><span className="flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Saving your score…</span></div>}
-      </Console>
+          <div className="mt-1.5 flex gap-1">{steps.map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= at ? 'bg-gradient-to-r from-brand-400 to-saffron-300' : 'bg-white/10'} ${i === at && isLive ? 'animate-pulse' : ''}`} />)}</div>
+        </div>
+      )}
+      {/* the game, as big as the screen allows */}
+      <div className="relative flex min-h-0 flex-1 items-center justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="relative aspect-square w-full max-w-[min(100%,calc(100dvh-170px))] overflow-hidden rounded-[22px] bg-black/40 shadow-[0_30px_60px_-20px_rgb(0_0_0/0.9)] ring-1 ring-white/10">
+          {countdown > 0 ? (
+            <div className="grid h-full place-items-center">
+              <motion.span key={countdown} initial={{ scale: 2.2, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-8xl font-black text-white drop-shadow-[0_0_24px_rgb(255_176_46/0.8)]">{countdown}</motion.span>
+            </div>
+          ) : (
+            <Suspense fallback={<div className="grid h-full place-items-center"><Loader2 className="animate-spin text-white/60" /></div>}>
+              <g.C bus={bus} onScore={onScore} onOver={onOver} />
+            </Suspense>
+          )}
+          {saving && <div className="absolute inset-0 grid place-items-center bg-black/60 text-sm font-bold"><span className="flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Saving your score…</span></div>}
+        </div>
+      </div>
     </motion.div>
   )
 }

@@ -304,7 +304,7 @@ export function Page({ title, actions, toolbar, children, className }: { title: 
   // No visible page heading: the active tab already says where you are. One toolbar row holds
   // the page's filters on the left and its actions on the right, so every page lines up the same.
   return (
-    <div className={cn('scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-4 sm:pt-4 lg:pb-4', className)}>
+    <div className={cn('scroll-thin h-full overflow-y-auto px-3 pt-3 pb-[calc(var(--bb-h)+1.5rem)] sm:px-4 sm:pt-4 lg:pb-4', className)}>
       <h1 className="sr-only">{title}</h1>
       {(toolbar || actions) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">

@@ -28,6 +28,7 @@ export type Settings = {
   announcement: { text: string; tone: 'info' | 'warn' | 'success'; active: boolean }
   waPacing: { minGapSec: number; maxGapSec: number; dailyCapNewNumber: number }
   gstOnSubscription: number
+  subscriptionCashfree?: { appId: string; secretEnc: string; env: 'production' | 'sandbox'; savedAt?: string; savedBy?: string }
 }
 export const settings = () => cached<Settings>(keys.settings, 300, async () => Object.fromEntries((await q<{ key: string; value: unknown }>('SELECT key, value FROM platform_settings')).map((r) => [r.key, r.value])) as Settings)
 export const bustSettings = () => bust(keys.settings)

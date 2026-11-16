@@ -1,3 +1,4 @@
+import { cashfreeAccount } from '../lib/subpay.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { q, one, tx } from '../db.js'
@@ -7,7 +8,6 @@ import { verifyPassword, sha256 } from '../lib/security.js'
 import { allow } from '../redis.js'
 import { planById, restaurantGate, accessState, waQuota, settings, bustRestaurant, audit } from '../lib/platform.js'
 import { getWa, disconnectWa } from '../lib/wa.js'
-import { config } from '../config.js'
 
 /** Everything the POS needs after sign-in: who you are, your restaurant, outlets, plan, limits and status. */
 export async function bootstrap(userId: string) {
@@ -29,7 +29,7 @@ export async function bootstrap(userId: string) {
     plan,
     access: gate ? accessState(gate) : { ok: false, reason: 'Restaurant not found' },
     wa: { status: wa?.status ?? 'not_connected', phone: wa?.phone ?? null, ...(await waQuota(r!.id)) },
-    platform: { announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, payments: !!(config.cashfree.appId && config.cashfree.secretKey) }
+    platform: { announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, payments: (await cashfreeAccount()).source !== 'none' }
   }
 }
 

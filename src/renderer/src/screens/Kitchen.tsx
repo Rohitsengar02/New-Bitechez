@@ -180,7 +180,7 @@ export default function Kitchen() {
 
   return (
     <>
-      <div className="scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-4 sm:pt-4 lg:pb-4">
+      <div className="scroll-thin h-full overflow-y-auto px-3 pt-3 pb-[calc(var(--bb-h)+1.5rem)] sm:px-4 sm:pt-4 lg:pb-4">
         <h1 className="sr-only">Kitchen OS</h1>
         <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
           <StatCard index={0} label="New KOTs" value={kots.filter((k) => k.status === 'new').length} icon={<Soup size={20} />} tone="red" />

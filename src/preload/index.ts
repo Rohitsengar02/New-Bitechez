@@ -18,6 +18,19 @@ contextBridge.exposeInMainWorld('bitechez', {
     verify: () => ipcRenderer.invoke('audit:verify')
   },
   print: () => ipcRenderer.invoke('print:silent'),
+  printers: {
+    scan: (extra?: string) => ipcRenderer.invoke('printers:scan', extra),
+    probe: (host: string, port: number) => ipcRenderer.invoke('printers:probe', host, port),
+    raw: (host: string, port: number, b64: string) => ipcRenderer.invoke('printers:raw', host, port, b64),
+    system: () => ipcRenderer.invoke('printers:system'),
+    html: (device: string, html: string, width: number) => ipcRenderer.invoke('printers:html', device, html, width),
+    pick: (id: string) => ipcRenderer.invoke('printers:pick', id),
+    onDevices: (cb: (d: unknown) => void) => {
+      const h = (_e: unknown, d: unknown) => cb(d)
+      ipcRenderer.on('printers:devices', h)
+      return () => ipcRenderer.removeListener('printers:devices', h)
+    }
+  },
   desktop: {
     info: () => ipcRenderer.invoke('desktop:info'),
     set: (key: string, value: boolean) => ipcRenderer.invoke('desktop:set', key, value),

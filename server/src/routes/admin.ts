@@ -2,13 +2,16 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { q, one, tx } from '../db.js'
 import { allow } from '../redis.js'
-import { parse, bad, notFound, forbidden, tooMany, unauthorized, conflict } from '../lib/http.js'
+import { parse, bad, notFound, forbidden, tooMany, unauthorized, conflict, HttpError } from '../lib/http.js'
 import { hashPassword, verifyPassword } from '../lib/security.js'
 import { createSession, endSession, endAllSessions, requireAdmin, tokenOf, type AdminCtx } from '../lib/auth.js'
 import { allPlans, bustPlans, settings, bustSettings, bustRestaurant, waQuota, waUsed, audit, ym } from '../lib/platform.js'
 import { connectWa, refreshWa, waQr, disconnectWa, enqueueWa, getWa, PLATFORM } from '../lib/wa.js'
 import { openwaConfigured } from '../lib/openwa.js'
 import { activatePayment, priceFor } from './billing.js'
+import { cashfreeAccount, cfBaseFor } from '../lib/subpay.js'
+import { encrypt, mask } from '../lib/gateways.js'
+import { config } from '../config.js'
 
 // Net sales (before tax) of paid POS orders, read straight from the synced order records.
 const ORDERS = `
@@ -116,6 +119,57 @@ export default async function adminRoutes(app: FastifyInstance) {
       recent,
       platformWa: (await getWa(PLATFORM))?.status ?? 'not_connected'
     }
+  })
+
+  /** Subscription revenue: 12 months of payments and signups, plan mix, renewals due and trial conversion. */
+  app.get('/api/admin/revenue', async (req) => {
+    await requireAdmin(req)
+    const [months, mix, due, conversion, methods, mrr] = await Promise.all([
+      q<{ m: string; revenue: number; payments: number; signups: number }>(
+        `SELECT to_char(m, 'YYYY-MM') AS m,
+                (SELECT COALESCE(sum(amount),0)::int FROM payments WHERE status = 'paid' AND date_trunc('month', paid_at) = m) AS revenue,
+                (SELECT count(*)::int FROM payments WHERE status = 'paid' AND date_trunc('month', paid_at) = m) AS payments,
+                (SELECT count(*)::int FROM restaurants WHERE date_trunc('month', created_at) = m) AS signups
+         FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') m`
+      ),
+      q<{ plan: string; name: string; status: string; n: number }>('SELECT r.plan_id AS plan, p.name, r.status, count(*)::int AS n FROM restaurants r JOIN plans p ON p.id = r.plan_id GROUP BY 1,2,3 ORDER BY 1'),
+      q(`SELECT r.id, r.name, r.city, r.plan_id, r.billing_cycle, r.current_period_end, r.status FROM restaurants r
+         WHERE r.status IN ('active','past_due') AND r.current_period_end BETWEEN now() - interval '7 days' AND now() + interval '14 days' ORDER BY r.current_period_end LIMIT 20`),
+      one<{ trials: number; converted: number }>(
+        `SELECT count(*)::int AS trials, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM payments p WHERE p.restaurant_id = r.id AND p.status = 'paid'))::int AS converted
+         FROM restaurants r WHERE r.created_at > now() - interval '180 days'`
+      ),
+      q<{ method: string; n: number; amount: number }>("SELECT method, count(*)::int AS n, COALESCE(sum(amount),0)::int AS amount FROM payments WHERE status = 'paid' GROUP BY 1 ORDER BY 3 DESC"),
+      one<{ mrr: number; paying: number }>(
+        `SELECT COALESCE(sum(CASE WHEN r.billing_cycle = 'yearly' THEN p.price_yearly / 12.0 ELSE p.price_monthly END), 0)::int AS mrr, count(*) FILTER (WHERE p.price_monthly > 0)::int AS paying
+         FROM restaurants r JOIN plans p ON p.id = r.plan_id WHERE r.status IN ('active','past_due')`
+      )
+    ])
+    const sup = await one<{ sales: number; month: number }>("SELECT COALESCE(sum(total) FILTER (WHERE status <> 'cancelled'),0)::int AS sales, COALESCE(sum(total) FILTER (WHERE status <> 'cancelled' AND created_at > date_trunc('month', now())),0)::int AS month FROM store_orders")
+    return { months, mix, due, conversion, methods, mrr: mrr?.mrr ?? 0, paying: mrr?.paying ?? 0, arr: (mrr?.mrr ?? 0) * 12, supplies: sup }
+  })
+
+  /** How restaurants use guest features: loyalty, Game Zone and delivery apps. */
+  app.get('/api/admin/engagement', async (req) => {
+    await requireAdmin(req)
+    const [guests, loyalty, top, channels, links, games] = await Promise.all([
+      one<{ total: number; month: number; app: number }>("SELECT count(*)::int AS total, count(*) FILTER (WHERE created_at > date_trunc('month', now()))::int AS month, count(*) FILTER (WHERE pin_hash IS NOT NULL)::int AS app FROM guests"),
+      one<{ issued: number; redeemed: number; stamps: number; gifts: number; used: number; bills: number }>(
+        `SELECT (SELECT COALESCE(sum(delta) FILTER (WHERE kind = 'points' AND delta > 0),0)::int FROM guest_ledger) AS issued,
+                (SELECT COALESCE(-sum(delta) FILTER (WHERE kind = 'points' AND delta < 0),0)::int FROM guest_ledger) AS redeemed,
+                (SELECT COALESCE(sum(delta) FILTER (WHERE kind = 'stamps' AND delta > 0),0)::int FROM guest_ledger) AS stamps,
+                (SELECT count(*)::int FROM guest_rewards) AS gifts, (SELECT count(*) FILTER (WHERE used_at IS NOT NULL)::int FROM guest_rewards) AS used,
+                (SELECT count(*)::int FROM guest_bills) AS bills`
+      ),
+      q(`SELECT r.id, r.name, r.city, count(g.*)::int AS guests, COALESCE(sum(g.visits),0)::int AS visits, COALESCE(sum(g.spend),0)::bigint AS spend
+         FROM guests g JOIN restaurants r ON r.id = g.restaurant_id GROUP BY r.id ORDER BY guests DESC LIMIT 10`),
+      q<{ platform: string; n: number; amount: number }>("SELECT platform, count(*)::int AS n, COALESCE(sum(total),0)::int AS amount FROM channel_orders WHERE created_at > now() - interval '30 days' AND status NOT IN ('rejected','cancelled') GROUP BY 1 ORDER BY 2 DESC"),
+      q<{ platform: string; n: number; enabled: number }>('SELECT platform, count(*)::int AS n, count(*) FILTER (WHERE enabled)::int AS enabled FROM channel_links GROUP BY 1 ORDER BY 2 DESC'),
+      one<{ plays: number; players: number; points: number; discount: number }>(
+        "SELECT (SELECT count(*)::int FROM game_plays WHERE started_at > now() - interval '30 days') AS plays, (SELECT count(*)::int FROM game_wallets) AS players, (SELECT COALESCE(sum(lifetime),0)::int FROM game_wallets) AS points, (SELECT COALESCE(sum(amount),0)::int FROM game_redemptions) AS discount"
+      )
+    ])
+    return { guests, loyalty, top, channels, links, games }
   })
 
   // ---------------------------------------------------------------- restaurants
@@ -570,7 +624,40 @@ export default async function adminRoutes(app: FastifyInstance) {
   // ---------------------------------------------------------------- platform settings
   app.get('/api/admin/settings', async (req) => {
     await requireAdmin(req)
-    return settings()
+    const { subscriptionCashfree: _hidden, ...rest } = await settings()
+    return rest
+  })
+
+  // ---------------------------------------------------------------- BiteChez's own Cashfree account (plan subscriptions)
+  const cfView = async () => {
+    const a = await cashfreeAccount()
+    const saved = (await settings()).subscriptionCashfree
+    return { source: a.source, appId: a.appId, env: a.env, secret: a.secretKey ? mask(a.secretKey) : '', savedAt: saved?.savedAt ?? null, savedBy: saved?.savedBy ?? null, webhookUrl: `${config.publicUrl}/api/billing/webhook` }
+  }
+  app.get('/api/admin/payment-account', async (req) => {
+    await requireAdmin(req)
+    return cfView()
+  })
+  app.put('/api/admin/payment-account', async (req) => {
+    const a = await requireAdmin(req, 'owner')
+    const b = parse(z.object({ appId: z.string().trim().min(6).max(120), secretKey: z.string().trim().min(10).max(300), env: z.enum(['production', 'sandbox']) }), req.body)
+    // Check the keys with Cashfree before saving: a wrong key would block every signup payment.
+    const base = cfBaseFor({ env: b.env, apiUrl: config.cashfree.apiUrl })
+    const r = await fetch(`${base}/orders/bc_keycheck_${Date.now()}`, { headers: { 'x-api-version': '2023-08-01', 'x-client-id': b.appId, 'x-client-secret': b.secretKey }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
+    if (!r) throw new HttpError(502, 'payment_gateway', 'Could not reach Cashfree to check the keys. Try again.')
+    if (r.status === 401 || r.status === 403) throw bad(`Cashfree did not accept these ${b.env} keys. Check the App ID and Secret key.`)
+    const value = { appId: b.appId, secretEnc: encrypt(b.secretKey), env: b.env, savedAt: new Date().toISOString(), savedBy: a.name }
+    await q("INSERT INTO platform_settings (key, value) VALUES ('subscriptionCashfree',$1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(value)])
+    await bustSettings()
+    await log(a, req, 'payments.account', null, undefined, { appId: b.appId, env: b.env })
+    return cfView()
+  })
+  app.delete('/api/admin/payment-account', async (req) => {
+    const a = await requireAdmin(req, 'owner')
+    await q("DELETE FROM platform_settings WHERE key = 'subscriptionCashfree'")
+    await bustSettings()
+    await log(a, req, 'payments.account.remove', null)
+    return cfView()
   })
   app.put('/api/admin/settings', async (req) => {
     const a = await requireAdmin(req, 'owner')

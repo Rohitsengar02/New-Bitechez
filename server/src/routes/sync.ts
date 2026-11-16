@@ -4,6 +4,7 @@ import { q, one, tx } from '../db.js'
 import { parse, forbidden, notFound, bad } from '../lib/http.js'
 import { requireUser } from '../lib/auth.js'
 import { assertRestaurantActive } from '../lib/platform.js'
+import { recordBills } from './loyalty.js'
 
 // Offline-first sync. Each device keeps working without internet and pushes the records it changed;
 // other devices of the same outlet pull everything newer than their last cursor.
@@ -50,6 +51,9 @@ export default async function syncRoutes(app: FastifyInstance) {
       c
       )
     })
+    // Paid bills with a guest's phone: copy them for the guest and add their points and stamps.
+    const bills = b.changes.filter((x) => x.store === 'pos' && x.coll === 'orders' && !x.deleted)
+    if (bills.length) await recordBills(user.restaurantId, outletId, bills.map((x) => ({ id: x.id, data: x.data }))).catch((e) => req.log.error(e))
     return { rev: Math.max(...rows.map((r) => r.rev)), applied: rows.length }
   })
 

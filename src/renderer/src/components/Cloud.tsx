@@ -27,6 +27,14 @@ function loadCashfree() {
   return cfLoading
 }
 
+/** Opens BiteChez's Cashfree Checkout for any order the server created. True when the checkout reports a payment. */
+export async function openCashfree(paymentSessionId: string, mode: string): Promise<boolean> {
+  await loadCashfree()
+  const make = (window as unknown as { Cashfree: (opts: { mode: 'sandbox' | 'production' }) => CashfreeSdk }).Cashfree
+  const r = await make({ mode: mode === 'sandbox' ? 'sandbox' : 'production' }).checkout({ paymentSessionId, redirectTarget: '_modal' })
+  return !(r.error && !r.paymentDetails)
+}
+
 /** Opens Cashfree Checkout for a plan. Resolves true when the server has confirmed the payment and the plan is active. */
 export async function payForPlan(planId: string, cycle: 'monthly' | 'yearly'): Promise<boolean> {
   const a = useAccount.getState().account

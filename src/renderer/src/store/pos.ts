@@ -53,6 +53,8 @@ export type ScreenId =
   | 'payments'
   | 'outlets'
   | 'games'
+  | 'supplies'
+  | 'channels'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
 export type PayMode = 'Cash' | 'UPI' | 'Card' | 'Online'
@@ -79,6 +81,7 @@ export interface Draft {
   note?: string
   discountPct: number
   customer?: string
+  phone?: string
   createdAt: number
 }
 
@@ -93,6 +96,12 @@ export interface Order {
   status: 'open' | 'paid' | 'cancelled'
   discountPct: number
   customer?: string
+  /** Guest's mobile number: their bill appears on their QR page and earns loyalty points. */
+  phone?: string
+  /** Delivery platform details for Swiggy, Zomato and other online orders. */
+  online?: { platform: string; extId: string; channelOrderId: string; address?: string; note?: string; payment?: string; test?: boolean }
+  /** Bill totals, saved when the bill is paid. */
+  bill?: { subtotal: number; discount: number; gst: number; total: number }
   createdAt: number
   paidAt?: number
   payMode?: PayMode
@@ -339,6 +348,8 @@ interface PosState {
   setQty: (key: string, qty: number) => void
   setLineNote: (key: string, note: string) => void
   setDraft: (p: Partial<Draft>) => void
+  /** Puts a guest's name and mobile on the current order, so the bill reaches them and earns points. */
+  setCustomer: (name: string, phone: string) => void
   clearDraft: () => void
   holdDraft: () => void
   resumeHeld: (id: string) => void
@@ -525,6 +536,12 @@ export const usePos = create<PosState>()(
     set((s) => ({ draft: { ...s.draft, lines: qty <= 0 ? s.draft.lines.filter((l) => l.key !== key) : s.draft.lines.map((l) => (l.key === key ? { ...l, qty } : l)) } })),
   setLineNote: (key, note) => set((s) => ({ draft: { ...s.draft, lines: s.draft.lines.map((l) => (l.key === key ? { ...l, note } : l)) } })),
   setDraft: (p) => set((s) => ({ draft: { ...s.draft, ...p } })),
+  setCustomer: (name, phone) =>
+    set((s) => {
+      const open = s.draft.tableId ? s.orders.find((o) => o.status === 'open' && o.tableId === s.draft.tableId) : undefined
+      const c = { customer: name || undefined, phone: phone || undefined }
+      return { draft: { ...s.draft, ...c }, orders: open ? s.orders.map((o) => (o.id === open.id ? { ...o, ...c } : o)) : s.orders }
+    }),
   clearDraft: () => set((s) => ({ draft: emptyDraft(s.draft.channel) })),
   holdDraft: () => {
     const { draft } = get()
@@ -560,10 +577,10 @@ export const usePos = create<PosState>()(
         if (ex) merged[merged.indexOf(ex)] = { ...ex, qty: ex.qty + l.qty, sentQty: ex.sentQty + l.qty }
         else merged.push({ ...l, sentQty: l.qty })
       }
-      order = { ...order, lines: merged, guests: d.guests }
+      order = { ...order, lines: merged, guests: d.guests, customer: d.customer ?? order.customer, phone: d.phone ?? order.phone }
       orders = orders.map((o) => (o.id === order!.id ? order! : o))
     } else {
-      order = { id: newId('o'), no: nextNo++, channel: d.channel, tableId: d.tableId, guests: d.guests, lines: d.lines.map((l) => ({ ...l, sentQty: l.qty })), status: 'open', discountPct: d.discountPct, customer: d.customer, createdAt: Date.now(), staff: staff.find((x) => x.id === s.staffId)!.name }
+      order = { id: newId('o'), no: nextNo++, channel: d.channel, tableId: d.tableId, guests: d.guests, lines: d.lines.map((l) => ({ ...l, sentQty: l.qty })), status: 'open', discountPct: d.discountPct, customer: d.customer, phone: d.phone, createdAt: Date.now(), staff: staff.find((x) => x.id === s.staffId)!.name }
       orders = [...orders, order]
     }
     // split KOT per kitchen station
@@ -613,7 +630,7 @@ export const usePos = create<PosState>()(
     const billNo = `${s.terminalId}/${finYear()}/${String(s.billSeq).padStart(6, '0')}`
     set({
       billSeq: s.billSeq + 1,
-      orders: s.orders.map((x) => (x.id === orderId ? { ...x, status: 'paid', paidAt: Date.now(), payMode: mode, billNo } : x)),
+      orders: s.orders.map((x) => (x.id === orderId ? { ...x, status: 'paid', paidAt: Date.now(), payMode: mode, billNo, bill: (({ subtotal, discount, gst, total }) => ({ subtotal, discount, gst, total }))(totals(x.lines, x.discountPct)) } : x)),
       tables: o.tableId ? s.tables.map((t) => (t.id === o.tableId ? { ...t, status: 'cleaning' } : t)) : s.tables,
       kots: s.kots.map((k) => (k.orderId === orderId && k.status === 'ready' ? { ...k, status: 'served' } : k)),
       draft: s.draft.tableId === o.tableId ? emptyDraft(s.draft.channel) : s.draft
@@ -777,20 +794,52 @@ export const usePos = create<PosState>()(
       return
     }
     if (e.type === 'reward') {
-      // Game Zone points the guest spent: a discount line on the table's open bill (before GST).
+      // Points the guest spent (Game Zone or loyalty card): a discount line on the table's open bill (before GST).
       const o = s.orders.find((x) => x.status === 'open' && x.tableId === e.table)
       const amt = Math.max(0, Math.round(e.amount))
-      get().log('Game Zone reward', `Table ${e.table} · ₹${amt} off for ${e.points} points · ${e.name || 'Guest'}${e.phone ? ' (+91 ' + e.phone + ')' : ''}`, 'Guest')
+      const what = e.source === 'loyalty' ? 'Loyalty points' : 'Game Zone'
+      get().log(`${what} reward`, `Table ${e.table} · ₹${amt} off for ${e.points} points · ${e.name || 'Guest'}${e.phone ? ' (+91 ' + e.phone + ')' : ''}`, 'Guest')
       if (!o || !amt) {
-        get().addRequest({ table: e.table, type: 'Special', note: `Game Zone: ${e.name || 'Guest'} used ${e.points} points for ₹${amt} off. Take it off the bill.`, source: 'QR' })
+        get().addRequest({ table: e.table, type: 'Special', note: `${what}: ${e.name || 'Guest'} used ${e.points} points for ₹${amt} off. Take it off the bill.`, source: 'QR' })
         return
       }
       const sub = o.lines.reduce((a, l) => a + l.unitPrice * l.qty, 0)
       const off = Math.min(amt, Math.max(0, sub))
-      const line: Line = { key: newId('l'), itemId: 'gamezone', name: `Game Zone reward (${e.points} pts)`, addOns: [], unitPrice: -off, qty: 1, veg: true, sentQty: 1 }
-      set({ orders: s.orders.map((x) => (x.id === o.id ? { ...x, lines: [...x.lines, line] } : x)) })
+      const line: Line = { key: newId('l'), itemId: e.source === 'loyalty' ? 'loyalty' : 'gamezone', name: `${e.source === 'loyalty' ? 'Loyalty points' : 'Game Zone reward'} (${e.points} pts)`, addOns: [], unitPrice: -off, qty: 1, veg: true, sentQty: 1 }
+      set({ orders: s.orders.map((x) => (x.id === o.id ? { ...x, lines: [...x.lines, line], phone: x.phone ?? e.phone } : x)) })
       get().refreshSync()
-      get().toast({ title: `Table ${e.table}: ₹${off} Game Zone discount`, body: `${e.name || 'The guest'} used ${e.points} points. It is on the bill.`, tone: 'success' })
+      get().toast({ title: `Table ${e.table}: ₹${off} ${what.toLowerCase()} discount`, body: `${e.name || 'The guest'} used ${e.points} points. It is on the bill.`, tone: 'success' })
+      return
+    }
+    if (e.type === 'online') {
+      // Swiggy, Zomato and other platforms: a new order with KOTs, like any delivery order.
+      if (s.orders.some((o) => o.online?.channelOrderId === e.channelOrderId)) return
+      const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '')
+      const lines: Line[] = e.lines.slice(0, 100).map((q) => {
+        const m = s.menu.find((x) => (q.itemId && x.id === q.itemId) || norm(x.name) === norm(q.name))
+        return { key: newId('l'), itemId: m?.id ?? `ext_${norm(q.name).slice(0, 30)}`, name: m?.name ?? q.name, addOns: [], unitPrice: Math.max(0, Math.round(q.price)), qty: Math.max(1, Math.floor(q.qty)), veg: m?.veg ?? true, note: q.note?.slice(0, 120), sentQty: Math.max(1, Math.floor(q.qty)) }
+      })
+      if (!lines.length) return
+      const channel: Channel = e.channel === 'Swiggy' || e.channel === 'Zomato' ? e.channel : 'Delivery'
+      let nextNo = s.nextNo
+      const order: Order = {
+        id: newId('o'), no: nextNo++, channel, guests: 1, lines, status: 'open', discountPct: 0, customer: e.name || e.platformName, phone: e.phone || undefined, createdAt: Date.now(), staff: e.platformName,
+        online: { platform: e.platform, extId: e.extId, channelOrderId: e.channelOrderId, address: e.address, note: e.note, payment: e.payment, test: e.test }
+      }
+      const byStation = new Map<Station, Line[]>()
+      for (const l of lines) {
+        const m = s.menu.find((x) => x.id === l.itemId)
+        const st = m ? stationFor(m.category) : 'Main'
+        byStation.set(st, [...(byStation.get(st) ?? []), l])
+      }
+      let nextKot = s.nextKot
+      const label = `${e.platformName} ${e.extId}`.slice(0, 40)
+      const kots: Kot[] = [...byStation].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order.id, label, channel, station, items: ls.map((l) => ({ name: l.name, qty: l.qty, note: l.note, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now() }))
+      set({ orders: [...s.orders, order], kots: [...s.kots, ...kots], nextNo, nextKot })
+      queueSync('online.order', { platform: e.platform, extId: e.extId, orderId: order.id })
+      get().refreshSync()
+      get().log('Online order', `${e.platformName} ${e.extId} · ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}`, e.platformName)
+      get().toast({ title: `${e.test ? 'Test order' : 'New order'} from ${e.platformName}`, body: `#${e.extId} · ${lines.reduce((a, l) => a + l.qty, 0)} items · ₹${e.total.toLocaleString('en-IN')}`, tone: 'success' })
       return
     }
     if (e.type === 'payment') {
@@ -820,10 +869,10 @@ export const usePos = create<PosState>()(
     let order = orders.find((o) => o.status === 'open' && o.tableId === e.table)
     let nextNo = s.nextNo
     if (order) {
-      order = { ...order, lines: [...order.lines, ...lines] }
+      order = { ...order, lines: [...order.lines, ...lines], phone: order.phone ?? e.phone, customer: order.customer ?? e.name }
       orders = orders.map((o) => (o.id === order!.id ? order! : o))
     } else {
-      order = { id: newId('o'), no: nextNo++, channel: 'QR', tableId: e.table, guests: 2, lines, status: 'open', discountPct: 0, customer: e.name, createdAt: Date.now(), staff: 'QR order' }
+      order = { id: newId('o'), no: nextNo++, channel: 'QR', tableId: e.table, guests: 2, lines, status: 'open', discountPct: 0, customer: e.name, phone: e.phone, createdAt: Date.now(), staff: 'QR order' }
       orders = [...orders, order]
     }
     const byStation = new Map<Station, Line[]>()

@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { q, one, pool } from '../db.js'
 import { redis, cached, allow } from '../redis.js'
 import { parse, notFound, forbidden, tooMany } from '../lib/http.js'
+import { cashfreeAccount } from '../lib/subpay.js'
 import { allPlans, settings, restaurantGate, accessState, planById } from '../lib/platform.js'
-import { config } from '../config.js'
 
 /** The outlet behind a table QR, if it is open for guest ordering. */
 export const outletOpen = async (outletId: string) => {
@@ -40,7 +40,7 @@ export default async function publicRoutes(app: FastifyInstance) {
 
   app.get('/api/public/config', async () => {
     const s = await settings()
-    return { signupEnabled: s.signupEnabled, trialDays: s.trialDays, announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, gstOnSubscription: s.gstOnSubscription, payments: !!(config.cashfree.appId && config.cashfree.secretKey) }
+    return { signupEnabled: s.signupEnabled, trialDays: s.trialDays, announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, gstOnSubscription: s.gstOnSubscription, payments: (await cashfreeAccount()).source !== 'none' }
   })
 
   // ---------- Guest QR ordering over the internet ----------

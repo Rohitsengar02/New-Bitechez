@@ -98,7 +98,7 @@ export default function Dashboard() {
 
   // Desktop: everything fits one screen (stats row + two equal rows of cards). Phone/tablet: scrolls.
   return (
-    <div className="scroll-thin h-full overflow-y-auto px-3 pt-3 pb-28 sm:px-4 sm:pt-4 lg:pb-4">
+    <div className="scroll-thin h-full overflow-y-auto px-3 pt-3 pb-[calc(var(--bb-h)+1.5rem)] sm:px-4 sm:pt-4 lg:pb-4">
       <h1 className="sr-only">Dashboard</h1>
       <div className="flex flex-col gap-3 xl:grid xl:min-h-full xl:grid-cols-12 xl:grid-rows-[auto_minmax(340px,1fr)_minmax(320px,1fr)]">
         <div className="grid grid-cols-2 gap-3 xl:col-span-12 xl:grid-cols-4">

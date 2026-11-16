@@ -6,6 +6,8 @@ import { usePos, totals, type Order, type Kot } from '@/store/pos'
 import { staff } from '@/data/seed'
 import { permLabel } from '@/lib/roles'
 import { printNow } from '@/lib/platform'
+import { printBill, printKot, usePrinters } from '@/lib/printing'
+import { useOps } from '@/store/ops'
 import { Modal, Avatar, spring } from './ui'
 import { cn } from '@/lib/format'
 
@@ -62,8 +64,8 @@ export function ApprovalModal() {
   )
 }
 
-function BillPrint({ o, terminal }: { o: Order; terminal: string }) {
-  const t = totals(o.lines, o.discountPct)
+function BillPrint({ o, terminal, outlet }: { o: Order; terminal: string; outlet: { name: string; address: string; gstin: string; fssai: string; billFooter: string; gstRate: number } }) {
+  const t = o.bill ?? totals(o.lines, o.discountPct)
   const row = (a: string, b: string, bold?: boolean) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: bold ? 700 : 400 }}><span>{a}</span><span>{b}</span></div>
   )
@@ -71,10 +73,10 @@ function BillPrint({ o, terminal }: { o: Order; terminal: string }) {
   return (
     <div>
       <div style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: 16, fontWeight: 800 }}>BiteChez</div>
-        <div>Connaught Place, New Delhi</div>
-        <div>GSTIN 07ABCDE1234F1Z5 · FSSAI 13324999000123</div>
-        <div style={{ fontWeight: 700, marginTop: 2 }}>TAX INVOICE</div>
+        <div style={{ fontSize: 16, fontWeight: 800 }}>{outlet.name || 'BiteChez'}</div>
+        {outlet.address && <div>{outlet.address}</div>}
+        {(outlet.gstin || outlet.fssai) && <div>{[outlet.gstin && `GSTIN ${outlet.gstin}`, outlet.fssai && `FSSAI ${outlet.fssai}`].filter(Boolean).join(' · ')}</div>}
+        <div style={{ fontWeight: 700, marginTop: 2 }}>{o.status === 'paid' ? 'TAX INVOICE' : 'PRE-BILL'}</div>
       </div>
       {hr}
       {row(`Bill: ${o.billNo ?? 'DRAFT'}`, o.tableId ? `Table ${o.tableId}` : o.channel)}
@@ -90,13 +92,13 @@ function BillPrint({ o, terminal }: { o: Order; terminal: string }) {
       {hr}
       {row('Subtotal', t.subtotal.toFixed(2))}
       {t.discount > 0 && row(`Discount ${o.discountPct}%`, `-${t.discount.toFixed(2)}`)}
-      {row('CGST @2.5%', (t.gst / 2).toFixed(2))}
-      {row('SGST @2.5%', (t.gst / 2).toFixed(2))}
+      {row(`CGST @${(outlet.gstRate ?? 5) / 2}%`, (t.gst / 2).toFixed(2))}
+      {row(`SGST @${(outlet.gstRate ?? 5) / 2}%`, (t.gst / 2).toFixed(2))}
       {hr}
       {row('GRAND TOTAL', `Rs ${t.total.toFixed(2)}`, true)}
       {o.payMode && row('Paid by', o.payMode)}
       {hr}
-      <div style={{ textAlign: 'center' }}>Thank you, visit again!<br />Powered by BiteChez POS</div>
+      <div style={{ textAlign: 'center' }}>{outlet.billFooter || 'Thank you, visit again!'}<br />Powered by BiteChez POS</div>
     </div>
   )
 }
@@ -122,10 +124,20 @@ function KotPrint({ k }: { k: Kot }) {
 /** Renders the queued bill/KOT into the print-only area, prints it, then clears the job. */
 export function PrintArea() {
   const { printJob, orders, kots, terminalId, print, log } = usePos()
+  const outlet = useOps((s) => s.outlet)
   useEffect(() => {
     if (!printJob) return
     const t = setTimeout(async () => {
-      await printNow()
+      // Printers set up on this device print directly (ESC/POS). With none set up, the print dialog is used.
+      let done = false
+      if (printJob.kind === 'bill') {
+        const o = printJob.order ?? orders.find((x) => x.id === printJob.orderId)
+        if (o) done = await printBill(o, { draft: o.status !== 'paid' })
+      } else {
+        const k = kots.find((x) => x.id === printJob.kotId)
+        if (k) done = await printKot(k, { reprint: true })
+      }
+      if (!done) await printNow()
       log(printJob.kind === 'bill' ? 'Print bill' : 'Print KOT', printJob.kind === 'bill' ? orders.find((o) => o.id === printJob.orderId)?.billNo ?? 'draft' : `KOT #${kots.find((k) => k.id === printJob.kotId)?.no}`)
       print(null)
     }, 60)
@@ -134,5 +146,36 @@ export function PrintArea() {
   if (!printJob) return null
   const o = printJob.kind === 'bill' ? printJob.order ?? orders.find((x) => x.id === printJob.orderId) : undefined
   const k = printJob.kind === 'kot' ? kots.find((x) => x.id === printJob.kotId) : undefined
-  return createPortal(<div id="print-area">{o ? <BillPrint o={o} terminal={terminalId} /> : k ? <KotPrint k={k} /> : null}</div>, document.body)
+  return createPortal(<div id="print-area">{o ? <BillPrint o={o} terminal={terminalId} outlet={outlet} /> : k ? <KotPrint k={k} /> : null}</div>, document.body)
+}
+
+/** Prints new KOTs, and bills when they are paid, on printers set to do that automatically on this device. */
+export function AutoPrint() {
+  useEffect(() => {
+    const started = Date.now()
+    const seenKots = new Set(usePos.getState().kots.map((k) => k.id))
+    const paid = new Set(usePos.getState().orders.filter((o) => o.status === 'paid').map((o) => o.id))
+    return usePos.subscribe((s, prev) => {
+      const printers = usePrinters.getState().printers
+      if (!printers.length) return
+      if (s.kots !== prev.kots && useOps.getState().outlet.autoPrintKot) {
+        for (const k of s.kots) {
+          if (seenKots.has(k.id)) continue
+          seenKots.add(k.id)
+          if (k.createdAt < started - 5000) continue
+          const auto = printers.filter((p) => p.kots && p.autoKot && (!p.stations.length || p.stations.includes(k.station)))
+          if (auto.length) void printKot(k)
+        }
+      }
+      if (s.orders !== prev.orders) {
+        for (const o of s.orders) {
+          if (o.status !== 'paid' || paid.has(o.id)) continue
+          paid.add(o.id)
+          if ((o.paidAt ?? 0) < started) continue
+          if (printers.some((p) => p.bills && p.autoBill)) void printBill(o)
+        }
+      }
+    })
+  }, [])
+  return null
 }

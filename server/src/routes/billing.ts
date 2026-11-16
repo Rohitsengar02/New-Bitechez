@@ -8,8 +8,10 @@ import { requireUser } from '../lib/auth.js'
 import { createHmac } from 'node:crypto'
 import { safeEqual } from '../lib/security.js'
 import { planById, settings, bustRestaurant, audit } from '../lib/platform.js'
+import { cashfreeAccount, cfBaseFor } from '../lib/subpay.js'
+import { settleStoreOrder } from './store.js'
 
-const cashfreeOn = () => !!(config.cashfree.appId && config.cashfree.secretKey)
+const cashfreeOn = async () => (await cashfreeAccount()).source !== 'none'
 
 export function priceFor(plan: { price_monthly: number; price_yearly: number }, cycle: 'monthly' | 'yearly', gstPct: number) {
   const base = cycle === 'yearly' ? plan.price_yearly : plan.price_monthly
@@ -21,8 +23,10 @@ export function priceFor(plan: { price_monthly: number; price_yearly: number }, 
 export async function activatePayment(c: pg.PoolClient, paymentId: string, extra: { gatewayPaymentId?: string; actor: string }) {
   const p = await one('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [paymentId], c)
   if (!p || p.status === 'paid') return p
-  const r = await one('SELECT id, status, current_period_end FROM restaurants WHERE id = $1 FOR UPDATE', [p.restaurant_id], c)
-  const from = r!.current_period_end && new Date(r!.current_period_end).getTime() > Date.now() ? new Date(r!.current_period_end) : new Date()
+  const r = await one('SELECT id, status, current_period_end, trial_ends_at FROM restaurants WHERE id = $1 FOR UPDATE', [p.restaurant_id], c)
+  // Paid time starts after any paid time left, or after the free trial when they pay during it (no free days are lost).
+  const ends = [r!.current_period_end, r!.status === 'trial' ? r!.trial_ends_at : null].filter(Boolean).map((d) => new Date(d).getTime())
+  const from = new Date(Math.max(Date.now(), ...ends))
   const to = new Date(from)
   if (p.cycle === 'yearly') to.setFullYear(to.getFullYear() + 1)
   else to.setMonth(to.getMonth() + 1)
@@ -39,19 +43,19 @@ export async function activatePayment(c: pg.PoolClient, paymentId: string, extra
   return p
 }
 
-const cfBase = () => config.cashfree.apiUrl || (config.cashfree.env === 'sandbox' ? 'https://sandbox.cashfree.com/pg' : 'https://api.cashfree.com/pg')
 
 /** Cashfree PG REST API (version 2023-08-01). */
-async function cf<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+export async function cf<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const acc = await cashfreeAccount()
   let r: Response
   try {
-    r = await fetch(`${cfBase()}${path}`, {
+    r = await fetch(`${cfBaseFor(acc)}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
         'x-api-version': '2023-08-01',
-        'x-client-id': config.cashfree.appId,
-        'x-client-secret': config.cashfree.secretKey
+        'x-client-id': acc.appId,
+        'x-client-secret': acc.secretKey
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(20_000)
@@ -64,7 +68,7 @@ async function cf<T>(method: 'GET' | 'POST', path: string, body?: unknown): Prom
   return data
 }
 
-type CfOrder = { order_id: string; order_status: 'ACTIVE' | 'PAID' | 'EXPIRED' | 'TERMINATED' | 'TERMINATION_REQUESTED'; payment_session_id: string; order_amount: number }
+export type CfOrder = { order_id: string; order_status: 'ACTIVE' | 'PAID' | 'EXPIRED' | 'TERMINATED' | 'TERMINATION_REQUESTED'; payment_session_id: string; order_amount: number }
 type CfPayment = { cf_payment_id: number | string; payment_status: string }
 
 /** Asks Cashfree for the order's real status and activates the plan when it is paid. The browser is never trusted. */
@@ -88,7 +92,7 @@ async function settle(orderId: string, actor: string) {
 }
 
 /** Cashfree signs webhooks as base64(HMAC-SHA256(timestamp + raw body, secret key)). */
-export function cashfreeSignature(timestamp: string, raw: string, secret = config.cashfree.secretKey) {
+export function cashfreeSignature(timestamp: string, raw: string, secret: string) {
   return createHmac('sha256', secret).update(timestamp + raw).digest('base64')
 }
 
@@ -96,13 +100,14 @@ export default async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing', async (req) => {
     const user = await requireUser(req)
     const payments = await q('SELECT id, plan_id, cycle, amount, status, method, period_start, period_end, created_at, paid_at FROM payments WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT 50', [user.restaurantId])
-    return { gateway: 'cashfree', enabled: cashfreeOn(), mode: config.cashfree.env, payments }
+    const acc = await cashfreeAccount()
+    return { gateway: 'cashfree', enabled: acc.source !== 'none', mode: acc.env, payments }
   })
 
   /** Creates a Cashfree order for a plan. The app opens Cashfree Checkout with the returned session id. */
   app.post('/api/billing/checkout', async (req) => {
     const user = await requireUser(req)
-    if (!cashfreeOn()) throw new HttpError(503, 'payments_off', 'Online payment is not set up yet. Contact BiteChez to renew.')
+    if (!(await cashfreeOn())) throw new HttpError(503, 'payments_off', 'Online payment is not set up yet. Contact BiteChez to renew.')
     const b = parse(z.object({ planId: z.string(), cycle: z.enum(['monthly', 'yearly']) }), req.body)
     const plan = await planById(b.planId)
     if (!plan || plan.archived) throw bad('That plan is not available')
@@ -120,7 +125,7 @@ export default async function billingRoutes(app: FastifyInstance) {
       order_tags: { restaurant: user.restaurantId, plan: plan.id, cycle: b.cycle }
     })
     await q('UPDATE payments SET gateway_order_id = $2 WHERE id = $1', [p!.id, order.order_id])
-    return { gateway: 'cashfree', mode: config.cashfree.env, orderId: order.order_id, paymentSessionId: order.payment_session_id, paymentId: p!.id, price, plan: { id: plan.id, name: plan.name } }
+    return { gateway: 'cashfree', mode: (await cashfreeAccount()).env, orderId: order.order_id, paymentSessionId: order.payment_session_id, paymentId: p!.id, price, plan: { id: plan.id, name: plan.name } }
   })
 
   /** Owner moves the restaurant to a free plan. Any paid time left is given up, so the app asks first. */
@@ -153,10 +158,14 @@ export default async function billingRoutes(app: FastifyInstance) {
     const raw = (req as unknown as { rawBody?: string }).rawBody ?? ''
     const ts = String(req.headers['x-webhook-timestamp'] ?? '')
     const sig = String(req.headers['x-webhook-signature'] ?? '')
-    if (!cashfreeOn() || !ts || !safeEqual(cashfreeSignature(ts, raw), sig)) throw unauthorized('Bad signature')
+    const acc = await cashfreeAccount()
+    if (acc.source === 'none' || !ts || !safeEqual(cashfreeSignature(ts, raw, acc.secretKey), sig)) throw unauthorized('Bad signature')
     const e = req.body as { type?: string; data?: { order?: { order_id?: string } } }
     const orderId = e.data?.order?.order_id
-    if (orderId && /PAYMENT_(SUCCESS|FAILED|USER_DROPPED)/.test(e.type ?? '')) await settle(orderId, 'Cashfree webhook')
+    if (orderId && /PAYMENT_(SUCCESS|FAILED|USER_DROPPED)/.test(e.type ?? '')) {
+      if (orderId.startsWith('so_')) await settleStoreOrder(orderId)
+      else await settle(orderId, 'Cashfree webhook')
+    }
     return { ok: true }
   })
 }

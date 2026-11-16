@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Plus, Minus, ShoppingBag, X, BellRing, Receipt, GlassWater, CheckCircle2, ChefHat, Flame, UtensilsCrossed, Star, Sparkles, Clock,
   UtensilsCrossed as MenuIcon, ClipboardList, Gift, User, Phone, ArrowRight, ArrowLeft, Delete, LogOut, Pencil, KeyRound, RotateCcw, Ticket,
-  Crown, Heart, ExternalLink, CreditCard, Loader2, AlertCircle, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send, Gamepad2
+  Crown, Heart, ExternalLink, CreditCard, Loader2, AlertCircle, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send, Gamepad2, Download
 } from 'lucide-react'
 import { menu as seedMenu, categories as seedCategories, GST_RATE, type MenuItem, type CategoryId, type Category } from '@/data/seed'
 import { mediaSrc } from '@/lib/media'
@@ -16,8 +16,15 @@ import {
   findGuest, createGuest, checkPin, resetPin, saveGuest, recordVisit, sessionPhone, setSession, tierOf, code,
   STAMPS_FOR_GIFT, STAMP_MIN_ORDER, STAMP_GIFT, POINTS_PER_RUPEES, redeemOptions, type Guest, type Visit
 } from './guest'
+import { lp, LpError, type CloudGuest } from './loyalty'
+import { billsPdf, downloadBlob, type PdfBill } from '@/lib/billPdf'
 
 const GameZone = lazy(() => import('./games/GameZone'))
+
+/** The restaurant's loyalty rules: from the server for internet QR codes, else the built-in demo rules. */
+const rulesOf = (g: Guest) =>
+  (g as CloudGuest).server?.rules ?? { stampsForGift: STAMPS_FOR_GIFT, stampMin: STAMP_MIN_ORDER, gift: STAMP_GIFT, rupeesPerPoint: POINTS_PER_RUPEES, redeem: redeemOptions, welcome: 50, on: true }
+const isCloud = (g: Guest): g is CloudGuest => !!(g as CloudGuest).server
 
 // ------------------------------------------------------------------ helpers
 
@@ -124,8 +131,26 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
   const [birthday, setBirthday] = useState('')
   const [shake, setShake] = useState(0)
   const [err, setErr] = useState('')
-  const existing = findGuest(phone)
+  const [busy, setBusy] = useState(false)
+  const cloud = !!cloudOutlet()
+  const [known, setKnown] = useState<{ exists: boolean; hasPin: boolean; name: string } | null>(null)
+  const existing = cloud ? (known?.hasPin ? { name: known.name } : undefined) : findGuest(phone)
   const valid = /^[6-9]\d{9}$/.test(phone)
+  const next = async () => {
+    if (!valid) return
+    if (!cloud) return go(existing ? 'pin' : 'name')
+    setBusy(true)
+    try {
+      const k = await lp.lookup(phone)
+      setKnown(k)
+      if (k.exists && !k.hasPin && k.name) setName(k.name)
+      go(k.hasPin ? 'pin' : 'name')
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const fail = (m: string) => (setErr(m), setShake((s) => s + 1), setTimeout(() => setPin(''), 300))
 
@@ -133,7 +158,9 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
   useEffect(() => {
     if (pin.length < 4) return
     const run = async () => {
-      if (step === 'pin') {
+      if (step === 'pin' && cloud) {
+        await lp.login(phone, pin).then(onIn).catch((e: Error) => fail(e.message))
+      } else if (step === 'pin') {
         if (await checkPin(phone, pin)) (setSession(phone), onIn(findGuest(phone)!))
         else fail('Wrong PIN. Try again.')
       } else if (step === 'create') {
@@ -144,7 +171,8 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
         setStep('confirm')
       } else if (step === 'confirm') {
         if (pin !== first) return (fail("PINs don't match. Start again."), setTimeout(() => (setFirst(''), setStep('create')), 600))
-        onIn(await createGuest(phone, name || 'Guest', pin, birthday || undefined))
+        if (cloud) await lp.register(phone, name || 'Guest', pin, birthday || undefined).then(onIn).catch((e: Error) => fail(e.message))
+        else onIn(await createGuest(phone, name || 'Guest', pin, birthday || undefined))
       } else if (step === 'forgot-pin') {
         await resetPin(phone, pin)
         setSession(phone)
@@ -185,7 +213,7 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
           <AnimatePresence mode="wait">
             <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.22 }}>
               {step === 'phone' && (
-                <form onSubmit={(e) => (e.preventDefault(), valid && go(existing ? 'pin' : 'name'))} className="space-y-4">
+                <form onSubmit={(e) => (e.preventDefault(), void next())} className="space-y-4">
                   <label className="block">
                     <span className="mb-1.5 block text-sm font-bold text-ink-700">Mobile number</span>
                     <div className="relative">
@@ -193,7 +221,8 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
                       <input autoFocus value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" autoComplete="tel-national" placeholder="98100 00000" className={cn(field, 'pl-13 text-lg font-semibold tracking-wide')} />
                     </div>
                   </label>
-                  <button type="submit" disabled={!valid} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 text-base font-bold text-white shadow-(--shadow-glow) transition disabled:opacity-40 disabled:shadow-none">Continue <ArrowRight size={18} /></button>
+                  {err && step === 'phone' && <p className="text-center text-sm font-semibold text-rose-500">{err}</p>}
+                  <button type="submit" disabled={!valid || busy} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 text-base font-bold text-white shadow-(--shadow-glow) transition disabled:opacity-40 disabled:shadow-none">{busy ? <Loader2 size={18} className="animate-spin" /> : <>Continue <ArrowRight size={18} /></>}</button>
                   <div className="grid grid-cols-3 gap-2 pt-1">
                     {[[Stamp, `${STAMPS_FOR_GIFT} stamps`, 'free gift'], [Coins, 'Earn points', 'on every order'], [Gift, 'Birthday', 'treat']].map(([I, a, b], i) => {
                       const Ic = I as typeof Gift
@@ -211,7 +240,7 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
               )}
               {step === 'name' && (
                 <form onSubmit={(e) => (e.preventDefault(), name.trim().length >= 2 && go('create'))} className="space-y-4">
-                  <p className="text-sm text-ink-500">First visit with <b className="text-ink-800">+91 {phone}</b>. Tell us your name and we'll start your stamp card.</p>
+                  <p className="text-sm text-ink-500">{known?.exists ? <>Welcome back with <b className="text-ink-800">+91 {phone}</b>. Set a PIN to see your stamps, points and bills.</> : <>First visit with <b className="text-ink-800">+91 {phone}</b>. Tell us your name and we'll start your stamp card.</>}</p>
                   <label className="block"><span className="mb-1.5 block text-sm font-bold text-ink-700">Your name</span><input autoFocus value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" placeholder="Your name" className={field} /></label>
                   <label className="block"><span className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-ink-700">Birthday <span className="text-xs font-semibold text-ink-400">optional · for a treat</span></span><input type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} className={field} /></label>
                   <button type="submit" disabled={name.trim().length < 2} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 text-base font-bold text-white shadow-(--shadow-glow) disabled:opacity-40">Next <ArrowRight size={18} /></button>
@@ -224,7 +253,13 @@ function Gate({ table, outlet, onIn }: { table: string; outlet: { name: string }
                   {step === 'pin' && <button onClick={() => go('forgot')} className="mx-auto mt-4 block text-sm font-bold text-brand-600">Forgot PIN?</button>}
                 </div>
               )}
-              {step === 'forgot' && (
+              {step === 'forgot' && cloud && (
+                <div className="space-y-4">
+                  <p className="text-sm text-ink-500">For your safety, the staff reset PINs. Your stamps, points and bills for <b className="text-ink-800">+91 {phone}</b> stay safe, and you choose a new PIN right after.</p>
+                  <button onClick={() => (sendQr({ type: 'request', table, kind: 'Assistance', note: `Guest +91 ${phone} forgot their PIN. Reset it in Customers.`, at: Date.now() }).catch(() => false), setErr(''), go('phone'), setPhone(''))} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 font-bold text-white">Ask the staff to reset it <ArrowRight size={18} /></button>
+                </div>
+              )}
+              {step === 'forgot' && !cloud && (
                 <div className="space-y-4">
                   <p className="text-sm text-ink-500">Your stamp card for <b className="text-ink-800">+91 {phone}</b> is saved on this phone. Choose a new PIN to keep using it.</p>
                   <button onClick={() => go('forgot-pin')} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 font-bold text-white">Choose a new PIN <ArrowRight size={18} /></button>
@@ -280,20 +315,21 @@ function Tracker({ order, stage }: { order: Placed; stage: QrStage | null }) {
 // ------------------------------------------------------------------ stamp card
 
 function StampCard({ g, big }: { g: Guest; big?: boolean }) {
+  const r = rulesOf(g)
   return (
     <div className={cn('relative overflow-hidden rounded-3xl bg-gradient-to-br from-saffron-400 to-saffron-500 p-4 text-ink-900', big && 'p-5')}>
       <div className="pointer-events-none absolute -top-10 -right-10 size-40 rounded-full border-[18px] border-white/20" />
       <div className="relative flex items-center justify-between">
         <div>
           <div className="text-xs font-bold text-ink-900/60">Stamp card</div>
-          <div className="text-base font-extrabold">{STAMPS_FOR_GIFT - g.stamps === STAMPS_FOR_GIFT && g.cardsCompleted ? 'New card started' : `${STAMPS_FOR_GIFT - g.stamps} more for a free gift`}</div>
+          <div className="text-base font-extrabold">{r.stampsForGift - g.stamps === r.stampsForGift && g.cardsCompleted ? 'New card started' : `${r.stampsForGift - g.stamps} more for a free gift`}</div>
         </div>
         <Gift size={big ? 30 : 24} className="text-white drop-shadow" />
       </div>
       <div className="relative mt-3 flex justify-between gap-2">
-        {Array.from({ length: STAMPS_FOR_GIFT }).map((_, i) => {
+        {Array.from({ length: r.stampsForGift }).map((_, i) => {
           const on = i < g.stamps
-          const last = i === STAMPS_FOR_GIFT - 1
+          const last = i === r.stampsForGift - 1
           return (
             <motion.div key={i} initial={false} animate={on ? { scale: [1.4, 1], rotate: [-25, -8] } : { scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 400, damping: 14 }} className={cn('grid aspect-square flex-1 place-items-center rounded-full border-2 border-dashed', on ? 'border-transparent bg-white text-brand-600 shadow-md' : 'border-white/70 bg-white/20 text-white')}>
               {on ? <Stamp size={big ? 22 : 18} strokeWidth={2.4} /> : last ? <Gift size={big ? 20 : 16} /> : <span className="text-xs font-extrabold">{i + 1}</span>}
@@ -301,7 +337,7 @@ function StampCard({ g, big }: { g: Guest; big?: boolean }) {
           )
         })}
       </div>
-      {big && <p className="relative mt-3 text-xs font-semibold text-ink-900/70">One stamp for each visit with an order of {inr(STAMP_MIN_ORDER)} or more. Gift: {STAMP_GIFT.toLowerCase()}.</p>}
+      {big && <p className="relative mt-3 text-xs font-semibold text-ink-900/70">One stamp for each visit with an order of {inr(r.stampMin)} or more. Gift: {r.gift.toLowerCase()}.</p>}
     </div>
   )
 }
@@ -325,9 +361,18 @@ export default function QrApp({ table }: { table: string }) {
   const outlet = remote?.outlet ?? local
   setCategories(remote?.categories ?? (cloud ? seedCategories : loadCategories()))
   const [guest, setGuest] = useState<Guest | null>(() => {
+    if (cloud) return lp.cached()
     const p = sessionPhone()
     return p ? findGuest(p) ?? null : null
   })
+  // Internet QR: refresh points, stamps and bills from the server (a reset PIN signs the guest out).
+  useEffect(() => {
+    if (!cloud || !guest) return
+    const load = () => lp.me().then(setGuest).catch((e) => e instanceof LpError && e.status === 401 && setGuest(null))
+    load()
+    const t = setInterval(load, 30_000)
+    return () => clearInterval(t)
+  }, [cloud, !!guest]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     document.title = `${outlet.name} · Table ${table}`
   }, [outlet.name, table])
@@ -363,7 +408,7 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
   const [statuses, setStatuses] = useState<Record<string, QrStage>>({})
   const [sending, setSending] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  const [celebrate, setCelebrate] = useState<null | { stamp: boolean; points: number; gift: boolean }>(null)
+  const [celebrate, setCelebrate] = useState<null | { stamp: boolean; points: number; gift: boolean; pending?: boolean }>(null)
   const [redeem, setRedeem] = useState<{ points: number; value: number } | null>(null)
   const [games, setGames] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
@@ -410,6 +455,7 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
   const cooking = placed.find((p) => !['ready', 'served', 'paid'].includes(statuses[p.ref] ?? '') && Date.now() - p.at < 4 * 3600_000) ?? null
   const gameOrder = cooking ?? placed[0] ?? null
   const subtotal = cart.reduce((a, c) => a + c.qty * c.price, 0)
+  const rules = rulesOf(guest)
   const discount = redeem && redeem.points <= guest.points ? Math.min(redeem.value, subtotal) : 0
   const gst = Math.round((subtotal - discount) * GST_RATE)
 
@@ -432,19 +478,32 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
     const ref = `qr_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
     const at = Date.now()
     const ok = await sendQr({ type: 'order', ref, table, name: guest.name, phone: guest.phone, at, lines: cart.map((c) => ({ itemId: c.item.id, qty: c.qty, variant: c.variant })) }).catch(() => false)
-    if (ok && discount && redeem) await sendQr({ type: 'request', table, kind: 'Special', note: `Loyalty: ${guest.name} (+91 ${guest.phone}) redeemed ${redeem.points} points for ${inr(discount)} off order #${ref.slice(-4).toUpperCase()}`, at }).catch(() => false)
+    let used = 0
+    if (ok && discount && redeem && isCloud(guest)) {
+      // Points come off on the server, and the counter adds the discount line to this table's bill.
+      used = await lp.redeem(ref, redeem.points).then((r) => r.amount).catch((e: Error) => (flash(e.message), 0))
+    } else if (ok && discount && redeem) await sendQr({ type: 'request', table, kind: 'Special', note: `Loyalty: ${guest.name} (+91 ${guest.phone}) redeemed ${redeem.points} points for ${inr(discount)} off order #${ref.slice(-4).toUpperCase()}`, at }).catch(() => false)
     setSending(false)
     if (!ok) return flash('Could not reach the counter. Please call a waiter.')
     const lines = cart.map((c) => ({ itemId: c.item.id, name: c.item.name + (c.variant ? ` (${c.variant})` : ''), qty: c.qty, price: c.price, variant: c.variant }))
-    const total = subtotal - discount + gst
+    const off = isCloud(guest) ? used : discount
+    const total = subtotal - off + Math.round((subtotal - off) * GST_RATE)
     setPlaced((p) => [{ ref, at, total, lines }, ...p])
     setStatuses((s) => ({ ...s, [ref]: 'received' }))
-    const r = recordVisit(guest, { ref, at, table, total, lines }, discount && redeem ? { points: redeem.points, value: discount } : undefined)
-    setGuest(r.guest)
+    let r: { stamp: boolean; points: number; gift: unknown; pending?: boolean }
+    if (isCloud(guest)) {
+      // Points and the stamp are added when the bill is paid at the counter.
+      r = { stamp: subtotal - off >= rules.stampMin, points: Math.floor((subtotal - off) / rules.rupeesPerPoint), gift: null, pending: true }
+      lp.me().then(setGuest).catch(() => {})
+    } else {
+      const v = recordVisit(guest, { ref, at, table, total, lines }, discount && redeem ? { points: redeem.points, value: discount } : undefined)
+      setGuest(v.guest)
+      r = v
+    }
     setCart([])
     setRedeem(null)
     setSheet(false)
-    setCelebrate({ stamp: r.stamp, points: r.points, gift: !!r.gift })
+    setCelebrate({ stamp: r.stamp, points: r.points, gift: !!r.gift, pending: r.pending })
     go('orders')
   }
 
@@ -466,7 +525,13 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
     if (n) setSheet(true)
   }
 
-  const toggleFav = (id: string) => setGuest(saveGuest({ ...guest, favourites: guest.favourites.includes(id) ? guest.favourites.filter((x) => x !== id) : [...guest.favourites, id] }))
+  const toggleFav = (id: string) => {
+    const favourites = guest.favourites.includes(id) ? guest.favourites.filter((x) => x !== id) : [...guest.favourites, id]
+    if (isCloud(guest)) {
+      setGuest({ ...guest, favourites })
+      lp.profile({ favourites }).then(setGuest).catch(() => {})
+    } else setGuest(saveGuest({ ...guest, favourites }))
+  }
 
   return (
     <div ref={scroller} className="scroll-thin h-dvh overflow-y-auto bg-ink-50">
@@ -475,7 +540,7 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
           <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
             {tab === 'menu' && <MenuPage table={table} outlet={outlet} guest={guest} menu={menu} qtyOf={qtyOf} add={add} dec={dec} setPick={setPick} request={request} openRewards={() => go('rewards')} toggleFav={toggleFav} placed={placed} statuses={statuses} openOrders={() => go('orders')} />}
             {tab === 'orders' && <OrdersPage table={table} guest={guest} placed={placed} statuses={statuses} request={request} reorder={reorder} outlet={outlet} />}
-            {tab === 'rewards' && <RewardsPage guest={guest} setGuest={setGuest} request={request} outlet={outlet} />}
+            {tab === 'rewards' && <RewardsPage guest={guest} setGuest={setGuest} request={request} outlet={outlet} table={table} />}
             {tab === 'profile' && <ProfilePage guest={guest} setGuest={setGuest} outlet={outlet} table={table} flash={flash} />}
           </motion.div>
         </AnimatePresence>
@@ -569,7 +634,7 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
                   <div className="mt-2 rounded-2xl bg-brand-50 p-3 ring-1 ring-brand-100">
                     <div className="flex items-center gap-2 text-sm font-bold"><Coins size={16} className="text-brand-600" /> You have {guest.points} points</div>
                     <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
-                      {redeemOptions.map((o) => {
+                      {rules.redeem.map((o) => {
                         const can = guest.points >= o.points && subtotal >= o.value * 2
                         const on = redeem?.points === o.points
                         return (
@@ -579,7 +644,7 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
                         )
                       })}
                     </div>
-                    <p className="mt-1.5 text-[11px] text-ink-500">This order earns <b>{Math.floor((subtotal) / POINTS_PER_RUPEES)} points</b>{subtotal >= STAMP_MIN_ORDER ? ' and a stamp' : ` · add ${inr(STAMP_MIN_ORDER - subtotal)} more for a stamp`}.</p>
+                    <p className="mt-1.5 text-[11px] text-ink-500">This order earns <b>{Math.floor((subtotal - discount) / rules.rupeesPerPoint)} points</b>{subtotal - discount >= rules.stampMin ? ' and a stamp' : ` · add ${inr(rules.stampMin - subtotal + discount)} more for a stamp`}{isCloud(guest) ? ' when the bill is paid' : ''}.</p>
                   </div>
 
                   <div className="mt-3 space-y-1 rounded-2xl bg-ink-50 p-3 text-sm">
@@ -627,9 +692,9 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
             <motion.div initial={{ scale: 0.85, opacity: 0, y: 20 }} animate={{ scale: 1, opacity: 1, y: 0 }} exit={{ scale: 0.9, opacity: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 22 }} className="relative w-full max-w-sm rounded-[28px] bg-white p-6 text-center">
               <motion.span initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 12, delay: 0.1 }} className="mx-auto grid size-16 place-items-center rounded-2xl bg-brand-500 text-white shadow-(--shadow-glow)">{celebrate.gift ? <Gift size={30} /> : <CheckCircle2 size={30} />}</motion.span>
               <div className="mt-4 text-xl font-extrabold">{celebrate.gift ? 'Stamp card complete!' : 'Order sent to the kitchen'}</div>
-              <p className="mt-1 text-sm text-ink-500">{celebrate.gift ? `You've unlocked: ${STAMP_GIFT.toLowerCase()}. Find it in Rewards.` : 'Track it live on the Orders page.'}</p>
+              <p className="mt-1 text-sm text-ink-500">{celebrate.gift ? `You've unlocked: ${rules.gift.toLowerCase()}. Find it in Rewards.` : celebrate.pending ? 'Track it live on the Orders page. Your points and stamp are added when the bill is paid.' : 'Track it live on the Orders page.'}</p>
               <div className="mt-4 flex justify-center gap-2">
-                {celebrate.points > 0 && <span className="rounded-xl bg-brand-50 px-3 py-2 text-sm font-bold text-brand-700">+{celebrate.points} points</span>}
+                {celebrate.points > 0 && <span className="rounded-xl bg-brand-50 px-3 py-2 text-sm font-bold text-brand-700">{celebrate.pending ? '' : '+'}{celebrate.points} points{celebrate.pending ? ' to come' : ''}</span>}
                 {celebrate.stamp && <motion.span initial={{ scale: 2, rotate: -20, opacity: 0 }} animate={{ scale: 1, rotate: -6, opacity: 1 }} transition={{ delay: 0.35, type: 'spring', stiffness: 400, damping: 12 }} className="flex items-center gap-1.5 rounded-xl bg-saffron-100 px-3 py-2 text-sm font-bold text-saffron-600"><Stamp size={16} /> +1 stamp</motion.span>}
               </div>
               <motion.button initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }} onClick={() => (setCelebrate(null), setGames(true))} className="mt-5 flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-brand-500 to-brand-700 font-extrabold text-white shadow-(--shadow-glow)"><Gamepad2 size={19} /> Play games & earn points</motion.button>
@@ -756,9 +821,9 @@ function MenuPage({ table, outlet, guest, menu, qtyOf, add, dec, setPick, reques
         {/* rewards strip */}
         <motion.button whileTap={{ scale: 0.98 }} onClick={openRewards} className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-(--shadow-lift) ring-1 ring-ink-100">
           <div className="flex gap-1">
-            {Array.from({ length: STAMPS_FOR_GIFT }).map((_, i) => <span key={i} className={cn('grid size-6 place-items-center rounded-full', i < guest.stamps ? 'bg-saffron-400 text-white' : 'bg-ink-100 text-ink-300')}>{i === STAMPS_FOR_GIFT - 1 ? <Gift size={12} /> : <Stamp size={12} />}</span>)}
+            {Array.from({ length: rulesOf(guest).stampsForGift }).map((_, i) => <span key={i} className={cn('grid size-6 place-items-center rounded-full', i < guest.stamps ? 'bg-saffron-400 text-white' : 'bg-ink-100 text-ink-300')}>{i === rulesOf(guest).stampsForGift - 1 ? <Gift size={12} /> : <Stamp size={12} />}</span>)}
           </div>
-          <div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{STAMPS_FOR_GIFT - guest.stamps} stamps to a free gift</div><div className="text-[11px] text-ink-400">{guest.points} points · {tierOf(guest).name} member</div></div>
+          <div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{rulesOf(guest).stampsForGift - guest.stamps} stamps to a free gift</div><div className="text-[11px] text-ink-400">{guest.points} points · {tierOf(guest).name} member</div></div>
           <ChevronRight size={18} className="text-ink-300" />
         </motion.button>
 
@@ -928,6 +993,12 @@ function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }
   })
   const spent = guest.visits.reduce((a, v) => a + v.total, 0)
   const liveRefs = new Set(placed.map((p) => p.ref))
+  const bills = isCloud(guest) ? guest.server.bills : null
+  const download = (list: PdfBill[], name: string) => {
+    if (!isCloud(guest) || !list.length) return
+    downloadBlob(billsPdf(list, { ...guest.server.outlet, name: guest.server.outlet.name || outlet.name }, { name: guest.name, phone: guest.phone }), name)
+  }
+  const pdfOf = (ref: string) => bills?.find((b) => b.id === ref)
   return (
     <>
       <PageHead title="Orders" sub={`Table ${table}`} />
@@ -956,8 +1027,8 @@ function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }
         <div className="pt-2">
           <div className="mb-2 flex items-end justify-between">
             <div>
-              <div className="text-sm font-extrabold">All orders</div>
-              <div className="text-xs text-ink-400">{guest.visits.length} order{guest.visits.length === 1 ? '' : 's'} · {inr(spent)} spent</div>
+              <div className="text-sm font-extrabold">{bills ? `Your bills at ${outlet.name}` : 'All orders'}</div>
+              <div className="text-xs text-ink-400">{guest.visits.length} {bills ? 'bill' : 'order'}{guest.visits.length === 1 ? '' : 's'} · {inr(spent)} spent</div>
             </div>
             <div className="flex rounded-xl bg-white p-0.5 ring-1 ring-ink-100">
               {([['all', 'All'], ['today', 'Today'], ['month', 'This month']] as const).map(([id, l]) => (
@@ -968,11 +1039,16 @@ function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }
               ))}
             </div>
           </div>
+          {bills && history.length > 0 && (
+            <button onClick={() => download(history.map((v) => pdfOf(v.ref)!).filter(Boolean), `${(outlet.name || 'bills').replace(/[^a-z0-9]+/gi, '-')}-bills.pdf`)} className="mb-2 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-brand-700 ring-1 ring-brand-200 active:bg-brand-50">
+              <Download size={16} /> Download {history.length > 1 ? `all ${history.length} bills` : 'this bill'} (PDF)
+            </button>
+          )}
           {history.length === 0 ? (
             <div className="rounded-3xl bg-white p-8 text-center ring-1 ring-ink-100">
               <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-600"><ClipboardList size={26} /></span>
               <div className="mt-3 font-bold">{guest.visits.length ? 'No orders in this period' : 'No orders yet'}</div>
-              <p className="text-sm text-ink-400">Every order you place shows up here.</p>
+              <p className="text-sm text-ink-400">{bills ? 'Paid bills from this outlet show up here, ready to download.' : 'Every order you place shows up here.'}</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -980,8 +1056,8 @@ function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }
                 <div key={v.ref} className="rounded-2xl bg-white p-3.5 ring-1 ring-ink-100">
                   <div className="flex items-center justify-between text-xs text-ink-400">
                     <span className="flex items-center gap-1.5">
-                      <span className="font-bold text-ink-600">#{v.ref.slice(-4).toUpperCase()}</span>
-                      {new Date(v.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: new Date(v.at).getFullYear() === now.getFullYear() ? undefined : 'numeric' })}, {new Date(v.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · Table {v.table}
+                      <span className="font-bold text-ink-600">{pdfOf(v.ref)?.bill_no ? `Bill ${pdfOf(v.ref)!.bill_no.split('/').pop()}` : `#${v.ref.slice(-4).toUpperCase()}`}</span>
+                      {new Date(v.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: new Date(v.at).getFullYear() === now.getFullYear() ? undefined : 'numeric' })}, {new Date(v.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}{v.table ? ` · Table ${v.table}` : ''}
                     </span>
                     {liveRefs.has(v.ref) && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-extrabold text-brand-700">LIVE</span>}
                   </div>
@@ -996,7 +1072,10 @@ function OrdersPage({ table, guest, placed, statuses, request, reorder, outlet }
                       {v.stamp && <span className="flex items-center gap-0.5 text-xs font-bold text-saffron-600"><Stamp size={12} /> stamp</span>}
                       {v.points > 0 && <span className="text-xs font-bold text-brand-600">+{v.points} pts</span>}
                     </span>
-                    <button onClick={() => reorder(v)} className="flex items-center gap-1.5 rounded-xl bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-700"><RotateCcw size={13} /> Order again</button>
+                    <span className="flex items-center gap-1.5">
+                      {pdfOf(v.ref) && <button onClick={() => download([pdfOf(v.ref)!], `bill-${(pdfOf(v.ref)!.bill_no || v.ref).replace(/[^a-z0-9]+/gi, '-')}.pdf`)} className="grid size-8 place-items-center rounded-xl bg-ink-50 text-ink-600" aria-label="Download bill"><Download size={14} /></button>}
+                      <button onClick={() => reorder(v)} className="flex items-center gap-1.5 rounded-xl bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-700"><RotateCcw size={13} /> Order again</button>
+                    </span>
                   </div>
                 </div>
               ))}
@@ -1035,19 +1114,29 @@ function GoogleButton({ outlet, className }: { outlet: { name: string; googleRev
   )
 }
 
-function RewardsPage({ guest, setGuest, request, outlet }: { guest: Guest; setGuest: (g: Guest) => void; request: RequestFn; outlet: { name: string; googleReviewUrl?: string; address?: string } }) {
+function RewardsPage({ guest, setGuest, request, outlet, table }: { guest: Guest; setGuest: (g: Guest) => void; request: RequestFn; outlet: { name: string; googleReviewUrl?: string; address?: string }; table: string }) {
   const t = tierOf(guest)
+  const rules = rulesOf(guest)
   const [show, setShow] = useState<string | null>(null)
   const open = guest.rewards.filter((r) => !r.used)
   const used = guest.rewards.filter((r) => r.used)
   const isBirthdayMonth = guest.birthday && new Date(guest.birthday).getMonth() === new Date().getMonth()
   const claimBirthday = () => {
+    if (isCloud(guest)) return void lp.birthday().then(setGuest).catch(() => {})
     const y = new Date().getFullYear()
     if (guest.rewards.some((r) => r.label.startsWith('Birthday') && new Date(r.at).getFullYear() === y)) return
     setGuest(saveGuest({ ...guest, rewards: [{ code: code(), label: 'Birthday treat: free dessert', kind: 'stamp-gift', at: Date.now(), used: false }, ...guest.rewards] }))
   }
   const useReward = (c: string) => {
     const r = guest.rewards.find((x) => x.code === c)!
+    if (isCloud(guest)) {
+      // The server marks it used and tells the counter.
+      const id = (r as typeof r & { id: string }).id
+      setGuest({ ...guest, rewards: guest.rewards.map((x) => (x.code === c ? { ...x, used: true } : x)) })
+      setShow(null)
+      lp.useReward(id, table).then(() => lp.me().then(setGuest)).catch(() => {})
+      return void request('Special', `Reward code ${r.code}: ${r.label}`, 'Your waiter will bring your gift')
+    }
     request('Special', `Reward: ${guest.name} (+91 ${guest.phone}) wants to use "${r.label}", code ${r.code}`, 'Your waiter will bring your gift')
     setGuest(saveGuest({ ...guest, rewards: guest.rewards.map((x) => (x.code === c ? { ...x, used: true } : x)) }))
     setShow(null)
@@ -1062,7 +1151,7 @@ function RewardsPage({ guest, setGuest, request, outlet }: { guest: Guest; setGu
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 to-brand-900 p-5 text-white">
           <div className="pointer-events-none absolute -right-8 -bottom-12 size-40 rounded-full bg-white/10" />
           <div className="flex items-start justify-between">
-            <div><div className="text-xs font-semibold text-white/70">Loyalty points</div><div className="mt-0.5 text-4xl font-extrabold tabular">{guest.points}</div><div className="text-xs text-white/70">Worth up to {inr(redeemOptions.filter((o) => o.points <= guest.points).at(-1)?.value ?? 0)} off</div></div>
+            <div><div className="text-xs font-semibold text-white/70">Loyalty points</div><div className="mt-0.5 text-4xl font-extrabold tabular">{guest.points}</div><div className="text-xs text-white/70">Worth up to {inr(rules.redeem.filter((o) => o.points <= guest.points).at(-1)?.value ?? 0)} off</div></div>
             <span className="flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"><Crown size={13} className="text-saffron-400" />{t.name}</span>
           </div>
           {t.next && (
@@ -1072,13 +1161,13 @@ function RewardsPage({ guest, setGuest, request, outlet }: { guest: Guest; setGu
             </div>
           )}
           <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-            {redeemOptions.map((o) => (
+            {rules.redeem.map((o) => (
               <div key={o.points} className={cn('rounded-xl p-2 ring-1', guest.points >= o.points ? 'bg-white text-ink-900 ring-white' : 'bg-white/5 text-white/60 ring-white/15')}>
                 <div className="text-sm font-extrabold">{inr(o.value)} off</div><div className="text-[10px] font-semibold opacity-70">{o.points} pts</div>
               </div>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-white/60">Use points in your cart before you place an order. Earn 1 point for every {inr(POINTS_PER_RUPEES)}.</p>
+          <p className="mt-2 text-[11px] text-white/60">Use points in your cart before you place an order. Earn 1 point for every {inr(rules.rupeesPerPoint)}.</p>
         </div>
 
         {isBirthdayMonth && (
@@ -1152,6 +1241,7 @@ function ProfilePage({ guest, setGuest, outlet, table, flash }: { guest: Guest; 
   const [birthday, setBirthday] = useState(guest.birthday ?? '')
   const [pinMode, setPinMode] = useState<null | 'old' | 'new'>(null)
   const [pin, setPin] = useState('')
+  const [oldPin, setOldPin] = useState('')
   const [shake, setShake] = useState(0)
   const t = tierOf(guest)
   const visits = guest.visits.length
@@ -1160,6 +1250,20 @@ function ProfilePage({ guest, setGuest, outlet, table, flash }: { guest: Guest; 
   useEffect(() => {
     if (pin.length < 4 || !pinMode) return
     void (async () => {
+      if (isCloud(guest)) {
+        if (pinMode === 'old') return (setOldPin(pin), setPinMode('new'), setPin(''))
+        try {
+          await lp.changePin(oldPin, pin)
+          flash('PIN changed')
+          setPinMode(null)
+        } catch (e) {
+          flash((e as Error).message)
+          setPinMode((e as LpError).code === 'wrong_pin' ? 'old' : 'new')
+          setShake((s) => s + 1)
+        }
+        setPin('')
+        return
+      }
       if (pinMode === 'old') {
         if (await checkPin(guest.phone, pin)) (setPinMode('new'), setPin(''))
         else (setShake((s) => s + 1), setTimeout(() => setPin(''), 300))
@@ -1194,7 +1298,13 @@ function ProfilePage({ guest, setGuest, outlet, table, flash }: { guest: Guest; 
           </div>
           <AnimatePresence initial={false}>
             {edit && (
-              <motion.form initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} onSubmit={(e) => (e.preventDefault(), name.trim().length >= 2 && (setGuest(saveGuest({ ...guest, name: name.trim(), birthday: birthday || undefined })), setEdit(false), flash('Profile saved')))} className="space-y-3 overflow-hidden pt-4">
+              <motion.form initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} onSubmit={(e) => {
+                  e.preventDefault()
+                  if (name.trim().length < 2) return
+                  if (isCloud(guest)) lp.profile({ name: name.trim(), birthday: birthday || null }).then((g) => (setGuest(g), flash('Profile saved'))).catch((er: Error) => flash(er.message))
+                  else (setGuest(saveGuest({ ...guest, name: name.trim(), birthday: birthday || undefined })), flash('Profile saved'))
+                  setEdit(false)
+                }} className="space-y-3 overflow-hidden pt-4">
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" className={field} />
                 <label className="block"><span className="mb-1 block text-xs font-bold text-ink-500">Birthday</span><input type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} className={field} /></label>
                 <button type="submit" className="h-12 w-full rounded-2xl bg-brand-500 font-bold text-white">Save</button>
@@ -1222,7 +1332,7 @@ function ProfilePage({ guest, setGuest, outlet, table, flash }: { guest: Guest; 
 
         <GoogleButton outlet={outlet} />
 
-        <button onClick={() => (setSession(null), setGuest(null))} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-bold text-rose-500 ring-1 ring-rose-100 active:bg-rose-50"><LogOut size={16} /> Log out</button>
+        <button onClick={() => (setSession(null), lp.signOut(), setGuest(null))} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-bold text-rose-500 ring-1 ring-rose-100 active:bg-rose-50"><LogOut size={16} /> Log out</button>
         <p className="pb-4 text-center text-[11px] text-ink-400">{outlet.name} · Table {table} · Powered by BiteChez</p>
       </div>
 

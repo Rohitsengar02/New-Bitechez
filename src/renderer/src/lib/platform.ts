@@ -9,7 +9,19 @@ interface Bridge {
   outbox: { add(kind: string, payload: unknown): Promise<void>; pending(): Promise<number> }
   audit: { append(staff: string, action: string, detail: string): Promise<{ ts: number; hash: string }>; verify(): Promise<number | null> }
   print(): Promise<boolean>
+  printers?: PrinterBridge
   desktop?: DesktopBridge
+}
+
+export type DevicePick = { kind: 'bluetooth' | 'usb'; list: { id: string; name: string }[] }
+export interface PrinterBridge {
+  scan(extra?: string): Promise<{ subnets: string[]; found: { host: string; port: number }[] }>
+  probe(host: string, port: number): Promise<boolean>
+  raw(host: string, port: number, b64: string): Promise<boolean>
+  system(): Promise<{ name: string; displayName: string; isDefault: boolean }[]>
+  html(device: string, html: string, width: number): Promise<boolean>
+  pick(id: string): Promise<boolean>
+  onDevices(cb: (d: DevicePick) => void): () => void
 }
 
 export type UpdateState = { status: 'idle' | 'checking' | 'available' | 'none' | 'downloading' | 'ready' | 'error' | 'dev'; version?: string; percent?: number; error?: string }

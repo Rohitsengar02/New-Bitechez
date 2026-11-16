@@ -215,7 +215,7 @@ export default function Settings() {
                     </div>
                     <div className="flex items-center justify-between rounded-xl bg-ink-50 px-3 py-2 text-xs">
                       <span className="text-ink-500">Needs: <span className="font-semibold text-ink-700">{x.needs}</span></span>
-                      <Button size="sm" tone={x.enabled ? 'secondary' : 'soft'} onClick={() => (setInt(x), setCfg(x.config ?? ''))}>{x.enabled ? 'Edit' : 'Set up'}</Button>
+                      <Button size="sm" tone={x.enabled ? 'secondary' : 'soft'} onClick={() => (['swiggy', 'zomato', 'ondc'].includes(x.id) ? usePos.getState().go('channels') : (setInt(x), setCfg(x.config ?? '')))}>{x.enabled ? 'Edit' : 'Set up'}</Button>
                     </div>
                   </motion.div>
                 ))}

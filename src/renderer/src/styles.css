@@ -21,6 +21,8 @@
   --color-saffron-400: #ffb02e;
   --color-saffron-500: #f99307;
   --color-saffron-600: #dd6c02;
+  --color-saffron-700: #b45309;
+  --color-saffron-800: #8a3f05;
 
   --color-ink-50: #f4f6f5;
   --color-ink-100: #e9edeb;
@@ -128,3 +130,7 @@
 .screen-in { animation: screen-in 0.14s cubic-bezier(0.22, 1, 0.36, 1) both }
 @media (prefers-reduced-motion: reduce) { .screen-in { animation: none } }
 @keyframes marquee { from { transform: translateX(0) } to { transform: translateX(-50%) } }
+
+:root {
+  --bb-h: calc(4.25rem + max(0.6rem, env(safe-area-inset-bottom)));
+}

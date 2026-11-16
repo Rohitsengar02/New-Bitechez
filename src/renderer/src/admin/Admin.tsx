@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import {
-  LayoutDashboard, Store, Building2, Layers, CreditCard, MessageCircle, Users, ScrollText, Settings as Cog, LogOut, MoreHorizontal, Loader2, ShieldCheck, X
+  LayoutDashboard, Store, Building2, Layers, CreditCard, MessageCircle, Users, ScrollText, Settings as Cog, LogOut, MoreHorizontal, Loader2, ShieldCheck, X,
+  TrendingUp, KeyRound, Package, FolderTree, Truck, HeartHandshake
 } from 'lucide-react'
 import { Logo } from '@/components/Shell'
 import { Button, Field, inputCls, softSpring, spring } from '@/components/ui'
@@ -15,21 +16,45 @@ import Plans from './Plans'
 import Payments from './Payments'
 import WhatsApp from './WhatsApp'
 import SettingsPage from './Settings'
+import { StoreProducts, StoreCategories, StoreOrders } from './Store'
+import { RevenuePage, EngagementPage, PaymentAccountPage } from './Insights'
 
 // BiteChez admin panel at #/admin/<page>/<id>. Sidebar on desktop, bottom bar plus a "More" sheet on phones.
 
-type PageKey = 'overview' | 'restaurants' | 'outlets' | 'plans' | 'payments' | 'whatsapp' | 'users' | 'audit' | 'settings'
-const NAV: { key: PageKey; label: string; icon: typeof Store; mobile?: boolean }[] = [
-  { key: 'overview', label: 'Overview', icon: LayoutDashboard, mobile: true },
-  { key: 'restaurants', label: 'Restaurants', icon: Store, mobile: true },
-  { key: 'outlets', label: 'Outlets', icon: Building2 },
-  { key: 'plans', label: 'Plans & pricing', icon: Layers, mobile: true },
-  { key: 'payments', label: 'Payments', icon: CreditCard },
-  { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, mobile: true },
-  { key: 'users', label: 'Logins', icon: Users },
-  { key: 'audit', label: 'Activity log', icon: ScrollText },
-  { key: 'settings', label: 'Settings', icon: Cog }
+type PageKey =
+  | 'overview' | 'revenue' | 'restaurants' | 'outlets' | 'users' | 'plans' | 'payments' | 'gateway'
+  | 'store' | 'store-categories' | 'store-orders' | 'engagement' | 'whatsapp' | 'audit' | 'settings'
+type NavItem = { key: PageKey; label: string; icon: typeof Store; mobile?: boolean }
+const SECTIONS: { title: string; items: NavItem[] }[] = [
+  { title: 'Dashboard', items: [
+    { key: 'overview', label: 'Overview', icon: LayoutDashboard, mobile: true },
+    { key: 'revenue', label: 'Revenue', icon: TrendingUp }
+  ] },
+  { title: 'Management', items: [
+    { key: 'restaurants', label: 'Restaurants', icon: Store, mobile: true },
+    { key: 'outlets', label: 'Outlets', icon: Building2 },
+    { key: 'users', label: 'Logins', icon: Users },
+    { key: 'plans', label: 'Plans & pricing', icon: Layers, mobile: true }
+  ] },
+  { title: 'Billing', items: [
+    { key: 'payments', label: 'Payments', icon: CreditCard },
+    { key: 'gateway', label: 'Payment account', icon: KeyRound }
+  ] },
+  { title: 'E-commerce', items: [
+    { key: 'store', label: 'Products', icon: Package, mobile: true },
+    { key: 'store-categories', label: 'Categories', icon: FolderTree },
+    { key: 'store-orders', label: 'Supply orders', icon: Truck }
+  ] },
+  { title: 'Growth', items: [
+    { key: 'engagement', label: 'Guests & apps', icon: HeartHandshake },
+    { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle }
+  ] },
+  { title: 'System', items: [
+    { key: 'audit', label: 'Activity log', icon: ScrollText },
+    { key: 'settings', label: 'Settings', icon: Cog }
+  ] }
 ]
+const NAV: NavItem[] = SECTIONS.flatMap((s) => s.items)
 
 function useAdminRoute() {
   const read = () => {
@@ -73,6 +98,12 @@ function Shell() {
   else if (page === 'outlets') body = <Outlets />
   else if (page === 'plans') body = <Plans />
   else if (page === 'payments') body = <Payments />
+  else if (page === 'revenue') body = <RevenuePage />
+  else if (page === 'gateway') body = <PaymentAccountPage />
+  else if (page === 'store') body = <StoreProducts />
+  else if (page === 'store-categories') body = <StoreCategories />
+  else if (page === 'store-orders') body = <StoreOrders />
+  else if (page === 'engagement') body = <EngagementPage />
   else if (page === 'whatsapp') body = <WhatsApp />
   else if (page === 'users') body = <UsersPage />
   else if (page === 'audit') body = <Audit />
@@ -85,17 +116,24 @@ function Shell() {
           <Logo />
           <span className="ml-auto rounded-md bg-ink-900 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-white">ADMIN</span>
         </div>
-        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3">
-          {NAV.map((n) => {
-            const on = n.key === page
-            return (
-              <button key={n.key} onClick={() => adminGo(n.key)} className={cn('relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors', on ? 'text-brand-700' : 'text-ink-500 hover:bg-ink-50 hover:text-ink-900')}>
-                {on && <motion.span layoutId="admin-nav" transition={spring} className="absolute inset-0 rounded-xl bg-brand-50 ring-1 ring-brand-100" />}
-                <n.icon size={18} className="relative" />
-                <span className="relative">{n.label}</span>
-              </button>
-            )
-          })}
+        <nav className="flex-1 overflow-y-auto px-3 pb-3">
+          {SECTIONS.map((sec) => (
+            <div key={sec.title} className="mt-3 first:mt-0">
+              <div className="px-3 pb-1 text-[10px] font-bold tracking-[0.12em] text-ink-400 uppercase">{sec.title}</div>
+              <div className="space-y-0.5">
+                {sec.items.map((n) => {
+                  const on = n.key === page
+                  return (
+                    <button key={n.key} onClick={() => adminGo(n.key)} className={cn('relative flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-colors', on ? 'text-brand-700' : 'text-ink-500 hover:bg-ink-50 hover:text-ink-900')}>
+                      {on && <motion.span layoutId="admin-nav" transition={spring} className="absolute inset-0 rounded-xl bg-brand-50 ring-1 ring-brand-100" />}
+                      <n.icon size={17} className="relative" />
+                      <span className="relative">{n.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
         <div className="m-3 rounded-2xl bg-ink-50 p-3">
           <div className="flex items-center gap-2">
@@ -151,14 +189,25 @@ function Shell() {
                 <div className="font-bold">More</div>
                 <button onClick={() => setMore(false)} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-ink-500"><X size={18} /></button>
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                {NAV.filter((n) => !n.mobile).map((n) => (
-                  <button key={n.key} onClick={() => (adminGo(n.key), setMore(false))} className={cn('flex flex-col items-center gap-1.5 rounded-2xl p-3 text-xs font-bold ring-1', n.key === page ? 'bg-brand-50 text-brand-700 ring-brand-100' : 'text-ink-600 ring-ink-100')}>
-                    <n.icon size={20} /> {n.label}
-                  </button>
-                ))}
-                <button onClick={signOut} className="flex flex-col items-center gap-1.5 rounded-2xl p-3 text-xs font-bold text-rose-600 ring-1 ring-rose-100">
-                  <LogOut size={20} /> Sign out
+              <div className="max-h-[70dvh] space-y-4 overflow-y-auto">
+                {SECTIONS.map((sec) => {
+                  const items = sec.items.filter((n) => !n.mobile)
+                  if (!items.length) return null
+                  return (
+                    <div key={sec.title}>
+                      <div className="mb-1.5 text-[10px] font-bold tracking-[0.12em] text-ink-400 uppercase">{sec.title}</div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {items.map((n) => (
+                          <button key={n.key} onClick={() => (adminGo(n.key), setMore(false))} className={cn('flex flex-col items-center gap-1.5 rounded-2xl p-3 text-center text-xs font-bold ring-1', n.key === page ? 'bg-brand-50 text-brand-700 ring-brand-100' : 'text-ink-600 ring-ink-100')}>
+                            <n.icon size={20} /> {n.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
+                <button onClick={signOut} className="flex w-full items-center justify-center gap-2 rounded-2xl p-3 text-xs font-bold text-rose-600 ring-1 ring-rose-100">
+                  <LogOut size={18} /> Sign out
                 </button>
               </div>
             </motion.div>

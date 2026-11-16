@@ -21,6 +21,9 @@ import adminRoutes from './routes/admin.js'
 import mediaRoutes from './routes/media.js'
 import payRoutes from './routes/pay.js'
 import gameRoutes from './routes/games.js'
+import loyaltyRoutes from './routes/loyalty.js'
+import storeRoutes from './routes/store.js'
+import channelRoutes from './routes/channels.js'
 
 export async function buildApp() {
   const app = Fastify({
@@ -47,7 +50,7 @@ export async function buildApp() {
       else cb(null, false)
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Guest-Phone', 'X-Guest-Token'],
     maxAge: 86400
   })
 
@@ -75,6 +78,9 @@ export async function buildApp() {
   await app.register(mediaRoutes)
   await app.register(payRoutes)
   await app.register(gameRoutes)
+  await app.register(loyaltyRoutes)
+  await app.register(storeRoutes)
+  await app.register(channelRoutes)
 
   // The built web app (landing page, POS, guest QR, admin) on the same domain.
   const web = config.webDir ? resolve(config.webDir) : ''

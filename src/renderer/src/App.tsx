@@ -10,6 +10,8 @@ const Subscription = lazy(() => import('@/screens/Subscription'))
 const Payments = lazy(() => import('@/screens/Payments'))
 const Outlets = lazy(() => import('@/screens/Outlets'))
 const Games = lazy(() => import('@/screens/Games'))
+const Supplies = lazy(() => import('@/screens/Supplies'))
+const Channels = lazy(() => import('@/screens/Channels'))
 const Kitchen = lazy(() => import('@/screens/Kitchen'))
 const Orders = lazy(() => import('@/screens/Orders'))
 const Requests = lazy(() => import('@/screens/Requests'))
@@ -27,7 +29,7 @@ const Attendance = lazy(() => import('@/screens/Attendance'))
 const Drawer = lazy(() => import('@/screens/Drawer'))
 const Settings = lazy(() => import('@/screens/Settings'))
 const Ai = lazy(() => import('@/screens/Ai'))
-import { ApprovalModal, PrintArea } from '@/components/Global'
+import { ApprovalModal, PrintArea, AutoPrint } from '@/components/Global'
 import { listenQr, publishStatus, publishMenu, type QrStage } from '@/lib/qr'
 import { startAutomations } from '@/store/automations'
 import { canSee } from '@/lib/roles'
@@ -60,7 +62,9 @@ const screens: Record<ScreenId, ComponentType> = {
   subscription: Subscription,
   payments: Payments,
   outlets: Outlets,
-  games: Games
+  games: Games,
+  supplies: Supplies,
+  channels: Channels
 }
 
 if (typeof window !== 'undefined') (window as unknown as { __go: (s: ScreenId) => void }).__go = (s) => usePos.getState().go(s)
@@ -160,6 +164,7 @@ export default function App() {
       <AccountGate />
       <ApprovalModal />
       <PrintArea />
+      <AutoPrint />
     </div>
   )
 }

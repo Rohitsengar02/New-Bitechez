@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Heart, Plus, Minus, UtensilsCrossed, ShoppingBag, Bike, Armchair, Users, ChevronDown, StickyNote, BadgePercent, Split, PauseCircle,
-  ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star, Globe, Loader2, AlertCircle
+  ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star, Globe, Loader2, AlertCircle, UserRound
 } from 'lucide-react'
 import { usePos, totals, type Channel, type PayMode, type Order } from '@/store/pos'
 import type { MenuItem, CategoryId } from '@/data/seed'
 import { sortedCategories, floorNames } from '@/store/pos'
 import { ItemPhoto } from '@/components/ItemPhoto'
-import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, spring, softSpring, inputCls } from '@/components/ui'
+import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, Field, spring, softSpring, inputCls } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
 import { tableState } from '@/store/pos'
 import { useOps } from '@/store/ops'
@@ -185,7 +185,7 @@ function TablePicker({ open, onClose }: { open: boolean; onClose: () => void }) 
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: i * 0.02 }}
             whileTap={{ scale: 0.94 }}
-            onClick={() => (setDraft({ tableId: t.id, channel: 'Dine In', guests: t.order?.guests ?? Math.min(t.seats, 2) }), onClose())}
+            onClick={() => (setDraft({ tableId: t.id, channel: 'Dine In', guests: t.order?.guests ?? Math.min(t.seats, 2), customer: t.order?.customer, phone: t.order?.phone }), onClose())}
             className={cn('rounded-2xl p-3 text-center ring-1', color[t.status])}
           >
             <div className="text-lg font-extrabold">{t.name}</div>
@@ -373,6 +373,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
   const [split, setSplit] = useState(false)
   const [showSent, setShowSent] = useState(false)
   const [splitN, setSplitN] = useState(2)
+  const [cust, setCust] = useState(false)
   const existing = draft.tableId ? orders.find((o) => o.status === 'open' && o.tableId === draft.tableId) : undefined
   const allLines = [...(existing?.lines ?? []), ...draft.lines]
   const t = totals(allLines, draft.discountPct)
@@ -408,7 +409,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         <span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-600"><Receipt size={19} /></span>
         <div className="min-w-0 flex-1">
           <div className="font-bold">Current order</div>
-          <div className="truncate text-xs text-ink-400">{draft.channel}{draft.tableId && ` · Table ${draft.tableId}`} · {draft.guests} guests</div>
+          <div className="truncate text-xs text-ink-400">{draft.channel}{draft.tableId && ` · Table ${draft.tableId}`} · {draft.guests} guests{(draft.customer || existing?.customer) && <span className="font-semibold text-brand-600"> · {draft.customer ?? existing?.customer}</span>}</div>
         </div>
         {!nothing && (
           <button onClick={clearDraft} className="grid size-9 place-items-center rounded-xl text-ink-400 hover:bg-rose-50 hover:text-rose-500" title="Clear cart"><Trash2 size={17} /></button>
@@ -478,11 +479,11 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
             ['Split', Split, () => setSplit(true)],
             ['Hold', PauseCircle, holdDraft],
             ['Pre-bill', FileText, printPreBill],
-            ['GST bill', Receipt, printPreBill]
+            ['Customer', UserRound, () => setCust(true)]
           ] as const).map(([label, Icon, fn]) => (
-            <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing} onClick={fn} title={label} className={cn('flex h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ring-1 ring-ink-100 transition disabled:opacity-40', label === 'Offer' && draft.discountPct ? 'bg-saffron-50 text-saffron-600 ring-saffron-200' : 'text-ink-600 hover:bg-ink-50')}>
+            <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing && label !== 'Customer'} onClick={fn} title={label} className={cn('flex h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ring-1 ring-ink-100 transition disabled:opacity-40', (label === 'Offer' && draft.discountPct) || (label === 'Customer' && (draft.phone || existing?.phone)) ? 'bg-saffron-50 text-saffron-600 ring-saffron-200' : 'text-ink-600 hover:bg-ink-50')}>
               <Icon size={15} />
-              <span className="truncate">{label === 'Offer' && draft.discountPct ? `${draft.discountPct}% off` : label}</span>
+              <span className="truncate">{label === 'Offer' && draft.discountPct ? `${draft.discountPct}% off` : label === 'Customer' && (draft.customer || existing?.customer) ? (draft.customer ?? existing?.customer)!.split(' ')[0] : label}</span>
             </motion.button>
           ))}
         </div>
@@ -515,6 +516,10 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         />
       </Modal>
 
+      <Modal open={cust} onClose={() => setCust(false)} title="Customer on this bill">
+        <CustomerForm name={draft.customer ?? existing?.customer ?? ''} phone={draft.phone ?? existing?.phone ?? ''} onSave={(n, p) => (usePos.getState().setCustomer(n, p), setCust(false))} />
+      </Modal>
+
       <Modal open={offer} onClose={() => setOffer(false)} title="Apply offer">
         <div className="grid grid-cols-3 gap-2">
           {[0, 5, 10, 15, 20, 25].map((p) => (
@@ -542,6 +547,24 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         </div>
       </Modal>
     </div>
+  )
+}
+
+function CustomerForm({ name: n0, phone: p0, onSave }: { name: string; phone: string; onSave: (name: string, phone: string) => void }) {
+  const [name, setName] = useState(n0)
+  const [phone, setPhone] = useState(p0)
+  const ok = !phone || /^[6-9]\d{9}$/.test(phone)
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), ok && onSave(name.trim(), phone))} className="space-y-3">
+      <p className="text-sm text-ink-500">With a mobile number the guest gets this bill on their phone and earns loyalty points and a stamp when it is paid.</p>
+      <Field label="Mobile number"><input autoFocus inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(-10))} placeholder="98100 00000" className={inputCls} /></Field>
+      <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Guest name" className={inputCls} /></Field>
+      {!ok && <p className="text-xs font-semibold text-rose-600">Enter a 10-digit Indian mobile number.</p>}
+      <div className="flex gap-2">
+        {(n0 || p0) && <Button type="button" onClick={() => onSave('', '')}>Remove</Button>}
+        <Button tone="primary" type="submit" disabled={!ok} className="flex-1">Save</Button>
+      </div>
+    </form>
   )
 }
 
@@ -694,7 +717,7 @@ export default function Pos() {
           </div>
         </div>
 
-        <div className="scroll-thin mt-3 min-h-0 flex-1 overflow-y-auto px-3 pt-1.5 pb-44 lg:px-1.5 lg:pb-3">
+        <div className="scroll-thin mt-3 min-h-0 flex-1 overflow-y-auto px-3 pt-1.5 pb-[calc(var(--bb-h)+6rem)] lg:px-1.5 lg:pb-3">
           <motion.div layout className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(165px,1fr))]">
             <AnimatePresence mode="popLayout">
               {items.map((m, i) => (
@@ -720,7 +743,7 @@ export default function Pos() {
             exit={{ y: 100, opacity: 0 }}
             transition={softSpring}
             onClick={() => setMobileCart(true)}
-            className="fixed inset-x-3 bottom-[5.6rem] z-20 mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-brand-500 px-4 py-3 text-white shadow-(--shadow-glow) lg:hidden"
+            className="fixed inset-x-3 bottom-[calc(var(--bb-h)+0.6rem)] z-30 mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-brand-500 px-4 py-3 text-white shadow-(--shadow-glow) lg:hidden"
           >
             <span className="relative grid size-9 place-items-center rounded-xl bg-white/20">
               <ShoppingBag size={18} />

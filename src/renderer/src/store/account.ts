@@ -227,7 +227,7 @@ export function useAccountReady() {
 // Live plans, prices and trial length from the admin panel. Fetched once per page and again whenever
 // the tab comes back into view, so a price changed in the admin panel shows without a hard refresh.
 
-type PublicConfig = { trialDays: number; signupEnabled: boolean; gstOnSubscription: number }
+type PublicConfig = { trialDays: number; signupEnabled: boolean; gstOnSubscription: number; payments?: boolean }
 type PlansState = { list: PlanInfo[] | null; failed: boolean; config: PublicConfig | null }
 let plansState: PlansState = { list: null, failed: false, config: null }
 let plansAt = 0
@@ -277,4 +277,8 @@ export function usePlansFailed() {
 /** Free trial length set in the admin panel. */
 export function useTrialDays() {
   return usePlansState().config?.trialDays ?? 14
+}
+/** True when BiteChez can take plan payments online (its Cashfree account is set up in the admin panel). */
+export function useOnlinePayments() {
+  return !!usePlansState().config?.payments
 }

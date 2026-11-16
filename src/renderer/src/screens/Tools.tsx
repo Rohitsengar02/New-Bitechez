@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Star, Clock4, UserCog, CalendarCheck, Wallet, FileBarChart, Boxes, Truck, ClipboardEdit, ChefHat, BarChart3, Receipt, Percent, Users, Megaphone,
-  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, Globe, Gamepad2, type LucideIcon
+  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, Globe, Gamepad2, PackageOpen, Bike, ArrowRight, type LucideIcon
 } from 'lucide-react'
 import { usePos, type ScreenId } from '@/store/pos'
 import { Page, Badge, Button, Modal, inputCls } from '@/components/ui'
@@ -26,6 +26,8 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
     tools: [
       { id: 'sub', name: 'Subscription & plan', desc: 'Upgrade, renew and payments', icon: Crown, screen: 'subscription', isNew: true },
       { id: 'outlets', name: 'Outlets', desc: 'Add outlets and switch in one click', icon: Building2, screen: 'outlets', isNew: true },
+      { id: 'supplies', name: 'Order supplies', desc: 'Packaging, paper rolls and more from BiteChez', icon: PackageOpen, screen: 'supplies', isNew: true },
+      { id: 'channels', name: 'Swiggy, Zomato & apps', desc: 'Connect delivery apps and see their orders', icon: Bike, screen: 'channels', isNew: true },
       { id: 'games', name: 'Game Zone', desc: 'Guests play while food cooks and earn discounts', icon: Gamepad2, screen: 'games', isNew: true },
       { id: 'onlinepay', name: 'Online payments', desc: 'Connect Cashfree or Razorpay', icon: Globe, screen: 'payments', isNew: true },
       { id: 'team', name: 'Team & PINs', desc: 'Members, roles and permissions', icon: UserCog, screen: 'staff' },
@@ -139,6 +141,19 @@ export default function Tools() {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tools…" className={cn(inputCls, 'h-11 pl-10 shadow-(--shadow-card)')} />
       </div>
 
+      {!q && (
+        <motion.button initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} whileHover={{ y: -2 }} whileTap={{ scale: 0.99 }} onClick={() => go('supplies')} className="relative mb-5 flex w-full items-center gap-4 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 to-brand-900 p-5 text-left text-white shadow-(--shadow-lift)">
+          <span className="pointer-events-none absolute -top-10 -right-6 size-44 rounded-full bg-white/10" />
+          <span className="pointer-events-none absolute -bottom-16 right-24 size-36 rounded-full bg-saffron-400/20 blur-xl" />
+          <span className="relative grid size-14 shrink-0 place-items-center rounded-2xl bg-white/15 ring-1 ring-white/20"><PackageOpen size={28} /></span>
+          <span className="relative min-w-0 flex-1">
+            <span className="flex items-center gap-2 text-lg font-extrabold">Order supplies <Badge tone="amber" className="!text-[9px]">NEW</Badge></span>
+            <span className="block text-sm text-white/75">Takeaway boxes, thermal paper, printers and kitchen essentials, delivered to your outlet.</span>
+          </span>
+          <span className="relative hidden items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-brand-800 sm:flex">Shop now <ArrowRight size={16} /></span>
+        </motion.button>
+      )}
+
       <AnimatePresence>
         {pinned.length > 0 && (
           <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mb-5">
@@ -166,7 +181,7 @@ export default function Tools() {
           <h2 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-ink-500"><Plug size={14} /> Integrations</h2>
           <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
             {ints.map((x, i) => (
-              <motion.button key={x.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -2 }} onClick={() => go('settings', 'integrations')} className="card flex items-center gap-3 p-3.5 text-left">
+              <motion.button key={x.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} whileHover={{ y: -2 }} onClick={() => (['swiggy', 'zomato', 'ondc'].includes(x.id) ? go('channels') : go('settings', 'integrations'))} className="card flex items-center gap-3 p-3.5 text-left">
                 <span className="grid size-10 place-items-center rounded-xl bg-brand-900 text-sm font-extrabold text-brand-200">{x.name[0]}</span>
                 <span className="flex-1">
                   <span className="block text-[13.5px] font-bold">{x.name}</span>
