@@ -68,9 +68,9 @@ export default async function publicRoutes(app: FastifyInstance) {
     const e = parse(
       z.object({
         type: z.enum(['order', 'request', 'feedback']),
-        ref: z.string().max(60).optional(),
+        ref: z.string().regex(/^[A-Za-z0-9_-]{4,60}$/).optional(),
         table: z.string().min(1).max(20),
-        lines: z.array(z.object({ itemId: z.string().max(60), qty: z.number().int().min(1).max(50), variant: z.string().max(60).optional(), note: z.string().max(200).optional() }).passthrough()).max(60).optional(),
+        lines: z.array(z.object({ itemId: z.string().max(60), qty: z.number().int().min(1).max(50), variant: z.string().max(60).optional(), note: z.string().max(200).optional(), name: z.string().max(120).optional(), price: z.number().min(0).max(1_000_000).optional(), addOns: z.array(z.string().max(80)).max(20).optional() })).max(60).optional(),
         name: z.string().max(80).optional(),
         phone: z.string().max(20).optional(),
         kind: z.string().max(30).optional(),
@@ -78,10 +78,11 @@ export default async function publicRoutes(app: FastifyInstance) {
         stars: z.number().int().min(1).max(5).optional(),
         comment: z.string().max(500).optional(),
         at: z.number().optional()
-      }).passthrough(),
+      }),
       req.body
     )
-    const id = e.ref ?? `${e.type}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    // A rating reuses its order's ref, so it gets its own record instead of being dropped as a duplicate.
+    const id = e.ref ? (e.type === 'feedback' ? `fb_${e.ref}` : e.ref) : `${e.type}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     await q(
       `INSERT INTO sync_docs (outlet_id, store, coll, doc_id, data, device) VALUES ($1,'qr','inbox',$2,$3,'guest')
        ON CONFLICT (outlet_id, store, coll, doc_id) DO NOTHING`,

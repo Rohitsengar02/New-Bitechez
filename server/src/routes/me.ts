@@ -1,10 +1,12 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { q, one, tx } from '../db.js'
-import { parse, forbidden, notFound } from '../lib/http.js'
-import { requireUser } from '../lib/auth.js'
+import { parse, forbidden, notFound, tooMany } from '../lib/http.js'
+import { requireUser, endAllSessions } from '../lib/auth.js'
+import { verifyPassword, sha256 } from '../lib/security.js'
+import { allow } from '../redis.js'
 import { planById, restaurantGate, accessState, waQuota, settings, bustRestaurant, audit } from '../lib/platform.js'
-import { getWa } from '../lib/wa.js'
+import { getWa, disconnectWa } from '../lib/wa.js'
 import { config } from '../config.js'
 
 /** Everything the POS needs after sign-in: who you are, your restaurant, outlets, plan, limits and status. */
@@ -33,6 +35,32 @@ export async function bootstrap(userId: string) {
 
 export default async function meRoutes(app: FastifyInstance) {
   app.get('/api/me', async (req) => bootstrap((await requireUser(req)).id))
+
+  /**
+   * Delete the restaurant account and all of its data (required by Google Play and the App Store).
+   * Owner only, confirmed with the password. Paid subscription invoices are kept in a minimal record for tax law.
+   */
+  app.post('/api/me/delete-account', async (req) => {
+    const user = await requireUser(req)
+    if (user.role !== 'owner') throw forbidden('Only the owner can delete the restaurant account')
+    if (!(await allow(`delacct:${user.id}`, 5, 3600))) throw tooMany()
+    const b = parse(z.object({ password: z.string().min(1).max(200), confirm: z.literal('DELETE'), reason: z.string().max(500).default('') }), req.body)
+    const row = await one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [user.id])
+    if (!row || !(await verifyPassword(b.password, row.password_hash))) throw forbidden('Wrong password', 'wrong_password')
+    const r = await one<{ id: string; name: string }>('SELECT id, name FROM restaurants WHERE id = $1', [user.restaurantId])
+    if (!r) throw notFound('Restaurant not found')
+    const users = await q<{ id: string }>('SELECT id FROM users WHERE restaurant_id = $1', [r.id])
+    await disconnectWa(r.id).catch(() => {})
+    await tx(async (c) => {
+      const inv = await q("SELECT id, plan_id, cycle, amount, currency, paid_at, period_start, period_end FROM payments WHERE restaurant_id = $1 AND status IN ('paid','refunded')", [r.id], c)
+      await q('INSERT INTO deleted_accounts (restaurant_id, restaurant, owner_email_sha, reason, invoices) VALUES ($1,$2,$3,$4,$5)', [r.id, r.name, sha256(user.email.toLowerCase()), b.reason, JSON.stringify(inv)], c)
+      await q('DELETE FROM restaurants WHERE id = $1', [r.id], c)
+      await audit(c, { actorType: 'user', actorId: user.id, actorName: user.name, restaurantId: null, action: 'account.deleted', target: r.id, detail: { restaurant: r.name }, ip: req.ip })
+    })
+    for (const u of users) await endAllSessions(u.id)
+    await bustRestaurant(r.id)
+    return { ok: true }
+  })
 
   app.patch('/api/me/restaurant', async (req) => {
     const user = await requireUser(req)

@@ -9,6 +9,7 @@ import { goTo } from '@/lib/route'
 import { useAccount, usePlans, usePlansFailed, useTrialDays, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
 import { api, ApiError, needsServerAddress, setServerAddress, apiBase } from '@/lib/api'
 import { BrandMark } from './brand'
+import { sitePage } from '@/lib/site'
 
 const ease = [0.22, 1, 0.36, 1] as const
 
@@ -806,7 +807,7 @@ export function Register() {
                 </div>
                 <label className="flex cursor-pointer items-start gap-3">
                   <Checkbox on={d.terms} onChange={(v) => set('terms', v)} />
-                  <span className="text-sm text-ink-600">I agree to the BiteChez Terms of Service and Privacy Policy, and confirm the GST and FSSAI details are correct.</span>
+                  <span className="text-sm text-ink-600">I agree to the BiteChez <a href={sitePage('/terms/')} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-semibold text-brand-600 underline">Terms of Service</a> and <a href={sitePage('/privacy/')} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-semibold text-brand-600 underline">Privacy Policy</a>, and confirm the GST and FSSAI details are correct.</span>
                 </label>
                 {err('terms') && <div className="-mt-2 pl-8 text-xs font-semibold text-rose-500">{errors.terms}</div>}
                 <label className="flex cursor-pointer items-start gap-3">

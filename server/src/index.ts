@@ -2,11 +2,12 @@ import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
 import fastifyStatic from '@fastify/static'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { config } from './config.js'
 import { pool, migrate, q, one } from './db.js'
-import { redis } from './redis.js'
+import { redis, allow } from './redis.js'
 import { sendError } from './lib/http.js'
 import { hashPassword } from './lib/security.js'
 import { startWaWorker, stopWaWorker } from './lib/wa.js'
@@ -51,6 +52,18 @@ export async function buildApp() {
 
   app.setErrorHandler((e, _req, reply) => sendError(reply, e))
 
+  // A ceiling for every API call per IP, on top of the tighter limits on login, OTP, QR and payments.
+  // Counters behind one shared restaurant connection stay well under it.
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/health') || req.url.startsWith('/api/media/')) return
+    if (!(await allow(`api:ip:${req.ip}`, 900, 60))) return reply.code(429).header('Retry-After', '60').send({ error: 'rate_limited', message: 'Too many requests. Please wait a minute.' })
+  })
+  app.addHook('onSend', async (req, reply, payload) => {
+    // API answers carry personal and business data: never cache them in shared caches.
+    if (req.url.startsWith('/api/') && !req.url.startsWith('/api/media/') && !req.url.startsWith('/api/public/') && !reply.hasHeader('Cache-Control')) reply.header('Cache-Control', 'no-store')
+    return payload
+  })
+
   await app.register(publicRoutes)
   await app.register(authRoutes)
   await app.register(meRoutes)
@@ -67,10 +80,38 @@ export async function buildApp() {
     // Hashed files under /assets never change, so browsers keep them a year. index.html is always re-checked,
     // so a new deploy reaches every counter on its next load.
     const cache = (res: unknown, path: string) => (res as { header(k: string, v: string): void }).header('Cache-Control', /[\/]assets[\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache')
-    await app.register(fastifyStatic, { root: web, cacheControl: false, setHeaders: cache })
+    await app.register(fastifyStatic, { root: web, cacheControl: false, setHeaders: cache, redirect: true })
+    // Content Security Policy for the web app. Inline scripts in index.html (the preloader) are allowed by hash only.
+    const html = existsSync(resolve(web, 'index.html')) ? readFileSync(resolve(web, 'index.html'), 'utf8') : ''
+    const hashes = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)
+    const csp = [
+      "default-src 'self'",
+      `script-src 'self' ${hashes.join(' ')} https://*.cashfree.com https://*.razorpay.com`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data: https://*.razorpay.com https://*.cashfree.com",
+      "connect-src 'self' https://*.cashfree.com https://*.razorpay.com https://qr.cyberlim.com",
+      'frame-src https://*.cashfree.com https://*.razorpay.com',
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self' https://*.cashfree.com https://*.razorpay.com",
+      "frame-ancestors 'none'",
+      'upgrade-insecure-requests'
+    ].join('; ')
+    app.addHook('onSend', async (req, reply, payload) => {
+      if (!req.url.startsWith('/api/')) {
+        reply.header('Content-Security-Policy', config.production ? csp : csp.replace('; upgrade-insecure-requests', ''))
+        reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(self "https://*.cashfree.com" "https://*.razorpay.com")')
+      }
+      return payload
+    })
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'not_found', message: 'No such API route' })
       if ((req.method !== 'GET' && req.method !== 'HEAD') || req.url.startsWith('/assets/')) return reply.code(404).send({ error: 'not_found', message: 'Not found' })
+      // The app routes with #/, so any other path is a missing page: answer 404 (no soft-404s for Google) but still show the app.
+      const path = req.url.split('?')[0]
+      if (path !== '/' && path !== '/index.html') reply.code(404).header('X-Robots-Tag', 'noindex')
       return reply.header('Cache-Control', 'no-cache').sendFile('index.html')
     })
   } else {

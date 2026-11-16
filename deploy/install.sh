@@ -67,6 +67,7 @@ fi
 say "Building and starting BiteChez (first time takes 3 to 6 minutes)"
 docker compose pull caddy postgres valkey openwa
 docker compose up -d --build --remove-orphans
+docker compose restart caddy >/dev/null 2>&1 || true   # pick up Caddyfile changes
 
 say "Waiting for the API"
 for i in $(seq 1 60); do

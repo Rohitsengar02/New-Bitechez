@@ -860,6 +860,11 @@ function Cta() {
   )
 }
 
+const sitePages: [string, string][] = [
+  ['Help centre', '/help/'], ['Contact', '/contact/'], ['About', '/about/'], ['Privacy policy', '/privacy/'], ['Terms of service', '/terms/'],
+  ['Refund policy', '/refund-policy/'], ['Cancellation policy', '/cancellation-policy/'], ['Delivery policy', '/shipping-policy/'], ['Security', '/security/'], ['Delete account', '/delete-account/']
+]
+
 function Footer() {
   const cols: [string, [string, () => void][]][] = [
     ['Product', [['Features', () => scrollTo('features')], ['How it works', () => scrollTo('how')], ['Pricing', () => scrollTo('pricing')], ['Live demo', demo]]],
@@ -886,6 +891,9 @@ function Footer() {
             </div>
           ))}
         </div>
+        <nav aria-label="Help and policies" className="flex flex-wrap gap-x-5 gap-y-2 border-t border-white/10 py-5 text-sm">
+          {sitePages.map(([l, h]) => <a key={h} href={h} className="text-brand-100/70 transition hover:text-white">{l}</a>)}
+        </nav>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 py-5 text-xs text-brand-100/60">
           <span>© {new Date().getFullYear()} BiteChez. All rights reserved.</span>
           <span>Simple tools for busy restaurants.</span>

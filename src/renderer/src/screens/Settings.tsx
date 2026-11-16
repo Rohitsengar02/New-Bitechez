@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Store, SlidersHorizontal, Plug, Database, Save, Download, Upload, RotateCcw, ShieldCheck, Lock, CheckCircle2, Monitor, Crown } from 'lucide-react'
+import { Store, SlidersHorizontal, Plug, Database, Save, Download, Upload, RotateCcw, ShieldCheck, Lock, CheckCircle2, Monitor, Crown, UserRound } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { useOps, type OutletSettings, type Integration } from '@/store/ops'
 import { Page, Segmented, Button, Field, Toggle, inputCls, Badge, Modal, SectionTitle } from '@/components/ui'
@@ -9,8 +9,9 @@ import { useTab } from '@/lib/useTab'
 import { isDesktop, bridge } from '@/lib/platform'
 import { DeviceSettings } from '@/components/DeviceSettings'
 import { Subscription } from '@/components/Cloud'
+import { AccountPanel } from '@/components/AccountPanel'
 
-type Tab = 'outlet' | 'plan' | 'prefs' | 'integrations' | 'data' | 'device'
+type Tab = 'outlet' | 'plan' | 'prefs' | 'integrations' | 'data' | 'device' | 'account'
 
 function Row({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return (
@@ -99,11 +100,13 @@ export default function Settings() {
         { value: 'prefs', label: <><SlidersHorizontal size={14} /> Preferences</> },
         { value: 'integrations', label: <><Plug size={14} /> Integrations</>, count: ops.integrations.filter((i) => i.enabled).length || undefined },
         { value: 'data', label: <><Database size={14} /> Data</> },
-        { value: 'device', label: <><Monitor size={14} /> {isDesktop ? 'This PC' : 'Desktop app'}</> }
+        { value: 'device', label: <><Monitor size={14} /> {isDesktop ? 'This PC' : 'Desktop app'}</> },
+        { value: 'account', label: <><UserRound size={14} /> Account</> }
       ]} />} title="Settings" subtitle="Outlet details, bill format, preferences, integrations and the local database.">
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+          {tab === 'account' && <AccountPanel />}
           {tab === 'outlet' && (
             <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
               <div className="card p-4">
