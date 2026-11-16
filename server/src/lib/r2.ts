@@ -33,18 +33,33 @@ export async function initR2() {
   }
   if (accessKeyId.startsWith('cfat_') || accessKeyId.length !== 32) {
     const token = accessKeyId
-    try {
-      const url = accountId ? `https://api.cloudflare.com/client/v4/accounts/${accountId}/tokens/verify` : 'https://api.cloudflare.com/client/v4/user/tokens/verify'
-      const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) })
-      const j = (await r.json()) as { success?: boolean; result?: { id?: string; status?: string } }
-      if (!j.success || !j.result?.id) throw new Error(`token check failed (${r.status})`)
-      accessKeyId = j.result.id
-      secret = createHash('sha256').update(token).digest('hex')
-    } catch (err) {
+    // Account-owned tokens verify under the account, user tokens under /user. Try both.
+    const urls = [
+      ...(accountId ? [`https://api.cloudflare.com/client/v4/accounts/${accountId}/tokens/verify`] : []),
+      'https://api.cloudflare.com/client/v4/user/tokens/verify'
+    ]
+    const errors: string[] = []
+    for (const url of urls) {
+      try {
+        const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) })
+        const j = (await r.json().catch(() => ({}))) as { success?: boolean; result?: { id?: string; status?: string }; errors?: { message?: string }[] }
+        if (j.success && j.result?.id) {
+          accessKeyId = j.result.id
+          break
+        }
+        errors.push(`${r.status} ${j.errors?.map((e) => e.message).join('; ') || 'not accepted'}`)
+      } catch (err) {
+        errors.push((err as Error).message)
+      }
+    }
+    if (accessKeyId === token) {
       cached = null
-      note = `Cloudflare token could not be checked: ${(err as Error).message}`
+      note = `Cloudflare token could not be checked (${errors.join(' / ')}). Put the 32-character Access Key ID from R2 > Manage API tokens in R2_ACCESS_KEY_ID instead.`
+      console.error('[r2]', note)
       return null
     }
+    // For a token, R2's secret is the SHA-256 of the token, unless the secret was given as well.
+    if (!secret) secret = createHash('sha256').update(token).digest('hex')
   }
   if (!secret) {
     cached = null
