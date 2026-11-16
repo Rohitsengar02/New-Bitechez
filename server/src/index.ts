@@ -24,6 +24,11 @@ import gameRoutes from './routes/games.js'
 import loyaltyRoutes from './routes/loyalty.js'
 import storeRoutes from './routes/store.js'
 import channelRoutes from './routes/channels.js'
+import controlRoutes, { guard } from './routes/control.js'
+import fileRoutes from './routes/files.js'
+import releaseRoutes from './routes/releases.js'
+import subsRoutes, { subscriptionJobs } from './routes/subs.js'
+import { initR2, setCors } from './lib/r2.js'
 
 export async function buildApp() {
   const app = Fastify({
@@ -68,6 +73,9 @@ export async function buildApp() {
     return payload
   })
 
+  // Blocked IPs, the kill switch and maintenance, before any route runs.
+  app.addHook('onRequest', guard)
+
   await app.register(publicRoutes)
   await app.register(authRoutes)
   await app.register(meRoutes)
@@ -81,6 +89,10 @@ export async function buildApp() {
   await app.register(loyaltyRoutes)
   await app.register(storeRoutes)
   await app.register(channelRoutes)
+  await app.register(controlRoutes)
+  await app.register(fileRoutes)
+  await app.register(releaseRoutes)
+  await app.register(subsRoutes)
 
   // The built web app (landing page, POS, guest QR, admin) on the same domain.
   const web = config.webDir ? resolve(config.webDir) : ''
@@ -98,7 +110,8 @@ export async function buildApp() {
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data: https://*.razorpay.com https://*.cashfree.com",
-      "connect-src 'self' https://*.cashfree.com https://*.razorpay.com https://qr.cyberlim.com",
+      "connect-src 'self' https://*.cashfree.com https://*.razorpay.com https://qr.cyberlim.com https://*.r2.cloudflarestorage.com",
+      "media-src 'self' blob: https:",
       'frame-src https://*.cashfree.com https://*.razorpay.com',
       "worker-src 'self' blob:",
       "object-src 'none'",
@@ -145,11 +158,16 @@ async function seedAdmin() {
 async function housekeeping() {
   await q("UPDATE restaurants SET status = 'past_due', updated_at = now() WHERE status = 'active' AND current_period_end IS NOT NULL AND current_period_end < now()")
   await q('DELETE FROM sessions WHERE expires_at < now()')
+  await subscriptionJobs().catch((e) => console.error('[subs]', e.message))
 }
 
 async function main() {
   await migrate()
   await seedAdmin()
+  const r2 = await initR2().catch((e) => { console.error('[r2]', e.message); return null })
+  if (r2) void setCors(r2, ['*']).catch((e) => console.warn('[r2] CORS not set:', e.message))
+  // If Cloudflare could not be reached at boot, keep trying so uploads come back without a restart.
+  const r2Retry = r2 || !process.env.R2_ACCESS_KEY_ID ? null : setInterval(() => void initR2().then((c) => { if (c) { clearInterval(r2Retry!); void setCors(c, ['*']).catch(() => {}) } }).catch(() => {}), 300_000)
   const app = await buildApp()
   await app.listen({ port: config.port, host: config.host })
   console.log(`[api] BiteChez API listening on ${config.port}`)

@@ -7,9 +7,10 @@ import { parse, bad, unauthorized, HttpError } from '../lib/http.js'
 import { requireUser } from '../lib/auth.js'
 import { createHmac } from 'node:crypto'
 import { safeEqual } from '../lib/security.js'
-import { planById, settings, bustRestaurant, audit } from '../lib/platform.js'
+import { planById, bustRestaurant, audit } from '../lib/platform.js'
 import { cashfreeAccount, cfBaseFor } from '../lib/subpay.js'
 import { settleStoreOrder } from './store.js'
+import { quoteFor, useCoupon, event } from './subs.js'
 
 const cashfreeOn = async () => (await cashfreeAccount()).source !== 'none'
 
@@ -30,14 +31,26 @@ export async function activatePayment(c: pg.PoolClient, paymentId: string, extra
   const to = new Date(from)
   if (p.cycle === 'yearly') to.setFullYear(to.getFullYear() + 1)
   else to.setMonth(to.getMonth() + 1)
-  await q("UPDATE payments SET status = 'paid', paid_at = now(), gateway_payment_id = COALESCE($2, gateway_payment_id), period_start = $3, period_end = $4 WHERE id = $1", [paymentId, extra.gatewayPaymentId ?? null, from, to], c)
+  // A "free days" coupon adds its days on top of the paid period.
+  if (p.coupon) {
+    const cp = await one<{ kind: string; value: number }>('SELECT kind, value FROM coupons WHERE upper(code) = upper($1)', [p.coupon], c)
+    if (cp?.kind === 'days') to.setDate(to.getDate() + cp.value)
+    await useCoupon(p.coupon, c)
+  }
+  await q(
+    "UPDATE payments SET status = 'paid', paid_at = now(), gateway_payment_id = COALESCE($2, gateway_payment_id), period_start = $3, period_end = $4, invoice_no = COALESCE(invoice_no, 'BC-' || nextval('invoice_no_seq')) WHERE id = $1",
+    [paymentId, extra.gatewayPaymentId ?? null, from, to],
+    c
+  )
   // An admin suspension stays in place even after a payment; everything else becomes active.
   await q(
     `UPDATE restaurants SET plan_id = $2, billing_cycle = $3, current_period_end = $4,
-       status = CASE WHEN status = 'suspended' THEN status ELSE 'active' END, updated_at = now() WHERE id = $1`,
-    [p.restaurant_id, p.plan_id, p.cycle, to],
+       status = CASE WHEN status = 'suspended' THEN status ELSE 'active' END, paused_at = NULL,
+       coupon = CASE WHEN $5::text IS NOT NULL AND upper(coupon) = upper($5) THEN NULL ELSE coupon END, updated_at = now() WHERE id = $1`,
+    [p.restaurant_id, p.plan_id, p.cycle, to, p.coupon ?? null],
     c
   )
+  await event(p.restaurant_id, 'paid', { amount: p.amount, plan: p.plan_id, cycle: p.cycle, until: to.toISOString(), coupon: p.coupon ?? null }, extra.actor, c)
   await audit(c, { actorType: 'system', actorName: extra.actor, restaurantId: p.restaurant_id, action: 'payment.paid', target: p.plan_id, detail: { amount: p.amount, cycle: p.cycle, until: to.toISOString() } })
   await bustRestaurant(p.restaurant_id)
   return p
@@ -108,12 +121,16 @@ export default async function billingRoutes(app: FastifyInstance) {
   app.post('/api/billing/checkout', async (req) => {
     const user = await requireUser(req)
     if (!(await cashfreeOn())) throw new HttpError(503, 'payments_off', 'Online payment is not set up yet. Contact BiteChez to renew.')
-    const b = parse(z.object({ planId: z.string(), cycle: z.enum(['monthly', 'yearly']) }), req.body)
+    const b = parse(z.object({ planId: z.string(), cycle: z.enum(['monthly', 'yearly']), coupon: z.string().trim().max(40).optional() }), req.body)
     const plan = await planById(b.planId)
     if (!plan || plan.archived) throw bad('That plan is not available')
-    const price = priceFor(plan, b.cycle, (await settings()).gstOnSubscription ?? 18)
+    // Custom price and coupons come from the subscription settings an admin set for this restaurant.
+    const price = await quoteFor(user.restaurantId, plan, b.cycle, b.coupon || null)
     if (price.total <= 0) throw bad('This plan is free. No payment needed.')
-    const p = await one<{ id: string }>("INSERT INTO payments (restaurant_id, plan_id, cycle, amount, method, created_by) VALUES ($1,$2,$3,$4,'cashfree',$5) RETURNING id", [user.restaurantId, plan.id, b.cycle, price.total, user.id])
+    const p = await one<{ id: string }>(
+      "INSERT INTO payments (restaurant_id, plan_id, cycle, amount, method, created_by, coupon, discount) VALUES ($1,$2,$3,$4,'cashfree',$5,$6,$7) RETURNING id",
+      [user.restaurantId, plan.id, b.cycle, price.total, user.id, price.coupon, price.discount]
+    )
     const orderId = `bc_${p!.id.replace(/-/g, '')}`
     const order = await cf<CfOrder>('POST', '/orders', {
       order_id: orderId,

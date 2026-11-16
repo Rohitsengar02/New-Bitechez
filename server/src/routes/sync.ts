@@ -5,6 +5,21 @@ import { parse, forbidden, notFound, bad } from '../lib/http.js'
 import { requireUser } from '../lib/auth.js'
 import { assertRestaurantActive } from '../lib/platform.js'
 import { recordBills } from './loyalty.js'
+import { allow } from '../redis.js'
+
+/** Keeps the device list for the Security Center fresh, and refuses devices the admin blocked. */
+async function touchDevice(deviceId: string, restaurantId: string, outletId: string, ip: string, ua: string) {
+  if (!deviceId) return
+  const d = await one<{ status: string }>('SELECT status FROM devices WHERE id = $1', [deviceId])
+  if (d?.status === 'blocked') throw forbidden('This device has been blocked by BiteChez. Contact support.', 'device_blocked')
+  if (d && !(await allow(`dev:${deviceId}`, 1, 120))) return
+  const platform = /Electron/.test(ua) ? 'desktop' : /Android|iPhone|iPad/.test(ua) ? 'mobile' : 'web'
+  await q(
+    `INSERT INTO devices (id, restaurant_id, outlet_id, platform, ip) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (id) DO UPDATE SET restaurant_id = EXCLUDED.restaurant_id, outlet_id = EXCLUDED.outlet_id, ip = EXCLUDED.ip, platform = CASE WHEN devices.platform = '' THEN EXCLUDED.platform ELSE devices.platform END, last_seen = now()`,
+    [deviceId.slice(0, 80), restaurantId, outletId, platform, ip]
+  )
+}
 
 // Offline-first sync. Each device keeps working without internet and pushes the records it changed;
 // other devices of the same outlet pull everything newer than their last cursor.
@@ -33,6 +48,7 @@ export default async function syncRoutes(app: FastifyInstance) {
     const { outletId } = parse(z.object({ outletId: z.string().uuid() }), req.params)
     await outletFor(user.restaurantId, outletId, true)
     const b = parse(PushBody, req.body)
+    await touchDevice(b.deviceId, user.restaurantId, outletId, req.ip, String(req.headers['user-agent'] ?? ''))
     if (!b.changes.length) return { rev: 0, applied: 0 }
     // The same record twice in one batch: keep the last write.
     b.changes = [...new Map(b.changes.map((x) => [`${x.store}/${x.coll}/${x.id}`, x])).values()]

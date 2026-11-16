@@ -41,12 +41,12 @@ function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuIte
       onClick={add}
       className={cn('group relative cursor-pointer overflow-hidden rounded-2xl bg-white p-2 shadow-(--shadow-card) ring-1 transition-shadow hover:shadow-(--shadow-lift)', qtyInCart ? 'ring-2 ring-brand-400' : 'ring-ink-100', out && 'cursor-not-allowed opacity-50 grayscale')}
     >
-      <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl" style={{ background: `radial-gradient(circle at 50% 60%, hsl(${item.hue} 95% 90%), hsl(${item.hue} 80% 96%))` }}>
+      <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl" style={{ background: item.image ? undefined : `linear-gradient(150deg, hsl(${item.hue} 70% 94%), hsl(${item.hue} 60% 97%) 55%, hsl(${(item.hue + 40) % 360} 70% 93%))` }}>
         {item.image ? (
           <ItemPhoto item={item} fill className="transition-transform duration-300 group-hover:scale-105" rounded="rounded-none" />
         ) : (
-          <motion.span className="text-5xl drop-shadow-md select-none sm:text-[54px]" whileHover={{ scale: 1.12, rotate: -6 }} transition={spring}>
-            {item.emoji}
+          <motion.span className="line-clamp-3 px-3 text-center text-[15px] leading-snug font-extrabold tracking-tight text-ink-800 select-none sm:text-base" style={{ color: `hsl(${item.hue} 45% 22%)` }} whileHover={{ scale: 1.04 }} transition={spring}>
+            {item.name}
           </motion.span>
         )}
         {item.tag && <Badge tone={tagTone[item.tag]} className="absolute top-1.5 left-1.5 !text-[10px]">{item.tag}</Badge>}
@@ -67,10 +67,14 @@ function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuIte
         </AnimatePresence>
       </div>
       <div className="px-1 pt-2 pb-0.5">
-        <div className="flex items-start gap-1.5">
-          <VegDot veg={item.veg} className="mt-0.5" />
-          <div className="line-clamp-2 min-h-[2.4em] text-[13px] leading-tight font-semibold">{item.name}</div>
-        </div>
+        {item.image ? (
+          <div className="flex items-start gap-1.5">
+            <VegDot veg={item.veg} className="mt-0.5" />
+            <div className="line-clamp-2 min-h-[2.4em] text-[13px] leading-tight font-semibold">{item.name}</div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-400"><VegDot veg={item.veg} /> {item.veg ? 'Veg' : 'Non-veg'}{item.prepMins ? ` · ${item.prepMins} min` : ''}</div>
+        )}
         <div className="mt-1.5 flex items-center justify-between">
           <span className="text-[13.5px] font-bold text-brand-700 tabular">{inr(item.price)}</span>
           <span className="hidden rounded-md bg-ink-50 px-1.5 py-0.5 text-[10px] font-bold text-ink-400 ring-1 ring-ink-100 sm:inline">{item.code}</span>

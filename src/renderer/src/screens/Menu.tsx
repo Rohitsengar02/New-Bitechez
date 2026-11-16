@@ -137,7 +137,7 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
       </div>
       <div className="scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         <div>
-          <span className="mb-1 block text-xs font-semibold text-ink-500">Photo</span>
+          <span className="mb-1 block text-xs font-semibold text-ink-500">Photo (optional)</span>
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => (e.preventDefault(), void pick(e.dataTransfer.files?.[0]))}
@@ -145,8 +145,8 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
           >
             {d.image ? <ItemPhoto item={d} fill rounded="rounded-none" /> : (
               <button type="button" onClick={() => file.current?.click()} className="flex flex-col items-center gap-1.5 text-sm font-semibold text-ink-500">
-                <ImagePlus size={26} className="text-brand-500" /> Add a photo
-                <span className="text-[11px] font-medium text-ink-400">JPG, PNG or WebP. Drag it here or tap.</span>
+                <ImagePlus size={26} className="text-brand-500" /> Add a photo (optional)
+                <span className="text-[11px] font-medium text-ink-400">Without a photo, the POS card shows the item name.</span>
               </button>
             )}
             {uploading && <div className="absolute inset-0 grid place-items-center bg-white/70"><Loader2 className="animate-spin text-brand-500" /></div>}
@@ -175,7 +175,6 @@ function Editor({ item, onClose }: { item: MenuItem; onClose: () => void }) {
           <Field label="Short code"><input className={cn(inputCls, 'uppercase')} value={d.code} onChange={(e) => setD({ ...d, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) })} placeholder="Auto" /></Field>
           <Field label="Stock"><input className={inputCls} inputMode="numeric" value={d.stock} onChange={(e) => setD({ ...d, stock: Number(e.target.value.replace(/\D/g, '')) })} /></Field>
           <Field label="Prep time (min)"><input className={inputCls} inputMode="numeric" value={d.prepMins} onChange={(e) => setD({ ...d, prepMins: Number(e.target.value.replace(/\D/g, '').slice(0, 3)) })} /></Field>
-          {!d.image && <Field label="Emoji (when there is no photo)"><input className={inputCls} value={d.emoji} onChange={(e) => setD({ ...d, emoji: [...e.target.value].slice(-2).join('') || '🍽️' })} /></Field>}
           <Field label="Tag">
             <select className={inputCls} value={d.tag ?? ''} onChange={(e) => setD({ ...d, tag: (e.target.value || undefined) as MenuItem['tag'] })}>
               <option value="">None</option>

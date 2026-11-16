@@ -12,6 +12,7 @@ import { activatePayment, priceFor } from './billing.js'
 import { cashfreeAccount, cfBaseFor } from '../lib/subpay.js'
 import { encrypt, mask } from '../lib/gateways.js'
 import { config } from '../config.js'
+import { loginEvent } from './control.js'
 
 // Net sales (before tax) of paid POS orders, read straight from the synced order records.
 const ORDERS = `
@@ -54,7 +55,11 @@ export default async function adminRoutes(app: FastifyInstance) {
     const b = parse(z.object({ email: z.string().email(), password: z.string().min(1).max(200) }), req.body)
     if (!(await allow(`alogin:${b.email.toLowerCase()}`, 8, 900)) || !(await allow(`alogin:ip:${req.ip}`, 30, 900))) throw tooMany()
     const a = await one('SELECT * FROM admins WHERE lower(email) = lower($1)', [b.email])
-    if (!a || a.status !== 'active' || !(await verifyPassword(b.password, a.password_hash))) throw unauthorized('Wrong email or password')
+    if (!a || a.status !== 'active' || !(await verifyPassword(b.password, a.password_hash))) {
+      await loginEvent({ kind: 'admin', who: b.email.toLowerCase(), subjectId: a?.id ?? null, ok: false, reason: 'wrong password', req })
+      throw unauthorized('Wrong email or password')
+    }
+    await loginEvent({ kind: 'admin', who: b.email.toLowerCase(), subjectId: a.id, ok: true, req })
     await q('UPDATE admins SET last_login_at = now() WHERE id = $1', [a.id])
     const s = await createSession('admin', a.id, req)
     await audit(null, { actorType: 'admin', actorId: a.id, actorName: a.name, action: 'admin.login', ip: req.ip })

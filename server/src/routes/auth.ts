@@ -9,6 +9,7 @@ import { createSession, endSession, endAllSessions, requireUser, tokenOf } from 
 import { settings, planById, audit } from '../lib/platform.js'
 import { getWa, enqueueWa, PLATFORM } from '../lib/wa.js'
 import { bootstrap } from './me.js'
+import { assertCanSignIn, assertNotLocked, failedLogin, okLogin, loginEvent } from './control.js'
 
 const Purpose = z.enum(['signup', 'login', 'reset'])
 
@@ -160,9 +161,21 @@ export default async function authRoutes(app: FastifyInstance) {
     const key = b.id.trim().toLowerCase()
     if (!(await allow(`login:id:${key}`, 10, 900)) || !(await allow(`login:ip:${req.ip}`, 50, 900))) throw tooMany()
     const u = await findUserByLogin(b.id)
-    if (!u) throw new HttpError(404, 'no_account', 'No account found with that email or mobile')
-    if (!(await verifyPassword(b.password, u.password_hash))) throw unauthorized('Wrong password')
+    if (!u) {
+      await loginEvent({ kind: 'user', who: key, ok: false, reason: 'no account', req })
+      throw new HttpError(404, 'no_account', 'No account found with that email or mobile')
+    }
+    await assertNotLocked(u as { id: string; locked_until?: Date | null })
+    if (!(await verifyPassword(b.password, u.password_hash))) {
+      await failedLogin(u.id)
+      await loginEvent({ kind: 'user', who: key, subjectId: u.id, restaurantId: u.restaurant_id, ok: false, reason: 'wrong password', req })
+      throw unauthorized('Wrong password')
+    }
     if (u.status !== 'active') throw forbidden('This login has been disabled. Contact BiteChez support.', 'user_disabled')
+    if (u.must_reset_password) throw forbidden('For your security, set a new password before signing in. Use “Forgot password” to get a code on WhatsApp.', 'must_reset')
+    await assertCanSignIn(u.restaurant_id)
+    await okLogin(u.id)
+    await loginEvent({ kind: 'user', who: key, subjectId: u.id, restaurantId: u.restaurant_id, ok: true, req })
     await q('UPDATE users SET last_login_at = now() WHERE id = $1', [u.id])
     const sess = await createSession('user', u.id, req)
     return { token: sess.token, expiresAt: sess.expiresAt, ...(await bootstrap(u.id)) }
@@ -174,6 +187,10 @@ export default async function authRoutes(app: FastifyInstance) {
     const u = await one('SELECT * FROM users WHERE mobile = $1', [mobile])
     if (!u) throw new HttpError(404, 'no_account', 'No account uses this number')
     if (u.status !== 'active') throw forbidden('This login has been disabled. Contact BiteChez support.', 'user_disabled')
+    if (u.must_reset_password) throw forbidden('For your security, set a new password before signing in. Use “Forgot password” to get a code on WhatsApp.', 'must_reset')
+    await assertCanSignIn(u.restaurant_id)
+    await okLogin(u.id)
+    await loginEvent({ kind: 'user', who: mobile ?? '', subjectId: u.id, restaurantId: u.restaurant_id, ok: true, reason: 'otp', req })
     await q('UPDATE users SET last_login_at = now(), mobile_verified = true WHERE id = $1', [u.id])
     const sess = await createSession('user', u.id, req)
     return { token: sess.token, expiresAt: sess.expiresAt, ...(await bootstrap(u.id)) }
@@ -184,7 +201,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const mobile = await useOtpToken(b.otpToken, 'reset')
     const u = await one<{ id: string; restaurant_id: string; name: string }>('SELECT id, restaurant_id, name FROM users WHERE mobile = $1', [mobile])
     if (!u) throw new HttpError(404, 'no_account', 'No account uses this number')
-    await q('UPDATE users SET password_hash = $2, mobile_verified = true WHERE id = $1', [u.id, await hashPassword(b.password)])
+    await q('UPDATE users SET password_hash = $2, mobile_verified = true, must_reset_password = false, locked_until = NULL, failed_logins = 0 WHERE id = $1', [u.id, await hashPassword(b.password)])
     await endAllSessions(u.id)
     await audit(null, { actorType: 'user', actorId: u.id, actorName: u.name, restaurantId: u.restaurant_id, action: 'user.password_reset', ip: req.ip })
     return { ok: true }
@@ -195,7 +212,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const b = parse(z.object({ current: z.string(), password: passwordRule }), req.body)
     const u = await one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [user.id])
     if (!u || !(await verifyPassword(b.current, u.password_hash))) throw unauthorized('Current password is wrong')
-    await q('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, await hashPassword(b.password)])
+    await q('UPDATE users SET password_hash = $2, must_reset_password = false WHERE id = $1', [user.id, await hashPassword(b.password)])
     return { ok: true }
   })
 
