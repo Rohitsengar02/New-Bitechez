@@ -134,3 +134,23 @@
 :root {
   --bb-h: calc(4.25rem + max(0.6rem, env(safe-area-inset-bottom)));
 }
+
+/* Dashboard calm card: slow, quiet loops. */
+@keyframes calm-blob { 0%, 100% { transform: translate(0, 0) scale(1) } 50% { transform: translate(18px, 10px) scale(1.12) } }
+@keyframes calm-float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-5px) } }
+@keyframes calm-pulse { 0%, 100% { opacity: 0.75; transform: scale(1) } 50% { opacity: 1; transform: scale(1.08) } }
+@keyframes calm-wave { from { transform: translateX(0) } to { transform: translateX(200px) } }
+@keyframes calm-cloud { 0%, 100% { transform: translateX(0) } 50% { transform: translateX(26px) } }
+@keyframes calm-steam { 0% { opacity: 0; transform: translateY(6px) } 30% { opacity: 0.8 } 100% { opacity: 0; transform: translateY(-14px) } }
+@keyframes calm-twinkle { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
+@keyframes calm-breathe { 0%, 100% { opacity: 1; transform: scale(1) } 50% { opacity: 0.45; transform: scale(0.75) } }
+.calm-blob-a { animation: calm-blob 14s ease-in-out infinite }
+.calm-blob-b { animation: calm-blob 18s ease-in-out infinite reverse }
+.calm-float { animation: calm-float 7s ease-in-out infinite }
+.calm-pulse { transform-box: fill-box; transform-origin: center; animation: calm-pulse 6s ease-in-out infinite }
+.calm-wave { animation: calm-wave 16s linear infinite }
+.calm-wave-slow { animation: calm-wave 26s linear infinite reverse }
+.calm-cloud { animation: calm-cloud 20s ease-in-out infinite }
+.calm-steam { animation: calm-steam 3.9s ease-out infinite; opacity: 0 }
+.calm-twinkle { animation: calm-twinkle 4s ease-in-out infinite }
+.calm-breathe { animation: calm-breathe 2.4s ease-in-out infinite }
