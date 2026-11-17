@@ -201,7 +201,7 @@ export function Modal({ open, onClose, title, children, wide, footer }: { open: 
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
+        <div className="fixed inset-0 z-50 flex items-end justify-center pb-(--osk-h,0px) sm:items-center sm:p-6 sm:pb-[max(1.5rem,var(--osk-h,0px))]">
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-ink-900/40 backdrop-blur-[2px]" onClick={onClose} />
           <motion.div
             role="dialog"

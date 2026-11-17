@@ -30,6 +30,7 @@ const Attendance = lazy(() => import('@/screens/Attendance'))
 const Drawer = lazy(() => import('@/screens/Drawer'))
 const Settings = lazy(() => import('@/screens/Settings'))
 const Ai = lazy(() => import('@/screens/Ai'))
+const KeyboardSettings = lazy(() => import('@/screens/KeyboardSettings'))
 import { ApprovalModal, PrintArea, AutoPrint } from '@/components/Global'
 import { LiveAlerts } from '@/components/LiveAlerts'
 import { ControlBanner, UpdatePopup } from '@/components/ControlCenter'
@@ -40,6 +41,7 @@ import { staff as staffList } from '@/data/seed'
 import '@/store/directory'
 import { useAccount } from '@/store/account'
 import { AccountBanner, AccountGate } from '@/components/Cloud'
+import { OnScreenKeyboard } from '@/components/OnScreenKeyboard'
 
 const screens: Record<ScreenId, ComponentType> = {
   dashboard: Dashboard,
@@ -58,6 +60,7 @@ const screens: Record<ScreenId, ComponentType> = {
   inventory: Inventory,
   reports: Reports,
   marketing: Marketing,
+  keyboard: KeyboardSettings,
   attendance: Attendance,
   drawer: Drawer,
   settings: Settings,
@@ -128,6 +131,18 @@ export default function App() {
         st.setPalette(!st.paletteOpen)
         return
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+        e.preventDefault()
+        st.lock()
+        return
+      }
+      // F9 and F10 belong to the POS (KOT and Pay), so these two use Alt.
+      const alt = e.altKey && !e.ctrlKey && !e.metaKey ? ({ p: 'printers', k: 'keyboard' } as const)[e.key.toLowerCase() as 'p' | 'k'] : undefined
+      if (alt) {
+        e.preventDefault()
+        st.go(alt)
+        return
+      }
       const n = nav.find((x) => x.key === e.key)
       if (n) {
         e.preventDefault()
@@ -144,7 +159,7 @@ export default function App() {
       <ControlBanner />
       <Header />
       <NavTabs />
-      <main className="relative min-h-0 flex-1">
+      <main className="relative min-h-0 flex-1" style={{ marginBottom: 'var(--osk-h, 0px)' }}>
         {/* Every screen the role can open is pre-rendered in the background (React Activity), so a tap
             on any tab shows an already-built page. Hidden screens don't run timers or effects and only
             re-render at idle priority, so the visible one stays fast. */}
@@ -167,6 +182,7 @@ export default function App() {
       <Toasts />
       <LiveAlerts />
       <UpdatePopup />
+      <OnScreenKeyboard />
       <PinLock />
       <AccountGate />
       <ApprovalModal />

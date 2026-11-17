@@ -56,6 +56,7 @@ export type ScreenId =
   | 'supplies'
   | 'channels'
   | 'media'
+  | 'keyboard'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
 export type PayMode = 'Cash' | 'UPI' | 'Card' | 'Online'

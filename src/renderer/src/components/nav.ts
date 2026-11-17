@@ -26,6 +26,7 @@ import {
   PackageOpen,
   Bike,
   Images,
+  Keyboard,
   type LucideIcon
 } from 'lucide-react'
 import type { ScreenId } from '@/store/pos'
@@ -67,6 +68,7 @@ export const nav: NavItem[] = [
   { id: 'channels', label: 'Online orders', short: 'Online', icon: Bike, desc: 'Swiggy, Zomato and other apps: setup and live orders', hidden: true },
   { id: 'outlets', label: 'Outlets', short: 'Outlets', icon: Building2, desc: 'Add outlets, see each one today, switch in one click', hidden: true },
   { id: 'payments', label: 'Online payments', short: 'Payments', icon: Globe, desc: 'Connect Cashfree or Razorpay to take bills online', hidden: true },
+  { id: 'keyboard', label: 'Keyboard', short: 'Keyboard', icon: Keyboard, desc: 'On-screen keyboard: on or off, layout, theme, shortcuts', hidden: true },
   { id: 'ai', label: 'AI Insights', short: 'AI', icon: Sparkles, desc: 'Menu engineering, forecasts, anomalies', hidden: true }
 ]
 
