@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
@@ -644,6 +645,9 @@ export default function Pos() {
   const [tablePick, setTablePick] = useState(false)
   const [heldOpen, setHeldOpen] = useState(false)
   const [mobileCart, setMobileCart] = useState(false)
+  // Phone and tablet: the whole page scrolls as one, and the app's top header scrolls away with it.
+  const setHeaderShift = (y: number) => document.documentElement.style.setProperty('--hdr-shift', `${window.innerWidth < 1024 ? Math.min(Math.max(0, y), 64) : 0}px`)
+  useEffect(() => () => setHeaderShift(0), [])
   const searchRef = useRef<HTMLInputElement>(null)
 
   const items = useMemo(() => {
@@ -706,7 +710,7 @@ export default function Pos() {
       </aside>
 
       {/* item area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="scroll-thin flex min-w-0 flex-1 flex-col max-lg:overflow-y-auto max-lg:overscroll-contain" onScroll={(e) => setHeaderShift(e.currentTarget.scrollTop)}>
         <div className="space-y-2 px-3 pt-3 lg:px-0 lg:pt-0">
           <div className="flex flex-wrap items-center gap-2">
             <Segmented
@@ -770,7 +774,7 @@ export default function Pos() {
           </div>
         </div>
 
-        <div className="scroll-thin mt-3 min-h-0 flex-1 overflow-y-auto px-3 pt-1.5 pb-[calc(var(--bb-h)+6rem)] lg:px-1.5 lg:pb-3">
+        <div className="scroll-thin mt-3 px-3 pt-1.5 pb-[calc(var(--bb-h)+6rem)] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-1.5 lg:pb-3">
           <motion.div layout className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(165px,1fr))]">
             <AnimatePresence mode="popLayout">
               {items.map((m, i) => (
@@ -812,9 +816,9 @@ export default function Pos() {
           </motion.button>
         )}
       </AnimatePresence>
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {mobileCart && (
-          <div className="fixed inset-0 z-40 flex items-end lg:hidden">
+          <div className="fixed inset-0 z-50 flex items-end lg:hidden">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMobileCart(false)} className="absolute inset-0 bg-ink-900/40" />
             <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={softSpring} drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.5 }} onDragEnd={(_, i) => i.offset.y > 120 && setMobileCart(false)} className="relative h-[88dvh] w-full overflow-hidden rounded-t-[28px] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl">
               <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-ink-200" />
@@ -822,7 +826,7 @@ export default function Pos() {
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
 
       <CustomiseModal item={custom} onClose={() => setCustom(null)} />
       <TablePicker open={tablePick} onClose={() => setTablePick(false)} />

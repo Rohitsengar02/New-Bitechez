@@ -165,7 +165,7 @@ export function Header() {
   const me = staff.find((s) => s.id === staffId) ?? { name: 'Locked', role: '' }
   const alerts = requests.filter((r) => r.status === 'pending').length + kots.filter((k) => k.status === 'ready').length
   return (
-    <header className="relative z-20 flex h-16 min-w-0 shrink-0 items-center gap-1.5 border-b border-ink-100 bg-white/85 px-3 backdrop-blur-xl sm:gap-3 sm:px-5" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+    <header className="relative z-20 flex h-16 min-w-0 shrink-0 items-center max-lg:mt-[calc(var(--hdr-shift,0px)*-1)] gap-1.5 border-b border-ink-100 bg-white/85 px-3 backdrop-blur-xl sm:gap-3 sm:px-5" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
       <Logo />
       <div className="mx-1 hidden h-8 w-px bg-ink-100 sm:block" />
       <OutletSwitcher />

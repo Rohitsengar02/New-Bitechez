@@ -2,11 +2,12 @@ import { ItemPhoto } from '@/components/ItemPhoto'
 import { useMemo, useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Flame, Bike, ConciergeBell, IndianRupee, TrendingUp, BarChart3, PieChart as PieIcon, Trophy, Sparkles, Receipt, ArrowRight, Clock3, Wallet } from 'lucide-react'
+import { Flame, Bike, ConciergeBell, IndianRupee, TrendingUp, BarChart3, PieChart as PieIcon, Trophy, Sparkles, Receipt, ArrowRight, Clock3, Wallet, Boxes } from 'lucide-react'
 import { usePos, totals, type Channel } from '@/store/pos'
 import { SectionTitle, Segmented, Badge, VegDot, Button, AnimatedNumber } from '@/components/ui'
 import { CalmCard } from '@/components/CalmCard'
 import { staff } from '@/data/seed'
+import { useOps } from '@/store/ops'
 import { inr, compactInr, clock, cn } from '@/lib/format'
 
 const channelColors: Record<Channel, string> = {
@@ -86,6 +87,7 @@ export default function Dashboard() {
   const [salesView, setSalesView] = useState<'total' | 'hour'>('total')
   const [itemsTab, setItemsTab] = useState<'top' | 'low'>('top')
   const [hover, setHover] = useState<string | null>(null)
+  const rawMaterials = useOps((s) => s.rawMaterials)
 
   const data = useMemo(() => {
     const start = new Date()
@@ -164,17 +166,21 @@ export default function Dashboard() {
     }
   }, [orders, menu])
 
-  const preparing = kots.filter((k) => k.status === 'preparing' || k.status === 'new').length
-  const ready = kots.filter((k) => k.status === 'ready').length
-  const served = kots.filter((k) => k.status === 'served').length + data.ordersToday
-  const lowStock = menu.filter((m) => m.stock <= 6).sort((a, b) => a.stock - b.stock)
+  // Only today's kitchen: tickets left open from earlier days don't count.
+  const since = Date.now() - 12 * 3600000
+  const liveKots = kots.filter((k) => k.createdAt >= since)
+  const preparing = liveKots.filter((k) => k.status === 'preparing' || k.status === 'new').length
+  const ready = liveKots.filter((k) => k.status === 'ready').length
+  const served = data.ordersToday
+  // Low stock comes from Inventory (raw materials under their minimum), not from the menu.
+  const lowStock = rawMaterials.filter((r) => r.stock < r.min).sort((a, b) => a.stock / (a.min || 1) - b.stock / (b.min || 1))
   const totalCh = data.channels.reduce((s, c) => s + c.value, 0)
   const totalPay = data.payments.reduce((s, c) => s + c.value, 0)
   const topMax = Math.max(1, ...data.top.map((x) => x.qty))
   const me = staff.find((x) => x.id === staffId)
   const sparkSales = data.hourly.map((h) => h.sales ?? 0)
   const sparkBills = data.hourly.map((h) => h.bills)
-  const kitchenLoad = kots.filter((k) => k.status !== 'served').map((k) => Math.round((Date.now() - k.createdAt) / 60000))
+  const kitchenLoad = liveKots.filter((k) => k.status !== 'served').map((k) => Math.round((Date.now() - k.createdAt) / 60000))
   const avgWait = kitchenLoad.length ? Math.round(kitchenLoad.reduce((a, b) => a + b, 0) / kitchenLoad.length) : 0
   const avgHour = (() => {
     const v = data.hourly.filter((h) => h.sales !== null && h.sales > 0)
@@ -193,10 +199,10 @@ export default function Dashboard() {
       <div className="flex flex-col gap-3 xl:grid xl:min-h-full xl:grid-cols-12 xl:grid-rows-[auto_minmax(300px,1fr)_minmax(280px,1fr)]">
         <div className="grid grid-cols-2 gap-3 xl:col-span-12 xl:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.3fr)]">
           <CalmCard name={me?.name} kots={preparing} className="col-span-2 xl:order-last xl:col-span-1" />
-          <MiniStat index={0} label="Today's sales" value={data.salesToday} format={(n) => inr(Math.round(n))} icon={<IndianRupee size={20} />} tone="green" delta={data.delta} sub={`${data.ordersToday} bills`} spark={sparkSales} />
+          <MiniStat index={0} label="Today's sales" value={data.salesToday} format={(n) => inr(Math.round(n))} icon={<IndianRupee size={20} />} tone="green" delta={data.delta} sub={(data.peak.sales ?? 0) > 0 ? `Busiest at ${data.peak.hour}` : "No sales yet today"} spark={sparkSales} />
           <MiniStat index={1} label="Preparing" value={preparing} icon={<Flame size={20} />} tone="saffron" sub={preparing ? `Avg wait ${avgWait} min` : 'KOTs in the kitchen'} />
           <MiniStat index={2} label="Ready for pick-up" value={ready} icon={<Bike size={20} />} tone="deep" sub="Waiting for server or rider" />
-          <MiniStat index={3} label="Served today" value={served} icon={<ConciergeBell size={20} />} tone="mint" sub={`Avg ticket ${inr(data.avgTicket)}`} spark={sparkBills} />
+          <MiniStat index={3} label="Bills today" value={served} icon={<ConciergeBell size={20} />} tone="mint" sub={`Avg ticket ${inr(data.avgTicket)}`} spark={sparkBills} />
         </div>
 
         <motion.div {...enter(0.05)} className={cn(card, 'xl:col-span-6')}>
@@ -361,19 +367,19 @@ export default function Dashboard() {
               )
             ) : lowStock.length ? (
               lowStock.map((m) => (
-                <div key={m.id} className="flex items-center gap-3 rounded-xl bg-rose-50/60 p-2 ring-1 ring-rose-100">
-                  <ItemPhoto item={m} className="size-8" emojiClass="text-base" />
+                <button key={m.id} onClick={() => go('inventory', 'stock')} className="flex w-full items-center gap-3 rounded-xl bg-rose-50/60 p-2 text-left ring-1 ring-rose-100 hover:ring-rose-200">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white text-rose-500 ring-1 ring-rose-100"><Boxes size={15} /></span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13px] font-semibold">{m.name}</div>
                     <div className="mt-1 h-1 overflow-hidden rounded-full bg-rose-100">
-                      <div style={{ width: `${Math.min(100, (m.stock / 20) * 100)}%` }} className="h-full bg-rose-400" />
+                      <div style={{ width: `${Math.min(100, (m.stock / (m.min || 1)) * 100)}%` }} className="h-full bg-rose-400" />
                     </div>
                   </div>
-                  <span className="text-xs font-bold text-rose-600 tabular">{m.stock} left</span>
-                </div>
+                  <span className="text-right text-[11px] leading-tight font-bold text-rose-600 tabular">{+m.stock.toFixed(2)} {m.unit}<span className="block font-medium text-ink-400">min {m.min}</span></span>
+                </button>
               ))
             ) : (
-              <div className="grid h-full place-items-center text-xs text-ink-400">Everything is well stocked</div>
+              <div className="grid h-full place-items-center px-4 text-center text-xs text-ink-400">{rawMaterials.length ? 'Everything is above its minimum' : 'Add raw materials in Inventory to see low stock here'}</div>
             )}
           </div>
           <button onClick={() => go('ai')} className="mt-2 flex items-center gap-2 rounded-xl bg-gradient-to-br from-brand-50 to-saffron-50 p-2.5 text-left text-xs font-semibold text-ink-700 ring-1 ring-brand-100 hover:ring-brand-300">
