@@ -68,7 +68,6 @@ export default function KeyboardSettings() {
                   ]} />
                 </Row>
                 <Row title="Number pad" desc="For price, quantity and phone boxes"><Toggle on={s.numpad} onChange={(v) => s.set({ numpad: v })} label="Number pad" /></Row>
-                <Row title="Arrow button" desc="Small arrow at the bottom centre to open or hide the keyboard"><Toggle on={s.handle} onChange={(v) => s.set({ handle: v })} label="Arrow button" /></Row>
                 <Row title="Shortcut bar" desc="Quick notes, cursor keys and POS shortcuts above the keys"><Toggle on={s.shortcuts} onChange={(v) => s.set({ shortcuts: v })} label="Shortcut bar" /></Row>
                 <Row title="Capital first letter" desc="For names and notes"><Toggle on={s.autoCaps} onChange={(v) => s.set({ autoCaps: v })} label="Auto capitals" /></Row>
                 <Row title="Key sound"><Toggle on={s.sound} onChange={(v) => s.set({ sound: v })} label="Key sound" /></Row>

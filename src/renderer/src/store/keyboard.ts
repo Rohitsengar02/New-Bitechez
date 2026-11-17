@@ -21,8 +21,6 @@ export interface KbSettings {
   vibrate: boolean
   /** Bar above the keys: quick phrases, cursor keys, next box, and the POS shortcut panel. */
   shortcuts: boolean
-  /** Small arrow at the bottom centre that opens the keyboard. */
-  handle: boolean
   autoCaps: boolean
   phrases: string[]
 }
@@ -37,7 +35,6 @@ export const kbDefaults: KbSettings = {
   sound: true,
   vibrate: true,
   shortcuts: true,
-  handle: true,
   autoCaps: true,
   phrases: ['Less spicy', 'No onion', 'No garlic', 'Jain', 'Extra cheese', 'Less oil', 'Parcel', 'Urgent']
 }

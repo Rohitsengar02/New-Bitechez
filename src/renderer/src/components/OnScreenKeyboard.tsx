@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowBigUp, ArrowBigUpDash, Delete, CornerDownLeft, ChevronDown, ChevronLeft, ChevronRight, Globe, Command, ArrowRightToLine, X, Search, Lock,
-  LayoutDashboard, MonitorSmartphone, Armchair, ChefHat, ShoppingBag, BellRing, Users, UtensilsCrossed, Printer, Settings2, ChevronUp, CreditCard, Send, Keyboard as KeyboardIcon
+  LayoutDashboard, MonitorSmartphone, Armchair, ChefHat, ShoppingBag, BellRing, Users, UtensilsCrossed, Printer, Settings2, CreditCard, Send, Keyboard as KeyboardIcon
 } from 'lucide-react'
 import { useKeyboard, type KbSettings, type KbTheme, type KbLayout } from '@/store/keyboard'
 import { usePos, type ScreenId } from '@/store/pos'
@@ -459,40 +459,9 @@ export function OnScreenKeyboard() {
   }
   const open = (!!el || manual) && s.enabled
 
-  // The arrow at the bottom: opens the keyboard on the last box used, or the first box on screen.
-  const openFromHandle = () => {
-    const visible = (x: Element | null): x is Field => !!x && eligible(x) && x.isConnected && (x as HTMLElement).offsetParent !== null
-    const last = lastField.current
-    const t = visible(last) ? last : Array.from(document.querySelectorAll('main input, main textarea, [role=dialog] input')).find(visible)
-    if (t) {
-      t.focus({ preventScroll: true })
-      forceShow.current(t)
-    } else setManual(true)
-  }
   const enterLabel = el instanceof HTMLInputElement && el.enterKeyHint ? { search: 'Search', go: 'Go', done: 'Done', next: 'Next', send: 'Send', enter: '' }[el.enterKeyHint] : undefined
-  const t = THEMES[s.theme] ?? THEMES.light
   return (
     <AnimatePresence>
-      {!open && s.enabled && s.handle && (
-        <motion.button
-          key="osk-handle"
-          type="button"
-          aria-label="Show keyboard"
-          title="Show keyboard"
-          initial={{ y: 40, opacity: 0, x: '-50%' }}
-          animate={{ y: 0, opacity: 1, x: '-50%' }}
-          exit={{ y: 40, opacity: 0, x: '-50%' }}
-          transition={{ type: 'spring', stiffness: 520, damping: 40 }}
-          whileTap={{ scale: 0.92 }}
-          onPointerDown={(e) => e.preventDefault()}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={openFromHandle}
-          className="fixed bottom-[calc(var(--bb-h)+0.35rem)] left-1/2 z-[35] flex h-8 items-center gap-1 rounded-full bg-white/95 px-3.5 text-ink-600 shadow-[0_4px_16px_rgba(0,0,0,0.14)] ring-1 ring-ink-200 backdrop-blur hover:text-brand-600 lg:bottom-0 lg:h-7 lg:rounded-b-none lg:rounded-t-xl lg:pb-0.5 lg:shadow-[0_-4px_14px_rgba(0,0,0,0.08)]"
-        >
-          <ChevronUp size={18} strokeWidth={2.5} />
-          <KeyboardIcon size={15} />
-        </motion.button>
-      )}
       {open && (
         <motion.div
           ref={panel}
@@ -505,17 +474,6 @@ export function OnScreenKeyboard() {
           className="fixed inset-x-0 bottom-0 z-[60] shadow-[0_-8px_30px_rgba(0,0,0,0.12)]"
           onPointerDown={(e) => e.preventDefault()}
         >
-          {s.handle && (
-            <button
-              type="button"
-              aria-label="Hide keyboard"
-              title="Hide keyboard"
-              onPointerDown={(e) => (e.preventDefault(), onKey({ type: 'hide' }))}
-              className={cn('absolute -top-7 left-1/2 flex h-7 -translate-x-1/2 items-center rounded-t-xl px-4 shadow-[0_-4px_10px_rgba(0,0,0,0.08)]', t.panel)}
-            >
-              <ChevronDown size={18} strokeWidth={2.5} />
-            </button>
-          )}
           <div className="mx-auto max-w-5xl overflow-hidden lg:rounded-t-2xl">
             <KeyboardPanel s={s} mode={mode} onKey={onKey} enterLabel={enterLabel} startPage={el ? 'letters' : 'shortcuts'} />
           </div>
