@@ -1,0 +1,59 @@
+name: Android APK
+
+# Builds the BiteChez POS Android app (Capacitor) and uploads the .apk as a download.
+# Run it from the Actions tab, or it runs on its own when a v* tag is pushed.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install
+        run: npm ci
+        env:
+          SKIP_NATIVE_REBUILD: '1'
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Build the app
+        run: npm run web:build
+        env:
+          VITE_API_URL: ${{ vars.BITECHEZ_API_URL || 'https://bitechez.com' }}
+
+      - name: Copy into the Android project
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/BiteChez-POS-$(node -p "require('./package.json').version").apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BiteChez-POS-Android
+          path: dist/*.apk
+          retention-days: 90

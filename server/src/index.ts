@@ -50,8 +50,8 @@ export async function buildApp() {
   await app.register(helmet, { contentSecurityPolicy: false, crossOriginEmbedderPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }, crossOriginResourcePolicy: { policy: 'cross-origin' } })
   await app.register(cors, {
     origin: (origin, cb) => {
-      // Same-origin requests, the desktop app (file:// sends "null") and listed origins are allowed.
-      if (!origin || origin === 'null' || config.corsOrigins.includes(origin) || (!config.production && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) cb(null, true)
+      // Same-origin requests, the desktop app (file:// sends "null"), the Android app and listed origins are allowed.
+      if (!origin || origin === 'null' || origin === 'https://localhost' || origin === 'capacitor://localhost' || config.corsOrigins.includes(origin) || (!config.production && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) cb(null, true)
       else cb(null, false)
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],

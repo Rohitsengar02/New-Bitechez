@@ -59,6 +59,10 @@ interface DesktopBridge {
 
 export const bridge: Bridge | undefined = (window as unknown as { bitechez?: Bridge }).bitechez
 export const isDesktop = !!bridge
+/** True inside the Android (Capacitor) app. */
+export const isNative = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+/** The installed apps (desktop or Android) open the POS directly, never the marketing site. */
+export const isApp = isDesktop || isNative
 export const desktop: DesktopBridge | undefined = bridge?.desktop
 
 const safe = <T>(fn: () => T, fallback: T): T => {

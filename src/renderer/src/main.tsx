@@ -2,7 +2,7 @@ import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MotionConfig } from 'motion/react'
 import './styles.css'
-import { isDesktop } from '@/lib/platform'
+import { isApp } from '@/lib/platform'
 import { useAccount, useAccountReady } from '@/store/account'
 import { goTo } from '@/lib/route'
 import { MaintenanceGate } from '@/components/ControlCenter'
@@ -49,8 +49,8 @@ function Root() {
   if (route === 'admin') return <Admin />
   if (!hydrated) return <Splash />
 
-  // The desktop app is the counter itself: no marketing page. It opens the POS once signed in.
-  if (isDesktop) {
+  // The desktop and Android apps are the counter itself: no marketing page. They open the POS once signed in.
+  if (isApp) {
     if (sessionId || demo) return <App />
     return <MaintenanceGate kind="pos">{route === 'register' ? <Register /> : <Login />}</MaintenanceGate>
   }
