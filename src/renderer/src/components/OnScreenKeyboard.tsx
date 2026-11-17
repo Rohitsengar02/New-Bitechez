@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowBigUp, ArrowBigUpDash, Delete, CornerDownLeft, ChevronDown, ChevronLeft, ChevronRight, Globe, Command, ArrowRightToLine, X, Search, Lock,
-  LayoutDashboard, MonitorSmartphone, Armchair, ChefHat, ShoppingBag, BellRing, Users, UtensilsCrossed, Printer, Settings2, CreditCard, Send, Keyboard as KeyboardIcon
+  LayoutDashboard, MonitorSmartphone, Armchair, ChefHat, ShoppingBag, BellRing, Users, UtensilsCrossed, Printer, Settings2, ChevronUp, CreditCard, Send, Keyboard as KeyboardIcon
 } from 'lucide-react'
 import { useKeyboard, type KbSettings, type KbTheme, type KbLayout } from '@/store/keyboard'
 import { usePos, type ScreenId } from '@/store/pos'
@@ -92,8 +92,8 @@ function tick(s: Pick<KbSettings, 'sound' | 'vibrate'>) {
 
 export type KeyAction = { type: 'char'; v: string } | { type: 'back' } | { type: 'enter' } | { type: 'left' } | { type: 'right' } | { type: 'next' } | { type: 'clear' } | { type: 'hide' }
 
-export function KeyboardPanel({ s, mode, onKey, preview, enterLabel }: { s: KbSettings; mode: Mode; onKey: (a: KeyAction) => void; preview?: boolean; enterLabel?: string }) {
-  const [page, setPage] = useState<Page>('letters')
+export function KeyboardPanel({ s, mode, onKey, preview, enterLabel, startPage = 'letters' }: { s: KbSettings; mode: Mode; onKey: (a: KeyAction) => void; preview?: boolean; enterLabel?: string; startPage?: Page }) {
+  const [page, setPage] = useState<Page>(startPage)
   const [shift, setShift] = useState<'off' | 'once' | 'caps'>('off')
   const [layout, setLayout] = useState<KbLayout>(s.layout)
   const lastShift = useRef(0)
@@ -356,23 +356,29 @@ export function OnScreenKeyboard() {
   const [mode, setMode] = useState<Mode>('text')
   const lastPointer = useRef<string>('mouse')
   const saved = useRef(new WeakMap<Field, string | null>())
+  const [manual, setManual] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const settings = useRef(s)
   settings.current = s
+  const lastField = useRef<Field | null>(null)
+  const forceShow = useRef<(t: Field) => void>(() => {})
 
   useEffect(() => {
     const onPointer = (e: PointerEvent) => (lastPointer.current = e.pointerType || 'mouse')
-    const show = (t: Field) => {
+    const show = (t: Field, force = false) => {
       const st = settings.current
       if (!st.enabled) return
-      if (st.showOn === 'touch' && lastPointer.current !== 'touch' && lastPointer.current !== 'pen') return
+      lastField.current = t
+      if (!force && st.showOn === 'touch' && lastPointer.current !== 'touch' && lastPointer.current !== 'pen') return
       if (!saved.current.has(t)) saved.current.set(t, t.getAttribute('inputmode'))
       const orig = saved.current.get(t) ?? null
       setMode(modeOf(t, orig, st.numpad))
       // Our keyboard replaces the phone's own one.
       t.setAttribute('inputmode', 'none')
+      setManual(false)
       setEl(t)
     }
+    forceShow.current = (t) => show(t, true)
     const onFocus = (e: FocusEvent) => {
       const t = e.target as Element
       if (eligible(t)) show(t)
@@ -424,36 +430,69 @@ export function OnScreenKeyboard() {
   useLayoutEffect(() => {
     const root = document.documentElement
     if (!el) {
-      root.style.setProperty('--osk-h', '0px')
+      root.style.setProperty('--osk-h', manual ? `${panel.current?.offsetHeight ?? 0}px` : '0px')
       return
     }
     const h = panel.current?.offsetHeight ?? 0
     root.style.setProperty('--osk-h', `${h}px`)
     const r = el.getBoundingClientRect()
     if (r.bottom > window.innerHeight - h - 12) setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)
-  }, [el, mode, s.size, s.shortcuts])
+  }, [el, manual, mode, s.size, s.shortcuts])
 
   // The shortcuts page is shorter than the keys, so follow the panel's real height.
   useEffect(() => {
     const n = panel.current
-    if (!el || !n || typeof ResizeObserver === 'undefined') return
+    if ((!el && !manual) || !n || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--osk-h', `${n.offsetHeight}px`))
     ro.observe(n)
     return () => ro.disconnect()
-  }, [el])
+  }, [el, manual])
 
   const onKey = (a: KeyAction) => {
     if (!el) return
     if (a.type === 'hide') {
       setEl(null)
+      setManual(false)
       return
     }
     apply(el, a, s.autoCaps)
   }
-  const open = !!el && s.enabled
+  const open = (!!el || manual) && s.enabled
+
+  // The arrow at the bottom: opens the keyboard on the last box used, or the first box on screen.
+  const openFromHandle = () => {
+    const visible = (x: Element | null): x is Field => !!x && eligible(x) && x.isConnected && (x as HTMLElement).offsetParent !== null
+    const last = lastField.current
+    const t = visible(last) ? last : Array.from(document.querySelectorAll('main input, main textarea, [role=dialog] input')).find(visible)
+    if (t) {
+      t.focus({ preventScroll: true })
+      forceShow.current(t)
+    } else setManual(true)
+  }
   const enterLabel = el instanceof HTMLInputElement && el.enterKeyHint ? { search: 'Search', go: 'Go', done: 'Done', next: 'Next', send: 'Send', enter: '' }[el.enterKeyHint] : undefined
+  const t = THEMES[s.theme] ?? THEMES.light
   return (
     <AnimatePresence>
+      {!open && s.enabled && s.handle && (
+        <motion.button
+          key="osk-handle"
+          type="button"
+          aria-label="Show keyboard"
+          title="Show keyboard"
+          initial={{ y: 40, opacity: 0, x: '-50%' }}
+          animate={{ y: 0, opacity: 1, x: '-50%' }}
+          exit={{ y: 40, opacity: 0, x: '-50%' }}
+          transition={{ type: 'spring', stiffness: 520, damping: 40 }}
+          whileTap={{ scale: 0.92 }}
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={openFromHandle}
+          className="fixed bottom-[calc(var(--bb-h)+0.35rem)] left-1/2 z-[55] flex h-8 items-center gap-1 rounded-full bg-white/95 px-3.5 text-ink-600 shadow-[0_4px_16px_rgba(0,0,0,0.14)] ring-1 ring-ink-200 backdrop-blur hover:text-brand-600 lg:bottom-0 lg:h-7 lg:rounded-b-none lg:rounded-t-xl lg:pb-0.5 lg:shadow-[0_-4px_14px_rgba(0,0,0,0.08)]"
+        >
+          <ChevronUp size={18} strokeWidth={2.5} />
+          <KeyboardIcon size={15} />
+        </motion.button>
+      )}
       {open && (
         <motion.div
           ref={panel}
@@ -466,8 +505,19 @@ export function OnScreenKeyboard() {
           className="fixed inset-x-0 bottom-0 z-[60] shadow-[0_-8px_30px_rgba(0,0,0,0.12)]"
           onPointerDown={(e) => e.preventDefault()}
         >
+          {s.handle && (
+            <button
+              type="button"
+              aria-label="Hide keyboard"
+              title="Hide keyboard"
+              onPointerDown={(e) => (e.preventDefault(), onKey({ type: 'hide' }))}
+              className={cn('absolute -top-7 left-1/2 flex h-7 -translate-x-1/2 items-center rounded-t-xl px-4 shadow-[0_-4px_10px_rgba(0,0,0,0.08)]', t.panel)}
+            >
+              <ChevronDown size={18} strokeWidth={2.5} />
+            </button>
+          )}
           <div className="mx-auto max-w-5xl overflow-hidden lg:rounded-t-2xl">
-            <KeyboardPanel s={s} mode={mode} onKey={onKey} enterLabel={enterLabel} />
+            <KeyboardPanel s={s} mode={mode} onKey={onKey} enterLabel={enterLabel} startPage={el ? 'letters' : 'shortcuts'} />
           </div>
         </motion.div>
       )}
