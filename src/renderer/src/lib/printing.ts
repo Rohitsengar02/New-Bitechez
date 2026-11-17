@@ -410,7 +410,11 @@ export function billOf(o: Order, draft = false): ReceiptBill {
 const kotOf = (k: Kot, reprint: boolean) => ({ no: k.no, station: k.station, label: k.label, channel: k.channel, at: k.createdAt, items: k.items, note: k.note, reprint })
 
 export const billPrinters = () => usePrinters.getState().printers.filter((p) => p.bills)
-export const kotPrinters = (station: string) => usePrinters.getState().printers.filter((p) => p.kots && (!p.stations.length || p.stations.includes(station)))
+export const kotPrinters = (station: string) => {
+  const all = usePrinters.getState().printers.filter((p) => p.kots)
+  const match = all.filter((p) => !p.stations.length || p.stations.includes(station))
+  return match.length ? match : all
+}
 
 /** Prints a bill on every bill printer. Returns false when none is set up (the caller falls back to the print dialog). */
 export async function printBill(o: Order, opts: { draft?: boolean } = {}) {
@@ -437,7 +441,9 @@ export async function printKots(ks: Kot[], opts: { reprint?: boolean; auto?: boo
   const printers = usePrinters.getState().printers.filter((p) => p.kots && (!opts.auto || p.autoKot))
   const res = await Promise.all(
     printers.map((p) => {
-      const mine = ks.filter((k) => !p.stations.length || p.stations.includes(k.station))
+      // A KOT whose station no printer takes still prints, on every KOT printer, so nothing is lost.
+      const homeless = ks.filter((k) => !printers.some((x) => !x.stations.length || x.stations.includes(k.station)))
+      const mine = ks.filter((k) => !p.stations.length || p.stations.includes(k.station) || homeless.includes(k))
       if (!mine.length) return false
       const first = mine[0]
       const nos = mine.map((k) => k.no)
