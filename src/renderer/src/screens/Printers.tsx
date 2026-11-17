@@ -449,6 +449,11 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
             </Field>
           </div>
           <p className="-mt-1 text-[11px] text-ink-400">If the ruler line on the test print wraps or stops short, change characters per line until it fills the paper exactly.</p>
+          {!raw && (
+            <Field label="Side margin" group hint="Raise it if the bill is cut off at the left or right edge.">
+              {seg([{ v: 2, label: '2 mm' }, { v: live.paper === 58 ? 3 : 5, label: `${live.paper === 58 ? 3 : 5} mm (auto)` }, { v: 7, label: '7 mm' }, { v: 9, label: '9 mm' }], live.side ?? (live.paper === 58 ? 3 : 5), (v) => up({ side: v }))}
+            </Field>
+          )}
           {raw && (
             <Field label="Print as" group>
               {seg([{ v: 'text', label: 'Text (fast)' }, { v: 'image', label: 'Image (logo, Hindi)' }], live.render ?? 'text', (v) => up({ render: v as 'text' | 'image' }))}

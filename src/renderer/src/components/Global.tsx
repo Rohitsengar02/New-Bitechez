@@ -6,7 +6,7 @@ import { usePos, totals, type Order, type Kot } from '@/store/pos'
 import { staff } from '@/data/seed'
 import { permLabel } from '@/lib/roles'
 import { printNow } from '@/lib/platform'
-import { printBill, printKot, usePrinters } from '@/lib/printing'
+import { printBill, printKot, printKots, usePrinters } from '@/lib/printing'
 import { useOps } from '@/store/ops'
 import { Modal, Avatar, spring } from './ui'
 import { cn } from '@/lib/format'
@@ -159,13 +159,16 @@ export function AutoPrint() {
       const printers = usePrinters.getState().printers
       if (!printers.length) return
       if (s.kots !== prev.kots && useOps.getState().outlet.autoPrintKot) {
+        // KOTs sent together (one per kitchen station) print as one ticket per printer.
+        const batch = new Map<string, Kot[]>()
         for (const k of s.kots) {
           if (seenKots.has(k.id)) continue
           seenKots.add(k.id)
-          if (k.createdAt < started - 5000) continue
-          const auto = printers.filter((p) => p.kots && p.autoKot && (!p.stations.length || p.stations.includes(k.station)))
-          if (auto.length) void printKot(k)
+          // Only fresh tickets: older ones arriving from storage or another counter's sync never print again.
+          if (k.createdAt < started - 5000 || Date.now() - k.createdAt > 120_000) continue
+          batch.set(k.orderId, [...(batch.get(k.orderId) ?? []), k])
         }
+        for (const ks of batch.values()) if (printers.some((p) => p.kots && p.autoKot)) void printKots(ks, { auto: true })
       }
       if (s.orders !== prev.orders) {
         for (const o of s.orders) {

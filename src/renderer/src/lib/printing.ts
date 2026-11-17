@@ -47,6 +47,8 @@ export interface PrinterCfg {
   beep: boolean
   autoKot: boolean
   autoBill: boolean
+  /** Blank margin on each side (mm) for installed printers and the print dialog. Unset uses 5 mm on 80 mm paper, 3 mm on 58 mm. */
+  side?: number
   status: 'ready' | 'error' | 'unknown'
   lastError?: string
   printed: number
@@ -278,7 +280,7 @@ type Extra = { cut?: boolean; drawer?: boolean; beep?: boolean }
 /** Sends one laid-out receipt in the printer's mode. Installed printers and the print dialog get the same image, scaled to the paper. */
 export async function sendDoc(p: PrinterCfg, doc: Doc, extra: Extra = {}) {
   const logo = useReceipt.getState().logo
-  const opts = { paper: p.paper, font: p.font ?? 'a', cols: doc.cols, logo, ...extra }
+  const opts = { paper: p.paper, font: p.font ?? 'a', cols: doc.cols, logo, side: p.side, ...extra }
   if (p.kind === 'system' || p.kind === 'browser') {
     const page = receiptPage(doc, opts)
     if (p.kind === 'browser') return browserPrint(page.html)
@@ -422,6 +424,35 @@ export async function printBill(o: Order, opts: { draft?: boolean } = {}) {
     list.map((p) => run(p, (pp) => sendDoc(pp, billDoc(b, out, tpl, colsOf(pp), !!logo), { cut: pp.cut, drawer: pp.drawer && !b.draft && !b.mark && o.payMode === 'Cash' }), jobId))
   )
   if (res.some(Boolean) && !b.draft && o.billNo && o.status === 'paid') notePrinted(o.billNo)
+  return res.some(Boolean)
+}
+
+/**
+ * Prints the KOTs sent together (one per kitchen station) as ONE ticket per printer:
+ * a printer that takes several of those stations gets all their items on a single slip.
+ */
+export async function printKots(ks: Kot[], opts: { reprint?: boolean; auto?: boolean } = {}) {
+  if (!ks.length) return false
+  const { tpl } = useReceipt.getState()
+  const printers = usePrinters.getState().printers.filter((p) => p.kots && (!opts.auto || p.autoKot))
+  const res = await Promise.all(
+    printers.map((p) => {
+      const mine = ks.filter((k) => !p.stations.length || p.stations.includes(k.station))
+      if (!mine.length) return false
+      const first = mine[0]
+      const nos = mine.map((k) => k.no)
+      const r = {
+        ...kotOf(first, !!opts.reprint),
+        no: nos.length > 1 ? `${Math.min(...nos)}-${Math.max(...nos)}` : nos[0],
+        station: mine.map((k) => k.station).join(' + '),
+        items: mine.flatMap((k) => k.items),
+        groups: mine.map((k) => ({ station: k.station, items: k.items })),
+        note: mine.map((k) => k.note).find(Boolean)
+      }
+      const jobId = opts.reprint ? undefined : `kot:${mine.map((k) => k.id).join('+')}`
+      return run(p, (pp) => sendDoc(pp, kotDoc(r, tpl, colsOf(pp)), { cut: pp.cut, beep: pp.beep }), jobId)
+    })
+  )
   return res.some(Boolean)
 }
 

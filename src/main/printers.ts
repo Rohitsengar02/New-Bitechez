@@ -78,7 +78,7 @@ async function printHtml(deviceName: string, html: string, widthMm: number, heig
     await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
     return await new Promise<boolean>((resolve) =>
       w.webContents.print(
-        { silent: true, deviceName, printBackground: false, margins: { marginType: 'none' }, pageSize: { width: widthMm * 1000, height: Math.round(heightMm * 1000) } },
+        { silent: true, deviceName, printBackground: false, landscape: false, margins: { marginType: 'none' }, pageSize: { width: widthMm * 1000, height: Math.round(heightMm * 1000) } },
         (ok) => resolve(ok)
       )
     )

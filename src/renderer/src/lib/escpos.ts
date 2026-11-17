@@ -220,7 +220,7 @@ function rasterCmd(bits: Uint8Array, w: number, h: number) {
 
 // ---------- ESC/POS text output ----------
 
-export interface OutOpts { paper: Paper; font?: Font; cols?: number; cut?: boolean; drawer?: boolean; beep?: boolean; logo?: LogoBits | null }
+export interface OutOpts { paper: Paper; font?: Font; cols?: number; cut?: boolean; drawer?: boolean; beep?: boolean; logo?: LogoBits | null; /** Blank space on each side, in mm, for installed printers and the print dialog. */ side?: number }
 
 const tail = (o: OutOpts, out: number[]) => {
   if (o.drawer) out.push(0x1b, 0x70, 0x00, 0x19, 0xfa)
@@ -373,9 +373,13 @@ export function toRaster(d: Doc, o: OutOpts) {
 /** A page with the receipt image at the paper's printable width, for installed printers and the print dialog. */
 export function receiptPage(d: Doc, o: OutOpts) {
   const c = toCanvas(d, o)
-  const wMm = c.width / DOTS_PER_MM
-  const hMm = c.height / DOTS_PER_MM + 6
-  const html = `<!doctype html><meta charset="utf-8"><style>@page{size:${o.paper}mm ${Math.ceil(hMm)}mm;margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;margin:2mm auto 0;width:${wMm}mm;height:auto;image-rendering:pixelated}</style><body><img src="${c.toDataURL('image/png')}"></body>`
+  // Keep clear of the paper edges: thermal drivers can't print the outer few mm and would cut the bill there.
+  const side = Math.max(0, Math.min(12, o.side ?? (o.paper === 58 ? 3 : 5)))
+  const wMm = Math.min(c.width / DOTS_PER_MM, o.paper - side * 2)
+  const imgH = (c.height / c.width) * wMm
+  // A page shorter than it is wide is printed sideways (landscape), so the page is never shorter than the paper is wide.
+  const hMm = Math.max(Math.ceil(imgH + 6), o.paper + 2)
+  const html = `<!doctype html><meta charset="utf-8"><style>@page{size:${o.paper}mm ${hMm}mm;margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;margin:2mm auto 0;width:${wMm.toFixed(2)}mm;height:auto}</style><body><img src="${c.toDataURL('image/png')}"></body>`
   return { html, heightMm: hMm }
 }
 
@@ -442,7 +446,7 @@ export interface ReceiptBill {
   /** Printed in a box at the top, for copies, cancelled and refunded bills. */
   mark?: string
 }
-export interface ReceiptKot { no: number; station: string; label: string; channel: string; at: number; items: { name: string; qty: number; note?: string; price?: number }[]; note?: string; reprint?: boolean }
+export interface ReceiptKot { no: number | string; station: string; /** Several stations on one ticket: items listed under each station. */ groups?: { station: string; items: ReceiptKot['items'] }[]; label: string; channel: string; at: number; items: { name: string; qty: number; note?: string; price?: number }[]; note?: string; reprint?: boolean }
 
 const money = (n: number) => n.toFixed(2)
 
@@ -535,11 +539,20 @@ export function kotDoc(k: ReceiptKot, t: ReceiptTemplate, cols: number) {
   d.center(k.label, { bold: true, w: 2, h: 2 })
   d.center(`${new Date(k.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} - ${k.channel}`)
   d.rule()
-  for (const it of k.items) {
+  const line = (it: ReceiptKot['items'][number]) => {
     if (t.kotPrices && it.price != null) d.pair(`${it.qty} x ${it.name}`, money(it.qty * it.price), { bold: true, h: big ? 2 : 1 })
     else d.text(`${it.qty} x ${it.name}`, { bold: true, h: big ? 2 : 1 })
     if (it.note) d.text(`   >> ${it.note}`)
   }
+  if (k.groups && k.groups.length > 1)
+    k.groups.forEach((g, i) => {
+      if (i) d.text('')
+      d.text(`-- ${g.station.toUpperCase()} --`)
+      g.items.forEach(line)
+    })
+  else k.items.forEach(line)
+  const count = k.items.reduce((a, it) => a + it.qty, 0)
+  if (k.items.length > 1) d.rule().pair('Items', String(count), { bold: true })
   if (k.note) d.rule().text(`NOTE: ${k.note}`, { bold: true })
   d.rule()
   return d
