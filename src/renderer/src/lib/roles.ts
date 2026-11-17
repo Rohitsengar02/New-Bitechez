@@ -63,7 +63,7 @@ export const screensOf = (who: Who | undefined): ScreenId[] | 'all' => (!who ? [
 export const can = (who: Who | undefined, p: Perm) => (!!who && typeof who !== 'string' && who.role === 'Owner') || permsOf(who).includes(p)
 export const canSee = (who: Who | undefined, s: ScreenId) => {
   if (who && typeof who !== 'string' && who.role === 'Owner') return true
-  if (who && s === 'keyboard') return true // per-device setting, open to everyone signed in
+  if (who && (s === 'keyboard' || s === 'contact')) return true // per-device setting, open to everyone signed in
   const r = screensOf(who)
   return r === 'all' || r.includes(s)
 }

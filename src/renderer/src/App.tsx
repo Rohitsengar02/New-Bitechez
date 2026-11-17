@@ -31,6 +31,7 @@ const Drawer = lazy(() => import('@/screens/Drawer'))
 const Settings = lazy(() => import('@/screens/Settings'))
 const Ai = lazy(() => import('@/screens/Ai'))
 const KeyboardSettings = lazy(() => import('@/screens/KeyboardSettings'))
+const ContactScreen = lazy(() => import('@/screens/Contact'))
 import { ApprovalModal, PrintArea, AutoPrint } from '@/components/Global'
 import { LiveAlerts } from '@/components/LiveAlerts'
 import { ControlBanner, UpdatePopup } from '@/components/ControlCenter'
@@ -61,6 +62,7 @@ const screens: Record<ScreenId, ComponentType> = {
   reports: Reports,
   marketing: Marketing,
   keyboard: KeyboardSettings,
+  contact: ContactScreen,
   attendance: Attendance,
   drawer: Drawer,
   settings: Settings,

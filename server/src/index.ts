@@ -30,6 +30,7 @@ import controlRoutes, { guard } from './routes/control.js'
 import fileRoutes from './routes/files.js'
 import releaseRoutes from './routes/releases.js'
 import subsRoutes, { subscriptionJobs } from './routes/subs.js'
+import supportRoutes from './routes/support.js'
 import { initR2, setCors } from './lib/r2.js'
 
 export async function buildApp() {
@@ -96,6 +97,7 @@ export async function buildApp() {
   await app.register(fileRoutes)
   await app.register(releaseRoutes)
   await app.register(subsRoutes)
+  await app.register(supportRoutes)
 
   // The built web app (landing page, POS, guest QR, admin) on the same domain.
   const web = config.webDir ? resolve(config.webDir) : ''

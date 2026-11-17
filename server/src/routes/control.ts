@@ -7,6 +7,7 @@ import { requireAdmin, endAllSessions, type AdminCtx } from '../lib/auth.js'
 import { audit } from '../lib/platform.js'
 import { getSetting, putSetting } from '../lib/kv.js'
 import { enqueueWa, getWa, PLATFORM } from '../lib/wa.js'
+import { downloadLinks } from './support.js'
 
 // Maintenance mode, the Security Center and the emergency kill switch.
 // Maintenance never stops a counter that is already billing: it blocks new sign-ins, guest QR
@@ -133,8 +134,8 @@ export default async function controlRoutes(app: FastifyInstance) {
   /** Public: what the website, the POS and guest pages should show. */
   app.get('/api/public/status', async (req) => {
     const f = parse(z.object({ restaurant: z.string().uuid().optional(), outlet: z.string().uuid().optional() }), req.query)
-    const [m, s] = await Promise.all([maintenanceFor(f.restaurant, f.outlet), getSetting('security', securityDefaults)])
-    return { maintenance: m, announcement: s.announcement.on ? s.announcement : null, kill: s.kill.on ? { reason: s.kill.reason } : null }
+    const [m, s, downloads] = await Promise.all([maintenanceFor(f.restaurant, f.outlet), getSetting('security', securityDefaults), downloadLinks()])
+    return { maintenance: m, announcement: s.announcement.on ? s.announcement : null, kill: s.kill.on ? { reason: s.kill.reason } : null, downloads }
   })
 
   // ---------------------------------------------------------- maintenance
