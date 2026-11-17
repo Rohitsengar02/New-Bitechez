@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Flame, CheckCheck, Timer, Maximize, Minimize, Volume2, VolumeX, Play, Bell, UtensilsCrossed, StickyNote, Soup, Printer } from 'lucide-react'
+import { playAlert } from '@/lib/sound'
 import { usePos, type Kot, type KotStatus, type Station, type Channel } from '@/store/pos'
 import { Badge, Button, Segmented, StatCard, VegDot, softSpring } from '@/components/ui'
 import { mins, cn } from '@/lib/format'
@@ -14,23 +15,6 @@ const cols: { id: KotStatus; label: string; color: string; head: string }[] = [
 ]
 
 const chTone: Record<Channel, 'green' | 'blue' | 'violet' | 'amber' | 'red' | 'gray'> = { 'Dine In': 'green', Takeaway: 'blue', Delivery: 'violet', Swiggy: 'amber', Zomato: 'red', QR: 'gray' }
-
-function beep() {
-  try {
-    const ctx = new AudioContext()
-    const o = ctx.createOscillator()
-    const g = ctx.createGain()
-    o.connect(g)
-    g.connect(ctx.destination)
-    o.frequency.value = 880
-    g.gain.setValueAtTime(0.15, ctx.currentTime)
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35)
-    o.start()
-    o.stop(ctx.currentTime + 0.35)
-  } catch {
-    /* audio blocked until first interaction */
-  }
-}
 
 function KotCard({ k, now, dark }: { k: Kot; now: number; dark: boolean }) {
   const { advanceKot, toast, print } = usePos()
@@ -132,7 +116,7 @@ export default function Kitchen() {
   // sound for new KOTs
   const seen = useRef(kots.length)
   useEffect(() => {
-    if (kots.length > seen.current && sound && screen === 'kitchen') beep()
+    if (kots.length > seen.current && sound && screen === 'kitchen') playAlert()
     seen.current = kots.length
   }, [kots.length, sound, screen])
 

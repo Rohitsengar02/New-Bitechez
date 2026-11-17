@@ -11,6 +11,7 @@ import { outletOpen } from './public.js'
 import { getSetting } from '../lib/kv.js'
 import { billingDefaults } from './subs.js'
 import { randomBytes } from 'node:crypto'
+import { loyaltyEvent } from '../lib/flows.js'
 
 // Guest loyalty kept on the server: one stamp card and points balance per restaurant (shared by its outlets),
 // set by bills the counter settles and by staff who give or take stamps and points. Guests sign in on the
@@ -115,30 +116,33 @@ export async function adjust(
   c: pg.PoolClient,
   a: { restaurantId: string; outletId: string | null; phone: string; kind: 'points' | 'stamps'; delta: number; note: string; by: string; ref?: string | null; settings: LoyaltySettings }
 ) {
-  if (!a.delta) return { gifts: 0 }
+  if (!a.delta) return { gifts: 0, codes: [] as string[] }
   if (a.ref) {
     const ins = await one('INSERT INTO guest_ledger (restaurant_id, outlet_id, phone, kind, delta, note, ref, by_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id', [a.restaurantId, a.outletId, a.phone, a.kind, a.delta, a.note, a.ref, a.by], c)
-    if (!ins) return { gifts: 0 } // already applied
+    if (!ins) return { gifts: 0, codes: [] as string[] } // already applied
   } else {
     await q('INSERT INTO guest_ledger (restaurant_id, outlet_id, phone, kind, delta, note, by_name) VALUES ($1,$2,$3,$4,$5,$6,$7)', [a.restaurantId, a.outletId, a.phone, a.kind, a.delta, a.note, a.by], c)
   }
   if (a.kind === 'points') {
     const r = await one('UPDATE guests SET points = points + $3, lifetime_points = lifetime_points + GREATEST($3, 0) WHERE restaurant_id = $1 AND phone = $2 AND points + $3 >= 0 RETURNING points', [a.restaurantId, a.phone, a.delta], c)
     if (!r) throw bad('Not enough points for that.')
-    return { gifts: 0 }
+    return { gifts: 0, codes: [] as string[] }
   }
   const g = await one<{ stamps: number }>('SELECT stamps FROM guests WHERE restaurant_id = $1 AND phone = $2 FOR UPDATE', [a.restaurantId, a.phone], c)
   if (!g) throw notFound('Guest not found')
   let stamps = g.stamps + a.delta
   if (stamps < 0) throw bad('The guest does not have that many stamps.')
   let gifts = 0
+  const codes: string[] = []
   while (stamps >= a.settings.stampsForGift) {
     stamps -= a.settings.stampsForGift
     gifts++
-    await q("INSERT INTO guest_rewards (restaurant_id, phone, code, label, kind) VALUES ($1,$2,$3,$4,'stamp-gift')", [a.restaurantId, a.phone, code(), a.settings.gift], c)
+    const k = code()
+    codes.push(k)
+    await q("INSERT INTO guest_rewards (restaurant_id, phone, code, label, kind) VALUES ($1,$2,$3,$4,'stamp-gift')", [a.restaurantId, a.phone, k, a.settings.gift], c)
   }
   await q('UPDATE guests SET stamps = $3, cards = cards + $4 WHERE restaurant_id = $1 AND phone = $2', [a.restaurantId, a.phone, stamps, gifts], c)
-  return { gifts }
+  return { gifts, codes }
 }
 
 type BillDoc = {
@@ -160,6 +164,8 @@ export async function recordBills(restaurantId: string, outletId: string, docs: 
     const tax = Math.round(o.bill?.gst ?? (subtotal - discount) * 0.05)
     const total = Math.round(o.bill?.total ?? subtotal - discount + tax)
     const paidAt = new Date(Number(o.paidAt) || Date.now())
+    let stamp: { codes: string[] } | null = null
+    let points = 0
     await tx(async (c) => {
       const ins = await one(
         `INSERT INTO guest_bills (restaurant_id, outlet_id, order_id, phone, bill_no, channel, table_id, lines, subtotal, discount, tax, total, pay_mode, paid_at)
@@ -179,12 +185,16 @@ export async function recordBills(restaurantId: string, outletId: string, docs: 
       if (!s.on) return
       const pts = s.autoPoints ? Math.floor(Math.max(0, subtotal - discount) / s.rupeesPerPoint) : 0
       if (pts) await adjust(c, { restaurantId, outletId, phone, kind: 'points', delta: pts, note: `Bill ${o.billNo || ''}`.trim(), by: 'Bill', ref: `bill:${outletId}:${id}`, settings: s })
+      points = pts
       if (s.autoStamp && subtotal - discount >= s.stampMin) {
         // One stamp a day, like a paper card.
         const today = await one("SELECT 1 FROM guest_ledger WHERE restaurant_id = $1 AND phone = $2 AND kind = 'stamps' AND delta > 0 AND ref LIKE 'bill:%' AND created_at > now() - interval '20 hours'", [restaurantId, phone], c)
-        if (!today) await adjust(c, { restaurantId, outletId, phone, kind: 'stamps', delta: 1, note: `Bill ${o.billNo || ''}`.trim(), by: 'Bill', ref: `bill:${outletId}:${id}`, settings: s })
+        if (!today) stamp = await adjust(c, { restaurantId, outletId, phone, kind: 'stamps', delta: 1, note: `Bill ${o.billNo || ''}`.trim(), by: 'Bill', ref: `bill:${outletId}:${id}`, settings: s })
       }
     }).catch((e) => console.error('loyalty: bill', id, e))
+    // WhatsApp: "you earned a stamp" and "your card is full" messages.
+    const st = stamp as { codes: string[] } | null
+    if (st) void loyaltyEvent({ restaurantId, outletId, phone, key: `bill:${outletId}:${id}`, codes: st.codes, points, settings: s }).catch((e) => console.error('flows: stamp', e))
   }
 }
 
@@ -545,6 +555,7 @@ export default async function loyaltyRoutes(app: FastifyInstance) {
       if (!g) throw notFound('Customer not found')
       return adjust(c, { restaurantId: user.restaurantId, outletId, phone, kind: b.kind, delta: b.delta, note, by: user.name, settings: s })
     })
+    if (b.kind === 'stamps' && b.delta > 0 && outletId) void loyaltyEvent({ restaurantId: user.restaurantId, outletId, phone, key: `staff:${Date.now()}`, codes: r.codes, points: 0, settings: s }).catch(() => {})
     const g = await one('SELECT points, stamps, cards FROM guests WHERE restaurant_id = $1 AND phone = $2', [user.restaurantId, phone])
     return { ...g, gifts: r.gifts }
   })

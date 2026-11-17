@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { animate, AnimatePresence, motion, useMotionValue, useTransform, type HTMLMotionProps } from 'motion/react'
 import { useEffect, type ReactNode } from 'react'
 import { X } from 'lucide-react'
@@ -196,7 +197,8 @@ export function Modal({ open, onClose, title, children, wide, footer }: { open: 
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [open, onClose])
-  return (
+  // Rendered on <body>: pages animate with transforms, which would otherwise trap the dialog under the phone's bottom bar.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
@@ -221,7 +223,8 @@ export function Modal({ open, onClose, title, children, wide, footer }: { open: 
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   )
 }
 

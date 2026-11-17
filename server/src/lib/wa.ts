@@ -1,7 +1,8 @@
 import { q, one, pool } from '../db.js'
 import { redis, keys } from '../redis.js'
 import { config } from '../config.js'
-import { openwa, openwaConfigured, type WaStatus } from './openwa.js'
+import { openwa, openwaConfigured, WEBHOOK_EVENTS, type WaStatus, type WaMedia } from './openwa.js'
+import { r2Config, presignGet, publicUrl } from './r2.js'
 import { HttpError, forbidden } from './http.js'
 import { waQuota, ym, settings, restaurantGate, accessState } from './platform.js'
 import { normMobile } from './security.js'
@@ -53,6 +54,7 @@ export async function refreshWa(owner: string): Promise<WaRow | undefined> {
   if (!row?.openwa_id || !openwaConfigured()) return row
   try {
     const s = await openwa.get(row.openwa_id)
+    void ensureWebhook(row.openwa_id)
     return await setWaStatus(owner, s.status, s.phone, s.pushName)
   } catch (e) {
     if ((e as HttpError).code === 'wa_not_found') {
@@ -60,6 +62,23 @@ export async function refreshWa(owner: string): Promise<WaRow | undefined> {
       return getWa(owner)
     }
     return row
+  }
+}
+
+const hooked = new Set<string>()
+/** Sessions linked before inbound messages were used get the newer event list (the owner's "hi" menu needs message.received). */
+export async function ensureWebhook(openwaId: string) {
+  if (hooked.has(openwaId) || !config.openwa.webhookSecret) return
+  hooked.add(openwaId)
+  try {
+    const url = `${config.openwa.callbackUrl}/api/wa/webhook`
+    const hooks = await openwa.webhooks(openwaId)
+    const mine = hooks.find((h) => h.url === url)
+    if (!mine) await openwa.addWebhook(openwaId, url, config.openwa.webhookSecret)
+    else if (WEBHOOK_EVENTS.some((e) => !mine.events.includes(e) && !mine.events.includes('*'))) await openwa.updateWebhook(openwaId, mine.id, WEBHOOK_EVENTS)
+  } catch (e) {
+    hooked.delete(openwaId)
+    console.warn('[wa] webhook check failed', (e as Error).message)
   }
 }
 
@@ -92,11 +111,11 @@ const bumpUsed = (owner: string, by: number) => redis.incrby(keys.waUsed(owner, 
  * Puts a message in the send queue. Restaurant messages count against the monthly plan quota.
  * A `ref` makes the call idempotent (the same bill is never sent twice).
  */
-export async function enqueueWa(m: { owner: string; restaurantId: string | null; outletId?: string | null; to: string; body: string; kind: string; ref?: string | null; sendAfter?: Date }) {
+export async function enqueueWa(m: { owner: string; restaurantId: string | null; outletId?: string | null; to: string; body: string; kind: string; ref?: string | null; sendAfter?: Date; media?: WaMedia | null }) {
   const phone = normMobile(m.to)
   if (!phone) throw new HttpError(400, 'bad_phone', 'Enter a valid 10-digit mobile number')
   const body = m.body.trim().slice(0, 4000)
-  if (!body) throw new HttpError(400, 'empty', 'Message is empty')
+  if (!body && !m.media) throw new HttpError(400, 'empty', 'Message is empty')
   if (m.restaurantId) {
     const r = await restaurantGate(m.restaurantId)
     if (!r || !accessState(r).ok) throw forbidden('WhatsApp is paused while the account is not active', 'account_inactive')
@@ -104,9 +123,9 @@ export async function enqueueWa(m: { owner: string; restaurantId: string | null;
     if (used >= limit) throw forbidden(limit === 0 ? 'Your plan does not include WhatsApp messages. Upgrade to send them.' : `You have used all ${limit} WhatsApp messages for this month.`, 'wa_quota', { limit, used })
   }
   const row = await one<{ id: number; status: string }>(
-    `INSERT INTO wa_messages (owner_key, restaurant_id, outlet_id, to_phone, body, kind, ref, send_after) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+    `INSERT INTO wa_messages (owner_key, restaurant_id, outlet_id, to_phone, body, kind, ref, send_after, media) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
      ON CONFLICT (owner_key, ref) WHERE ref IS NOT NULL DO NOTHING RETURNING id, status`,
-    [m.owner, m.restaurantId, m.outletId ?? null, phone, body, m.kind, m.ref ?? null, m.sendAfter ?? new Date()]
+    [m.owner, m.restaurantId, m.outletId ?? null, phone, body, m.kind, m.ref ?? null, m.sendAfter ?? new Date(), m.media ? JSON.stringify(m.media) : null]
   )
   if (!row) return { id: null, duplicate: true }
   await bumpUsed(m.owner, 1)
@@ -139,7 +158,7 @@ async function tick() {
       await c.query('BEGIN')
       const due = (
         await c.query(
-          `SELECT id, owner_key, to_phone, body, attempts, kind FROM wa_messages
+          `SELECT id, owner_key, to_phone, body, attempts, kind, media FROM wa_messages
            WHERE status = 'queued' AND send_after <= now() ORDER BY send_after, id FOR UPDATE SKIP LOCKED LIMIT 100`
         )
       ).rows as typeof batch
@@ -160,7 +179,27 @@ async function tick() {
   }
 }
 
-type Msg = { id: number; owner_key: string; to_phone: string; body: string; attempts: number; kind: string }
+type Msg = { id: number; owner_key: string; to_phone: string; body: string; attempts: number; kind: string; media: WaMedia | null }
+
+/** Library files are sent by a direct address: the public R2 domain, or a signed link (OpenWA does not follow redirects). */
+async function mediaFor(m: WaMedia): Promise<WaMedia> {
+  if (m.base64 || !m.fileId) return m
+  const f = await one<{ key: string; mime: string; name: string }>("SELECT key, mime, name FROM files WHERE id = $1 AND status = 'ready'", [m.fileId])
+  const c = r2Config()
+  if (!f || !c) throw new Error('The attached file was deleted from the media library')
+  return { ...m, url: publicUrl(c, f.key) ?? presignGet(c, f.key, 3600).url, mime: m.mime || f.mime, name: m.name || f.name }
+}
+
+async function deliver(openwaId: string, m: Msg) {
+  if (!m.media) return openwa.sendText(openwaId, m.to_phone, m.body)
+  const media = await mediaFor(m.media)
+  // A caption holds 1024 characters: a longer message goes first as text.
+  if (m.body.length > 1024 || media.kind === 'audio') {
+    if (m.body) await openwa.sendText(openwaId, m.to_phone, m.body)
+    return openwa.sendMedia(openwaId, m.to_phone, media, '')
+  }
+  return openwa.sendMedia(openwaId, m.to_phone, media, m.body)
+}
 
 /** A number linked in the last 14 days is warming up: it sends at most dailyCapNewNumber messages a day (login codes excepted). */
 const WARMUP_DAYS = 14
@@ -192,9 +231,9 @@ async function sendOne(m: Msg, pacing: { minGapSec: number; maxGapSec: number; d
     }
   }
   try {
-    const r = await openwa.sendText(wa.openwa_id, m.to_phone, m.body)
+    const r = await deliver(wa.openwa_id, m)
     await redis.multi().incr(dayKey).expire(dayKey, 2 * 86400).exec().catch(() => {})
-    await q("UPDATE wa_messages SET status = 'sent', sent_at = now(), openwa_msg_id = $2, error = NULL WHERE id = $1", [m.id, r.messageId ?? null])
+    await q("UPDATE wa_messages SET status = 'sent', sent_at = now(), openwa_msg_id = $2, error = NULL, media = CASE WHEN media ? 'base64' THEN media - 'base64' ELSE media END WHERE id = $1", [m.id, r.messageId ?? null])
   } catch (e) {
     const err = (e as Error).message
     if (m.attempts < 3) await q("UPDATE wa_messages SET status = 'queued', send_after = now() + ($2 || ' seconds')::interval, error = $3 WHERE id = $1", [m.id, String(60 * m.attempts), err])

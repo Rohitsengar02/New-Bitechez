@@ -36,9 +36,10 @@ function onBillSettled(o: Order) {
   // 3. cash sale into the drawer log
   if (o.payMode === 'Cash') ops.drawerEvent({ kind: 'cash sale', amount: totals(o.lines, o.discountPct).total, by: who, note: o.billNo })
 
-  // 4. digital bill + feedback request to the guest, when we know their number
+  // 4. digital bill + feedback request to the guest, when we know their number.
+  // Signed in to BiteChez cloud, the server sends these (with the bill PDF), once per order.
   const c = o.customer ? pos.customers.find((x) => x.name === o.customer) : undefined
-  if (c) {
+  if (c && !useAccount.getState().account) {
     const a1 = automation('Digital bill (PDF)')
     if (a1) ops.queueMessage({ to: c.phone, name: c.name, automation: a1.name, text: fillTemplate(a1.template, { name: c.name.split(' ')[0], bill: o.billNo ?? '', amount: totals(o.lines, o.discountPct).total }) })
     const a3 = automation('Feedback request')

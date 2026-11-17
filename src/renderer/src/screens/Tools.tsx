@@ -74,7 +74,8 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
     name: 'Marketing',
     color: 'violet',
     tools: [
-      { id: 'wa', name: 'WhatsApp campaigns', desc: 'Birthday and win-back', icon: MessageCircle, isNew: true, screen: 'marketing', tab: 'automations' },
+      { id: 'wa', name: 'WhatsApp automation', desc: 'Order updates, bills, campaigns', icon: MessageCircle, isNew: true, screen: 'marketing', tab: 'automations' },
+      { id: 'wa-reports', name: 'WhatsApp reports', desc: 'Daily, weekly, monthly PDFs', icon: BarChart3, isNew: true, screen: 'marketing', tab: 'reports' },
       { id: 'loyal', name: 'Loyalty program', desc: 'Points and tiers', icon: Star, screen: 'customers' },
       { id: 'gift', name: 'Gift cards & wallets', desc: 'Prepaid balances', icon: Gift, isNew: true, screen: 'marketing', tab: 'cards' },
       { id: 'promo', name: 'Offers & coupons', desc: 'Happy hours and combos', icon: Megaphone, screen: 'marketing', tab: 'coupons' }

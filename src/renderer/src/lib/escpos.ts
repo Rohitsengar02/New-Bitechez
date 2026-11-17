@@ -67,6 +67,8 @@ type TextOpt = { align?: Align; bold?: boolean; w?: 1 | 2; h?: 1 | 2 }
 
 export class Doc {
   rows: Row[] = []
+  /** Blank characters on each side of every line (the layout's side padding). cols is the width inside it. */
+  pad = 0
   constructor(public cols: number) {}
   text(s: string, o: TextOpt = {}) {
     const width = Math.floor(this.cols / (o.w ?? 1))
@@ -121,11 +123,12 @@ const padCell = (c: Cell, text: string) => {
 export function docLines(d: Doc) {
   const out: string[] = []
   for (const r of d.rows) {
+    const p = ' '.repeat(d.pad)
     if (r.t === 'text') {
       const w = Math.floor(d.cols / (r.w ?? 1))
-      out.push(padCell({ s: r.s, w, align: r.align }, r.s).trimEnd())
-    } else if (r.t === 'cells') out.push(r.cells.map((c) => padCell(c, c.s)).join('').trimEnd())
-    else if (r.t === 'rule') out.push(r.ch.repeat(d.cols))
+      out.push((p + padCell({ s: r.s, w, align: r.align }, r.s)).trimEnd())
+    } else if (r.t === 'cells') out.push((p + r.cells.map((c) => padCell(c, c.s)).join('')).trimEnd())
+    else if (r.t === 'rule') out.push(p + r.ch.repeat(d.cols))
     else if (r.t === 'qr') out.push('[QR]'.padStart(Math.floor(d.cols / 2) + 2))
     else if (r.t === 'logo') out.push('[LOGO]'.padStart(Math.floor(d.cols / 2) + 3))
     else out.push('')
@@ -230,6 +233,13 @@ const tail = (o: OutOpts, out: number[]) => {
 
 export function toEscpos(d: Doc, o: OutOpts) {
   const out: number[] = [0x1b, 0x40, 0x1b, 0x4d, o.font === 'b' ? 1 : 0]
+  if (d.pad > 0) {
+    // Side padding: left margin (GS L) and print area width (GS W) in dots, so centring stays right.
+    const cd = o.font === 'b' ? 9 : 12
+    const left = d.pad * cd
+    const width = d.cols * cd
+    out.push(0x1d, 0x4c, left & 0xff, left >> 8, 0x1d, 0x57, width & 0xff, width >> 8)
+  }
   if (o.beep) out.push(0x1b, 0x42, 0x02, 0x02)
   const txt = (s: string) => {
     for (const ch of ascii(s)) out.push(ch.charCodeAt(0))
@@ -277,8 +287,10 @@ const FONT = '"Consolas","Courier New","Nirmala UI","Mangal","Noto Sans Devanaga
 /** Draws the doc at the printer's own dot width. Hindi, symbols and the logo all print as they look here. */
 export function toCanvas(d: Doc, o: OutOpts) {
   const font = o.font ?? 'a'
-  const dots = dotsFor(o.paper, d.cols, font)
-  const cell = dots / d.cols
+  const full = dotsFor(o.paper, d.cols + d.pad * 2, font)
+  const cell = full / (d.cols + d.pad * 2)
+  const dots = Math.round(cell * d.cols)
+  const offX = Math.round(cell * d.pad)
   const px = cell / 0.56
   const lineH = Math.round(px * 1.22)
   const heights = d.rows.map((r) => {
@@ -291,11 +303,12 @@ export function toCanvas(d: Doc, o: OutOpts) {
   })
   const H = Math.max(40, heights.reduce((a, b) => a + b, 0) + lineH)
   const c = document.createElement('canvas')
-  c.width = dots
+  c.width = full
   c.height = H
   const g = c.getContext('2d')!
   g.fillStyle = '#fff'
-  g.fillRect(0, 0, dots, H)
+  g.fillRect(0, 0, full, H)
+  g.translate(offX, 0)
   g.fillStyle = '#000'
   g.textBaseline = 'middle'
   let y = 0
@@ -352,7 +365,7 @@ export function toCanvas(d: Doc, o: OutOpts) {
           img.data[k] = img.data[k + 1] = img.data[k + 2] = on ? 0 : 255
           img.data[k + 3] = 255
         }
-      g.putImageData(img, Math.round((dots - L.w) / 2), y + 4)
+      g.putImageData(img, offX + Math.round((dots - L.w) / 2), y + 4)
     }
     y += h
   })
@@ -404,6 +417,12 @@ export interface ReceiptTemplate {
   footer: string
   kotSize: 'normal' | 'large'
   kotPrices: boolean
+  /** Layout: blank characters on each side, blank lines above and below, and text sizes. */
+  padding?: number
+  topSpace?: number
+  bottomSpace?: number
+  nameSize?: 'normal' | 'large'
+  itemSize?: 'normal' | 'large'
 }
 export const defaultTemplate: ReceiptTemplate = {
   style: 'classic',
@@ -422,7 +441,24 @@ export const defaultTemplate: ReceiptTemplate = {
   header: '',
   footer: '',
   kotSize: 'large',
-  kotPrices: false
+  kotPrices: false,
+  padding: 0,
+  topSpace: 0,
+  bottomSpace: 1,
+  nameSize: 'large',
+  itemSize: 'normal'
+}
+
+/** A doc with the template's side padding; returns it with the width left for text. */
+function padded(cols: number, t: ReceiptTemplate) {
+  const pad = Math.max(0, Math.min(6, Math.round(t.padding ?? 0), Math.floor((cols - 24) / 2)))
+  const d = new Doc(cols - pad * 2)
+  d.pad = pad
+  for (let i = 0; i < Math.min(4, t.topSpace ?? 0); i++) d.gap()
+  return { d, cols: cols - pad * 2 }
+}
+const endSpace = (d: Doc, t: ReceiptTemplate) => {
+  for (let i = 0; i < Math.min(6, t.bottomSpace ?? 0); i++) d.gap()
 }
 
 export interface ReceiptOutlet { name: string; address?: string; phone?: string; gstin?: string; fssai?: string; footer?: string; gstRate?: number }
@@ -450,8 +486,10 @@ export interface ReceiptKot { no: number | string; station: string; /** Several 
 
 const money = (n: number) => n.toFixed(2)
 
-export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, cols: number, hasLogo: boolean) {
-  const d = new Doc(cols)
+export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, fullCols: number, hasLogo: boolean) {
+  const { d, cols } = padded(fullCols, t)
+  const bigName = (t.nameSize ?? 'large') === 'large'
+  const ih: 1 | 2 = t.itemSize === 'large' ? 2 : 1
   const when = new Date(b.at)
   const date = when.toLocaleDateString('en-IN')
   const time = when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
@@ -459,7 +497,7 @@ export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, co
   const title = b.draft ? 'PRE-BILL (NOT PAID)' : o.gstin ? 'TAX INVOICE' : 'BILL'
 
   if (t.logo && hasLogo) d.logo()
-  if (s === 'minimal' || s === 'compact') d.center(o.name || 'BiteChez', { bold: true, h: s === 'compact' ? 2 : 1 })
+  if (s === 'minimal' || s === 'compact' || !bigName) d.center(o.name || 'BiteChez', { bold: true, h: s === 'compact' && bigName ? 2 : 1 })
   else d.center(o.name || 'BiteChez', { bold: true, w: 2, h: 2 })
   if (t.header) d.center(t.header)
   if (s === 'compact') {
@@ -496,14 +534,14 @@ export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, co
   const rateW = t.rate && s !== 'minimal' && cols >= 40 ? 9 : 0
   const nameW = cols - amtW - qtyW - rateW
   if (s === 'minimal') {
-    for (const l of b.lines) d.pair(`${l.qty} x ${l.name}`, money(l.qty * l.price))
+    for (const l of b.lines) d.pair(`${l.qty} x ${l.name}`, money(l.qty * l.price), { h: ih })
   } else {
     d.cells([{ s: 'Item', w: nameW }, { s: 'Qty', w: qtyW, align: 'right' }, ...(rateW ? [{ s: 'Rate', w: rateW, align: 'right' as Align }] : []), { s: 'Amount', w: amtW, align: 'right' }], { bold: true })
     if (s === 'modern') d.rule('.')
     for (const l of b.lines) {
       const name = wrap(l.name, nameW - 1)
-      d.cells([{ s: name[0], w: nameW }, { s: String(l.qty), w: qtyW, align: 'right' }, ...(rateW ? [{ s: money(l.price), w: rateW, align: 'right' as Align }] : []), { s: money(l.qty * l.price), w: amtW, align: 'right' }])
-      for (const more of name.slice(1)) d.cells([{ s: ' ' + more, w: cols }])
+      d.cells([{ s: name[0], w: nameW }, { s: String(l.qty), w: qtyW, align: 'right' }, ...(rateW ? [{ s: money(l.price), w: rateW, align: 'right' as Align }] : []), { s: money(l.qty * l.price), w: amtW, align: 'right' }], { h: ih })
+      for (const more of name.slice(1)) d.cells([{ s: ' ' + more, w: cols }], { h: ih })
       if (!rateW && l.qty > 1 && (s === 'classic' || t.rate)) d.cells([{ s: `  @ ${money(l.price)}`, w: cols }])
     }
   }
@@ -527,11 +565,12 @@ export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, co
   if (qr) d.qr(qr)
   d.center(t.footer || o.footer || 'Thank you, visit again!', { bold: s === 'modern' })
   if (t.powered) d.center('Powered by BiteChez')
+  endSpace(d, t)
   return d
 }
 
-export function kotDoc(k: ReceiptKot, t: ReceiptTemplate, cols: number) {
-  const d = new Doc(cols)
+export function kotDoc(k: ReceiptKot, t: ReceiptTemplate, fullCols: number) {
+  const { d } = padded(fullCols, t)
   const big = t.kotSize === 'large'
   d.center(`KOT #${k.no}`, { bold: true, w: 2, h: 2 })
   d.center(k.station.toUpperCase(), { bold: true })
@@ -555,6 +594,7 @@ export function kotDoc(k: ReceiptKot, t: ReceiptTemplate, cols: number) {
   if (k.items.length > 1) d.rule().pair('Items', String(count), { bold: true })
   if (k.note) d.rule().text(`NOTE: ${k.note}`, { bold: true })
   d.rule()
+  endSpace(d, t)
   return d
 }
 

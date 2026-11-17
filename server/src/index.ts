@@ -16,6 +16,8 @@ import authRoutes from './routes/auth.js'
 import meRoutes from './routes/me.js'
 import syncRoutes from './routes/sync.js'
 import waRoutes from './routes/wa.js'
+import waFlowRoutes from './routes/waflows.js'
+import { startFlowJobs, stopFlowJobs } from './lib/flows.js'
 import billingRoutes from './routes/billing.js'
 import adminRoutes from './routes/admin.js'
 import mediaRoutes from './routes/media.js'
@@ -81,6 +83,7 @@ export async function buildApp() {
   await app.register(meRoutes)
   await app.register(syncRoutes)
   await app.register(waRoutes)
+  await app.register(waFlowRoutes)
   await app.register(billingRoutes)
   await app.register(adminRoutes)
   await app.register(mediaRoutes)
@@ -172,6 +175,7 @@ async function main() {
   await app.listen({ port: config.port, host: config.host })
   console.log(`[api] BiteChez API listening on ${config.port}`)
   startWaWorker()
+  startFlowJobs()
   void housekeeping().catch(() => {})
   const hk = setInterval(() => void housekeeping().catch((e) => console.error('[hk]', e.message)), 3600_000)
 
@@ -179,6 +183,7 @@ async function main() {
     console.log(`[api] ${sig}: shutting down`)
     clearInterval(hk)
     stopWaWorker()
+    stopFlowJobs()
     await app.close().catch(() => {})
     await pool.end().catch(() => {})
     redis.disconnect()

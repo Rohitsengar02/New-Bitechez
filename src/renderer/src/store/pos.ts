@@ -542,7 +542,14 @@ export const usePos = create<PosState>()(
     set((s) => {
       const open = s.draft.tableId ? s.orders.find((o) => o.status === 'open' && o.tableId === s.draft.tableId) : undefined
       const c = { customer: name || undefined, phone: phone || undefined }
-      return { draft: { ...s.draft, ...c }, orders: open ? s.orders.map((o) => (o.id === open.id ? { ...o, ...c } : o)) : s.orders }
+      // A guest with a valid mobile number is saved to Customers (or their name updated) straight from the counter.
+      let customers = s.customers
+      if (phone && /^[6-9]\d{9}$/.test(phone)) {
+        const ex = customers.find((x) => x.phone.replace(/\D/g, '').slice(-10) === phone)
+        if (!ex) customers = [...customers, { id: newId('c'), name: name || 'Guest', phone, segment: 'New', orders: 0, spend: 0, points: 0, lastVisit: new Date().toISOString(), favourite: '' }]
+        else if (name && ex.name !== name && (ex.name === 'Guest' || !ex.name)) customers = customers.map((x) => (x.id === ex.id ? { ...x, name } : x))
+      }
+      return { customers, draft: { ...s.draft, ...c }, orders: open ? s.orders.map((o) => (o.id === open.id ? { ...o, ...c } : o)) : s.orders }
     }),
   clearDraft: () => set((s) => ({ draft: emptyDraft(s.draft.channel) })),
   holdDraft: () => {

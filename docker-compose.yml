@@ -128,6 +128,8 @@ services:
       SESSION_DATA_PATH: /app/data/sessions
       BAILEYS_AUTH_DIR: /app/data/baileys
       SERVE_DASHBOARD: 'false'
+      # The owner's "hi" report menu needs the sender's number, which WhatsApp now often hides behind a private id.
+      RESOLVE_LID_TO_PHONE: 'true'
     volumes:
       - openwa-data:/app/data
 

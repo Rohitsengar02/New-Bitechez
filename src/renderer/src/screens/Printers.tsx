@@ -683,6 +683,14 @@ function TemplateEditor({ open, onClose }: { open: boolean; onClose: () => void 
             {tpl.qr && <Field label="QR code text or link" hint="Your UPI link, Google review link or menu link."><input className={inputCls} value={tpl.qrText} placeholder="upi://pay?pa=yourname@upi or https://g.page/r/…" onChange={(e) => set({ qrText: e.target.value })} /></Field>}
             <Field label="KOT item size" group>{seg([{ v: 'large', label: 'Large' }, { v: 'normal', label: 'Normal' }], tpl.kotSize, (v) => set({ kotSize: v as 'large' | 'normal' }))}</Field>
           </div>
+          <div className="text-xs font-semibold text-ink-500">Layout</div>
+          <div className="-mt-2.5 grid gap-2 sm:grid-cols-2">
+            <Field label="Padding at the sides" group hint="Blank characters on the left and right of every line.">{seg([{ v: 0, label: 'None' }, { v: 1, label: '1' }, { v: 2, label: '2' }, { v: 3, label: '3' }, { v: 4, label: '4' }], tpl.padding ?? 0, (v) => set({ padding: v }))}</Field>
+            <Field label="Shop name" group>{seg([{ v: 'large', label: 'Large' }, { v: 'normal', label: 'Normal' }], tpl.nameSize ?? 'large', (v) => set({ nameSize: v as 'large' | 'normal' }))}</Field>
+            <Field label="Space at the top" group>{seg([{ v: 0, label: 'None' }, { v: 1, label: '1 line' }, { v: 2, label: '2' }, { v: 3, label: '3' }], tpl.topSpace ?? 0, (v) => set({ topSpace: v }))}</Field>
+            <Field label="Space before the cut" group>{seg([{ v: 0, label: 'None' }, { v: 1, label: '1 line' }, { v: 3, label: '3' }, { v: 5, label: '5' }], tpl.bottomSpace ?? 1, (v) => set({ bottomSpace: v }))}</Field>
+            <Field label="Item text on the bill" group>{seg([{ v: 'normal', label: 'Normal' }, { v: 'large', label: 'Tall' }], tpl.itemSize ?? 'normal', (v) => set({ itemSize: v as 'normal' | 'large' }))}</Field>
+          </div>
         </div>
         <div className="min-w-0">
           <div className="mb-1.5 grid grid-cols-2 gap-2">

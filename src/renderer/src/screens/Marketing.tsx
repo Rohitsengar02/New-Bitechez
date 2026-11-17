@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { MessageCircle, Zap, Send, Gift, Ticket, Plus, Clock, CheckCheck, Megaphone, Wallet, Pencil, PlugZap } from 'lucide-react'
+import { MessageCircle, Zap, Send, Gift, Ticket, Plus, Clock, CheckCheck, Megaphone, Wallet, Pencil, PlugZap, BarChart3 } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { useOps, fillTemplate, type Automation, type Coupon } from '@/store/ops'
 import { Page, Segmented, StatCard, Badge, Button, Modal, Field, Toggle, inputCls, Empty, SectionTitle } from '@/components/ui'
@@ -8,8 +8,9 @@ import { inr, ago, cn } from '@/lib/format'
 import { useTab } from '@/lib/useTab'
 import { useAccount } from '@/store/account'
 import { WhatsAppConnect } from '@/components/Cloud'
+import { WaFlows, WaCampaigns, WaOutbox, WaReports } from '@/components/WaAutomation'
 
-type Tab = 'automations' | 'outbox' | 'campaigns' | 'cards' | 'coupons'
+type Tab = 'automations' | 'outbox' | 'campaigns' | 'reports' | 'cards' | 'coupons'
 const RATE = { Utility: 0.115, Marketing: 0.86 }
 
 export default function Marketing() {
@@ -29,12 +30,15 @@ export default function Marketing() {
   const wa = ops.integrations.find((i) => i.id === 'whatsapp')!
   const queued = ops.messages.filter((m) => m.status === 'queued').length
   const recipients = customers.filter((c) => seg === 'All' || c.segment === seg)
+  // Signed in to BiteChez cloud: automations, campaigns and reports run on the server.
+  const cloud = !!account
 
   return (
     <Page toolbar={<Segmented id="mk-tab" value={tab} onChange={setTab} options={[
         { value: 'automations', label: <><Zap size={14} /> Automations</> },
-        { value: 'outbox', label: 'Message outbox', count: ops.messages.length },
+        { value: 'outbox', label: 'Message outbox', ...(cloud ? {} : { count: ops.messages.length }) },
         { value: 'campaigns', label: <><Megaphone size={14} /> Campaigns</> },
+        ...(cloud ? [{ value: 'reports' as Tab, label: <><BarChart3 size={14} /> Reports</> }] : []),
         { value: 'cards', label: <><Gift size={14} /> Gift cards & wallets</> },
         { value: 'coupons', label: <><Ticket size={14} /> Coupons</> }
       ]} />} title="Marketing" subtitle="WhatsApp automations, campaigns, gift cards, wallets and coupons.">
@@ -46,16 +50,20 @@ export default function Marketing() {
           <Button size="sm" onClick={() => go('settings', 'integrations')}>Open settings</Button>
         </div>
       )}
-      <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {!cloud && <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Active automations" value={ops.automations.filter((a) => a.enabled).length} icon={<Zap size={20} />} />
         <StatCard index={1} label="Messages in outbox" value={queued} icon={<MessageCircle size={20} />} tone="blue" />
         <StatCard index={2} label="Gift card balance" value={ops.giftCards.reduce((a, x) => a + x.balance, 0)} format={(n) => inr(Math.round(n))} icon={<Gift size={20} />} tone="violet" />
         <StatCard index={3} label="Coupon uses" value={ops.coupons.reduce((a, x) => a + x.uses, 0)} icon={<Ticket size={20} />} tone="amber" />
-      </div>
+      </div>}
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-          {tab === 'automations' && (
+          {cloud && tab === 'automations' && <WaFlows />}
+          {cloud && tab === 'campaigns' && <WaCampaigns />}
+          {cloud && tab === 'outbox' && <WaOutbox />}
+          {cloud && tab === 'reports' && <WaReports />}
+          {!cloud && tab === 'automations' && (
             <div className="grid gap-3 md:grid-cols-2">
               {ops.automations.map((a, i) => (
                 <motion.div key={a.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className={cn('card p-4', !a.enabled && 'opacity-70')}>
@@ -74,7 +82,7 @@ export default function Marketing() {
             </div>
           )}
 
-          {tab === 'outbox' && (
+          {!cloud && tab === 'outbox' && (
             <div className="card overflow-hidden">
               {ops.messages.length === 0 && <Empty icon={<MessageCircle size={26} />} title="No messages yet" body="Settle a bill for a known customer, or run a campaign, and the messages appear here." />}
               {ops.messages.slice(0, 80).map((m) => (
@@ -90,7 +98,7 @@ export default function Marketing() {
             </div>
           )}
 
-          {tab === 'campaigns' && (
+          {!cloud && tab === 'campaigns' && (
             <div className="grid gap-4 xl:grid-cols-[400px_1fr]">
               <div className="card h-fit space-y-3 p-4">
                 <SectionTitle icon={<Megaphone size={18} />}>New campaign</SectionTitle>

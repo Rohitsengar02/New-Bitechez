@@ -8,6 +8,10 @@ import { HttpError } from './http.js'
 export type WaStatus = 'created' | 'initializing' | 'qr_ready' | 'authenticating' | 'ready' | 'disconnected' | 'action_required' | 'failed'
 export type WaSession = { id: string; name: string; status: WaStatus; phone: string | null; pushName: string | null; connectedAt: string | null }
 
+/** A photo, video, audio clip or document sent with a message: by public address, or inline (small generated PDFs). */
+export type WaMedia = { kind: 'image' | 'video' | 'audio' | 'document'; url?: string; base64?: string; mime?: string; name?: string; fileId?: string }
+export const WEBHOOK_EVENTS = ['session.status', 'session.authenticated', 'session.disconnected', 'message.ack', 'message.failed', 'message.received']
+
 export const openwaConfigured = () => !!(config.openwa.url && config.openwa.apiKey)
 
 async function call<T>(method: string, path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
@@ -44,7 +48,22 @@ export const openwa = {
   qr: (id: string) => call<{ qrCode: string | null; status: WaStatus }>('GET', `/sessions/${id}/qr`),
   logout: (id: string) => call<WaSession>('POST', `/sessions/${id}/logout`),
   remove: (id: string) => call<unknown>('DELETE', `/sessions/${id}`),
-  addWebhook: (id: string, url: string, secret: string) =>
-    call<{ id: string }>('POST', `/sessions/${id}/webhooks`, { url, secret, events: ['session.status', 'session.authenticated', 'session.disconnected', 'message.ack', 'message.failed'] }),
+  addWebhook: (id: string, url: string, secret: string) => call<{ id: string }>('POST', `/sessions/${id}/webhooks`, { url, secret, events: WEBHOOK_EVENTS }),
+  webhooks: (id: string) => call<{ id: string; url: string; events: string[] }[]>('GET', `/sessions/${id}/webhooks`),
+  updateWebhook: (id: string, hookId: string, events: string[]) => call<unknown>('PUT', `/sessions/${id}/webhooks/${hookId}`, { events }),
+  /** WhatsApp id like 1234@lid to a phone number, when WhatsApp hides the sender's number. */
+  phoneOf: (id: string, contactId: string) => call<{ phone: string | null }>('GET', `/sessions/${id}/contacts/${encodeURIComponent(contactId)}/phone`),
+  sendMedia: (id: string, phone10: string, m: WaMedia, caption: string) =>
+    call<{ messageId: string }>(
+      'POST',
+      `/sessions/${id}/messages/send-${m.kind}`,
+      {
+        chatId: `91${phone10}@c.us`,
+        ...(m.base64 ? { base64: m.base64, mimetype: m.mime } : { url: m.url, ...(m.mime ? { mimetype: m.mime } : {}) }),
+        ...(m.kind === 'document' || m.kind === 'video' ? { filename: (m.name || 'file').slice(0, 120) } : {}),
+        ...(caption && m.kind !== 'audio' ? { caption: caption.slice(0, 1024) } : {})
+      },
+      120_000
+    ),
   sendText: (id: string, phone10: string, text: string) => call<{ messageId: string }>('POST', `/sessions/${id}/messages/send-text`, { chatId: `91${phone10}@c.us`, text }, 45_000)
 }

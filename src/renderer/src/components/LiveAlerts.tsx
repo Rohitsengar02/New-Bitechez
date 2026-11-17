@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ShoppingBag, ChefHat, ConciergeBell, X, ArrowRight, Bike, QrCode } from 'lucide-react'
 import { usePos, type Order, type Kot, type ScreenId } from '@/store/pos'
-import { useOps } from '@/store/ops'
+import { playAlert } from '@/lib/sound'
 import { cn } from '@/lib/format'
 import { spring } from './ui'
 
@@ -11,30 +11,6 @@ import { spring } from './ui'
 type Alert = { id: number; kind: 'order' | 'kot' | 'request'; title: string; body: string; meta?: string; go: ScreenId; cta: string; icon: 'order' | 'online' | 'qr' | 'kot' | 'request' }
 const LIFE = 8000
 let seq = 0
-
-function chime(kind: Alert['kind']) {
-  try {
-    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    const ctx = new AC()
-    const notes = kind === 'request' ? [880, 1175] : kind === 'order' ? [659, 880, 1047] : [740, 988]
-    notes.forEach((f, i) => {
-      const o = ctx.createOscillator()
-      const g = ctx.createGain()
-      o.type = 'sine'
-      o.frequency.value = f
-      const t = ctx.currentTime + i * 0.12
-      g.gain.setValueAtTime(0, t)
-      g.gain.linearRampToValueAtTime(0.12, t + 0.02)
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35)
-      o.connect(g).connect(ctx.destination)
-      o.start(t)
-      o.stop(t + 0.4)
-    })
-    setTimeout(() => ctx.close(), 1200)
-  } catch {
-    /* no audio */
-  }
-}
 
 const items = (ks: Kot[]) => ks.reduce((a, k) => a + k.items.reduce((b, i) => b + i.qty, 0), 0)
 const where = (o?: Order, k?: Kot) => (o?.tableId ? `Table ${o.tableId}` : k?.label ?? (o ? `${o.channel} #${o.no}` : ''))
@@ -53,7 +29,7 @@ export function LiveAlerts() {
       const id = ++seq
       setList((l) => [...l.slice(-3), { ...a, id }])
       timers.current.set(id, setTimeout(() => dismiss(id), LIFE))
-      if (useOps.getState().prefs.sound) chime(a.kind)
+      playAlert()
     }
     const s0 = usePos.getState()
     const seenO = new Set(s0.orders.map((o) => o.id))

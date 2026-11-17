@@ -421,6 +421,8 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         {onClose && <button onClick={onClose} className="grid size-9 place-items-center rounded-xl text-ink-500 hover:bg-ink-100"><X size={18} /></button>}
       </div>
 
+      <CartCustomer name={draft.customer ?? existing?.customer ?? ''} phone={draft.phone ?? existing?.phone ?? ''} />
+
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-2">
         {nothing ? (
           <Empty icon={<UtensilsCrossed size={26} />} title="Cart is empty" body="Tap an item, or type a short code like BC and press Enter." />
@@ -550,6 +552,50 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
           ))}
         </div>
       </Modal>
+    </div>
+  )
+}
+
+/** Mobile and name right in the cart. A known number fills in the name; a new one is saved to Customers. */
+function CartCustomer({ name: n0, phone: p0 }: { name: string; phone: string }) {
+  const customers = usePos((s) => s.customers)
+  const [phone, setPhone] = useState(p0)
+  const [name, setName] = useState(n0)
+  useEffect(() => setPhone(p0), [p0])
+  useEffect(() => setName(n0), [n0])
+  const valid = /^[6-9]\d{9}$/.test(phone)
+  const known = valid ? customers.find((c) => c.phone.replace(/\D/g, '').slice(-10) === phone) : undefined
+  const save = (n = name, p = phone) => {
+    if (p && !/^[6-9]\d{9}$/.test(p)) return
+    if (n.trim() === n0 && p === p0) return
+    usePos.getState().setCustomer(n.trim(), p)
+  }
+  return (
+    <div className="flex gap-2 border-b border-ink-100 px-3 py-2">
+      <div className="relative w-[44%] shrink-0">
+        <Smartphone size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-400" />
+        <input
+          inputMode="numeric"
+          aria-label="Customer mobile"
+          value={phone}
+          placeholder="Mobile"
+          onChange={(e) => {
+            const p = e.target.value.replace(/\D/g, '').slice(-10)
+            setPhone(p)
+            const k = /^[6-9]\d{9}$/.test(p) ? customers.find((c) => c.phone.replace(/\D/g, '').slice(-10) === p) : undefined
+            if (k && !name) (setName(k.name), save(k.name, p))
+            else if (/^[6-9]\d{9}$/.test(p)) save(name, p)
+            else if (!p) save(name, '')
+          }}
+          onBlur={() => save()}
+          className={cn(inputCls, 'h-9 pl-8 text-[13px]', phone && !valid && 'ring-rose-300 focus:ring-rose-400')}
+        />
+      </div>
+      <div className="relative min-w-0 flex-1">
+        <UserRound size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-400" />
+        <input aria-label="Customer name" value={name} placeholder={known ? known.name : 'Customer name'} onChange={(e) => setName(e.target.value)} onBlur={() => save()} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} className={cn(inputCls, 'h-9 pl-8 text-[13px]')} />
+        {known && <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-brand-50 px-1.5 text-[10px] font-bold text-brand-700">{known.orders ? `${known.orders} visits` : 'Saved'}</span>}
+      </div>
     </div>
   )
 }

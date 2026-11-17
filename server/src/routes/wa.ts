@@ -8,6 +8,8 @@ import { hmac, safeEqual } from '../lib/security.js'
 import { waQuota, restaurantGate, planById, audit } from '../lib/platform.js'
 import { connectWa, refreshWa, waQr, disconnectWa, enqueueWa, setWaStatus } from '../lib/wa.js'
 import { openwaConfigured } from '../lib/openwa.js'
+import { handleInbound } from '../lib/flows.js'
+import { PLATFORM } from '../lib/wa.js'
 
 export default async function waRoutes(app: FastifyInstance) {
   /** Status, linked number and this month's message usage. */
@@ -84,7 +86,7 @@ export default async function waRoutes(app: FastifyInstance) {
   })
 
   /** Events from OpenWA, signed with OPENWA_WEBHOOK_SECRET. */
-  app.post('/api/wa/webhook', async (req) => {
+  app.post('/api/wa/webhook', { bodyLimit: 12 * 1024 * 1024 }, async (req) => {
     const sig = String(req.headers['x-openwa-signature'] ?? '')
     const raw = (req as unknown as { rawBody?: string }).rawBody ?? ''
     if (!config.openwa.webhookSecret || !safeEqual(sig, `sha256=${hmac(config.openwa.webhookSecret, raw)}`)) throw unauthorized('Bad signature')
@@ -96,6 +98,8 @@ export default async function waRoutes(app: FastifyInstance) {
       if (status) await setWaStatus(row.owner_key, status, (e.data?.phone as string) ?? null, (e.data?.pushName as string) ?? null)
       if (status === 'ready' || e.event === 'session.authenticated') void refreshWa(row.owner_key)
     }
+    if (e.event === 'message.received' && row.owner_key !== PLATFORM && e.sessionId)
+      void handleInbound(row.owner_key, e.sessionId, e.data as Parameters<typeof handleInbound>[2]).catch((err) => req.log.warn(err))
     if (e.event === 'message.failed' && e.data?.messageId) await q("UPDATE wa_messages SET status = 'failed', error = $2 WHERE openwa_msg_id = $1", [e.data.messageId, String(e.data.error ?? 'Failed')])
     return { ok: true }
   })

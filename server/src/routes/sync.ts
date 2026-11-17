@@ -5,6 +5,7 @@ import { parse, forbidden, notFound, bad } from '../lib/http.js'
 import { requireUser } from '../lib/auth.js'
 import { assertRestaurantActive } from '../lib/platform.js'
 import { recordBills } from './loyalty.js'
+import { onSync, bustOutlet } from '../lib/flows.js'
 import { allow } from '../redis.js'
 
 /** Keeps the device list for the Security Center fresh, and refuses devices the admin blocked. */
@@ -70,6 +71,10 @@ export default async function syncRoutes(app: FastifyInstance) {
     // Paid bills with a guest's phone: copy them for the guest and add their points and stamps.
     const bills = b.changes.filter((x) => x.store === 'pos' && x.coll === 'orders' && !x.deleted)
     if (bills.length) await recordBills(user.restaurantId, outletId, bills.map((x) => ({ id: x.id, data: x.data }))).catch((e) => req.log.error(e))
+    // WhatsApp automations: order received, ready, served, bill PDF. Runs after the reply so the counter never waits.
+    if (b.changes.some((x) => x.store === 'ops' && x.coll === 'outlet')) bustOutlet(outletId)
+    const changes = b.changes
+    setImmediate(() => void onSync(user.restaurantId, outletId, changes).catch((e) => req.log.error(e)))
     return { rev: Math.max(...rows.map((r) => r.rev)), applied: rows.length }
   })
 
