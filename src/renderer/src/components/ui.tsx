@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { animate, AnimatePresence, motion, useMotionValue, useTransform, type HTMLMotionProps } from 'motion/react'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/format'
 
@@ -116,15 +116,25 @@ export function Segmented<T extends string>({
   className?: string
   size?: 'sm' | 'md'
 }) {
+  // On a narrow screen the tabs scroll sideways like a carousel, and the chosen one slides into view.
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = box.current
+    const btn = el?.querySelector<HTMLElement>('[data-active="true"]')
+    if (!el || !btn || el.scrollWidth <= el.clientWidth) return
+    const left = btn.offsetLeft - (el.clientWidth - btn.offsetWidth) / 2
+    el.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
+  }, [value])
   return (
-    <div className={cn('no-scrollbar inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-ink-100/70 p-1', className)}>
+    <div ref={box} className={cn('no-scrollbar inline-flex max-w-full snap-x snap-mandatory scroll-px-1 gap-1 overflow-x-auto overscroll-x-contain rounded-xl bg-ink-100/70 p-1', className)}>
       {options.map((o) => {
         const active = o.value === value
         return (
           <button
             key={o.value}
+            data-active={active}
             onClick={() => onChange(o.value)}
-            className={cn('relative shrink-0 rounded-lg font-semibold transition-colors', size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-[13px]', active ? 'text-ink-900' : 'text-ink-500 hover:text-ink-800')}
+            className={cn('relative shrink-0 snap-start rounded-lg font-semibold transition-colors', size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-[13px]', active ? 'text-ink-900' : 'text-ink-500 hover:text-ink-800')}
           >
             {active && <motion.span layoutId={`seg-${id}`} transition={spring} className="absolute inset-0 rounded-lg bg-white shadow-sm ring-1 ring-ink-100" />}
             <span className="relative flex items-center gap-1.5">
@@ -312,7 +322,7 @@ export function Page({ title, actions, toolbar, children, className }: { title: 
       <h1 className="sr-only">{title}</h1>
       {(toolbar || actions) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          {toolbar && <div className="flex min-w-0 flex-wrap items-center gap-2">{toolbar}</div>}
+          {toolbar && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{toolbar}</div>}
           {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}

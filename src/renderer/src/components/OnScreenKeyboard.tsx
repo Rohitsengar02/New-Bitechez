@@ -487,7 +487,7 @@ export function OnScreenKeyboard() {
           onPointerDown={(e) => e.preventDefault()}
           onMouseDown={(e) => e.preventDefault()}
           onClick={openFromHandle}
-          className="fixed bottom-[calc(var(--bb-h)+0.35rem)] left-1/2 z-[45] flex h-8 items-center gap-1 rounded-full bg-white/95 px-3.5 text-ink-600 shadow-[0_4px_16px_rgba(0,0,0,0.14)] ring-1 ring-ink-200 backdrop-blur hover:text-brand-600 lg:bottom-0 lg:h-7 lg:rounded-b-none lg:rounded-t-xl lg:pb-0.5 lg:shadow-[0_-4px_14px_rgba(0,0,0,0.08)]"
+          className="fixed bottom-[calc(var(--bb-h)+0.35rem)] left-1/2 z-[35] flex h-8 items-center gap-1 rounded-full bg-white/95 px-3.5 text-ink-600 shadow-[0_4px_16px_rgba(0,0,0,0.14)] ring-1 ring-ink-200 backdrop-blur hover:text-brand-600 lg:bottom-0 lg:h-7 lg:rounded-b-none lg:rounded-t-xl lg:pb-0.5 lg:shadow-[0_-4px_14px_rgba(0,0,0,0.08)]"
         >
           <ChevronUp size={18} strokeWidth={2.5} />
           <KeyboardIcon size={15} />

@@ -15,6 +15,8 @@ export function useMedia(query: string) {
   useEffect(() => {
     const m = window.matchMedia(query)
     const on = () => setMatch(m.matches)
+    // Screens are kept rendered while hidden; re-check on show in case the window changed meanwhile.
+    on()
     m.addEventListener('change', on)
     return () => m.removeEventListener('change', on)
   }, [query])
