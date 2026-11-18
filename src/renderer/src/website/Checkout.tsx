@@ -4,7 +4,7 @@ import { Minus, Plus, Bike, Store, ShieldCheck, Loader2, AlertCircle, ShoppingBa
 import { runCheckout, type Checkout as GwCheckout } from '@/lib/gatewayCheckout'
 import { type SiteData, inr } from './types'
 import { useCart, cartTotals, linePrice, siteApi, rememberOrder, SiteError } from './cart'
-import { Sheet, Dish } from './SiteView'
+import { Sheet, Dish } from './blocks'
 
 // Cart and checkout on a restaurant website. Online payment only: there is no cash on delivery.
 

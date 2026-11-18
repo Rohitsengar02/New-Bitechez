@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, type RefObject, type ElementType, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useEffect, type RefObject, type ElementType, type ReactNode } from 'react'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import Lenis from 'lenis'
@@ -37,10 +37,10 @@ export function Words({ text, as: Tag = 'span', className, style }: { text: stri
   return (
     <Tag className={className} style={style} data-a="words" aria-label={text}>
       {words.map((w, i) => (
-        <span key={i} aria-hidden className="bz-w">
-          <span>{w}</span>
-          {i < words.length - 1 ? ' ' : ''}
-        </span>
+        <Fragment key={i}>
+          <span aria-hidden className="bz-w"><span>{w}</span></span>
+          {i < words.length - 1 ? ' ' : null}
+        </Fragment>
       ))}
     </Tag>
   )

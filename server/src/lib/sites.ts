@@ -33,16 +33,16 @@ const Slide = z.object({ word: text(14), title: text(80), text: text(240), image
 export const SiteConfig = z.object({
   template: z.enum(TEMPLATES).default('classic'),
   home: z.object({
-    hero: z.object({ kicker: text(60), title: text(90), text: text(260), image: url, badge: text(30), cta: text(30), cta2: z.enum(['call', 'menu', 'contact', 'none']).default('call'), search: z.boolean().default(true), slides: z.array(Slide).max(6).default([]) }).default({} as never),
-    blocks: z.object(Object.fromEntries(HOME_BLOCKS.map((k) => [k, Block.default({} as never)])) as Record<(typeof HOME_BLOCKS)[number], z.ZodDefault<typeof Block>>).default({} as never),
+    hero: z.object({ kicker: text(60), title: text(90), text: text(260), image: url, badge: text(30), cta: text(30), cta2: z.enum(['call', 'menu', 'contact', 'none']).default('call'), search: z.boolean().default(true), slides: z.array(Slide).max(6).default([]) }).prefault({}),
+    blocks: z.object(Object.fromEntries(HOME_BLOCKS.map((k) => [k, Block.prefault({})])) as Record<(typeof HOME_BLOCKS)[number], z.ZodPrefault<typeof Block>>).prefault({}),
     order: z.array(z.enum(HOME_BLOCKS)).max(HOME_BLOCKS.length).default([...HOME_BLOCKS]),
     featured: z.array(z.string().max(64)).max(12).default([]),
     highlights: z.array(z.object({ icon: z.enum(ICONS).default('star'), title: text(40), text: text(90) })).max(4).default([]),
     stats: z.array(z.object({ value: text(12), label: text(40) })).max(4).default([]),
-    cta: z.object({ title: text(90), text: text(200), button: text(30) }).default({} as never)
-  }).default({} as never),
-  pages: z.object({ reviews: z.boolean().default(true), contact: z.boolean().default(true) }).default({} as never),
-  motion: z.object({ level: z.enum(['off', 'subtle', 'rich']).default('rich'), smooth: z.boolean().default(true) }).default({} as never),
+    cta: z.object({ title: text(90), text: text(200), button: text(30) }).prefault({})
+  }).prefault({}),
+  pages: z.object({ reviews: z.boolean().default(true), contact: z.boolean().default(true) }).prefault({}),
+  motion: z.object({ level: z.enum(['off', 'subtle', 'rich']).default('rich'), smooth: z.boolean().default(true) }).prefault({}),
   name: text(80),
   tagline: text(160),
   about: text(2000),
@@ -62,12 +62,12 @@ export const SiteConfig = z.object({
     hero: z.enum(['image', 'split', 'minimal']).default('image'),
     buttons: z.enum(['solid', 'pill', 'outline']).default('pill'),
     menuLayout: z.enum(['grid', 'list']).default('grid')
-  }).default({} as never),
-  sections: z.object(Object.fromEntries(SECTION_KEYS.map((k) => [k, z.boolean().default(true)])) as Record<(typeof SECTION_KEYS)[number], z.ZodDefault<z.ZodBoolean>>).default({} as never),
+  }).prefault({}),
+  sections: z.object(Object.fromEntries(SECTION_KEYS.map((k) => [k, z.boolean().default(true)])) as Record<(typeof SECTION_KEYS)[number], z.ZodDefault<z.ZodBoolean>>).prefault({}),
   order: z.array(z.enum(SECTION_KEYS)).max(SECTION_KEYS.length).default([...SECTION_KEYS]),
-  announcement: z.object({ active: z.boolean().default(false), text: text(160) }).default({} as never),
+  announcement: z.object({ active: z.boolean().default(false), text: text(160) }).prefault({}),
   offers: z.array(z.object({ title: z.string().max(60), text: text(160), code: text(24), image: url, color: hexOr, cta: text(30) })).max(6).default([]),
-  contact: z.object({ phone: text(20), whatsapp: text(20), email: text(120), address: text(300), instagram: url, facebook: url, youtube: url, mapsUrl: url }).default({} as never),
+  contact: z.object({ phone: text(20), whatsapp: text(20), email: text(120), address: text(300), instagram: url, facebook: url, youtube: url, mapsUrl: url }).prefault({}),
   hours: z.array(Day).length(7).optional(),
   ordering: z.object({
     enabled: z.boolean().default(true),
@@ -78,9 +78,9 @@ export const SiteConfig = z.object({
     freeDeliveryAbove: z.number().int().min(0).max(100000).default(0),
     prepMins: z.number().int().min(5).max(180).default(30),
     area: text(200)
-  }).default({} as never),
-  seo: z.object({ title: text(70), description: text(170) }).default({} as never),
-  reviews: z.object({ show: z.boolean().default(true) }).default({} as never)
+  }).prefault({}),
+  seo: z.object({ title: text(70), description: text(170) }).prefault({}),
+  reviews: z.object({ show: z.boolean().default(true) }).prefault({})
 })
 export type SiteConfig = z.infer<typeof SiteConfig>
 export const defaultConfig = (): SiteConfig => SiteConfig.parse({})

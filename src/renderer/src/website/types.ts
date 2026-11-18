@@ -142,7 +142,7 @@ export function normalizeConfig(c: SiteConfig): SiteConfig {
     },
     pages: { ...d.pages, ...(c.pages ?? {}) },
     motion: { ...d.motion, ...(c.motion ?? {}) },
-    offers: (c.offers ?? []).map((o) => ({ image: '', color: '', cta: '', ...o }))
+    offers: (c.offers ?? []).map((o) => ({ ...o, image: o.image ?? '', color: o.color ?? '', cta: o.cta ?? '' }))
   }
 }
 
