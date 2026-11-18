@@ -2,10 +2,12 @@ import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MotionConfig } from 'motion/react'
 import './styles.css'
-import { isApp } from '@/lib/platform'
+import { isApp, isLite } from '@/lib/platform'
 import { useAccount, useAccountReady } from '@/store/account'
 import { goTo } from '@/lib/route'
 import { MaintenanceGate } from '@/components/ControlCenter'
+
+if (isLite) document.documentElement.classList.add('lite')
 
 const App = lazy(() => import('./App'))
 const QrApp = lazy(() => import('./qr/QrApp'))
@@ -67,7 +69,7 @@ function Root() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion={isLite ? 'always' : 'user'}>
       <Suspense fallback={<Splash />}>
         <Root />
       </Suspense>

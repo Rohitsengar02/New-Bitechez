@@ -42,7 +42,7 @@
     </script>
     <style>
       .no-boot #boot { display: none }
-      #boot { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #fbfaf5; overflow: hidden; font-family: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif; color: #141a18 }
+      #boot { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9999; display: grid; place-items: center; background: #fbfaf5; overflow: hidden; font-family: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif; color: #141a18 }
       #boot .glow { position: absolute; border-radius: 9999px; filter: blur(70px); pointer-events: none }
       #boot .g1 { width: 46vmax; height: 46vmax; left: -12vmax; top: -16vmax; background: rgb(49 209 127 / 0.16) }
       #boot .g2 { width: 38vmax; height: 38vmax; right: -12vmax; bottom: -14vmax; background: rgb(255 176 46 / 0.14) }
@@ -165,6 +165,33 @@
       })()
     </script>
     <div id="root"></div>
+    <script>
+      // Safety net for very old browsers and Android WebViews: if the app has drawn nothing 15 s after
+      // loading, explain what to update instead of leaving a blank screen. Plain ES5 on purpose.
+      ;(function () {
+        var errs = []
+        window.addEventListener('error', function (e) { errs.push(String((e && e.message) || 'Script error')) })
+        window.addEventListener('unhandledrejection', function (e) { errs.push(String((e && e.reason && e.reason.message) || e.reason || 'Promise error')) })
+        setTimeout(function () {
+          var root = document.getElementById('root')
+          if (!root || root.childElementCount) return
+          var m = /Chrome\/(\d+)/.exec(navigator.userAgent)
+          var box = document.createElement('div')
+          box.setAttribute('style', 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:10000;background:#fbfaf5;color:#141a18;font:15px/1.55 sans-serif;padding:32px 20px;overflow:auto')
+          var w = document.createElement('div')
+          w.setAttribute('style', 'max-width:560px;margin:0 auto')
+          function add(tag, text, style) { var n = document.createElement(tag); n.textContent = text; if (style) n.setAttribute('style', style); w.appendChild(n); return n }
+          add('h1', 'BiteChez could not start on this device', 'font-size:22px;margin:0 0 12px')
+          add('p', 'This browser' + (m ? ' (Chrome ' + m[1] + ')' : '') + ' is too old for BiteChez. Update Google Chrome and Android System WebView from the Play Store or your device’s app store, then open BiteChez again.')
+          if (errs.length) add('p', 'Details: ' + errs.slice(0, 3).join(' | '), 'font-size:12px;color:#66746f;word-break:break-word')
+          add('p', navigator.userAgent, 'font-size:11px;color:#8a9691;word-break:break-word')
+          var b = add('button', 'Try again', 'margin-top:12px;padding:12px 20px;border:0;border-radius:12px;background:#0fb866;color:#fff;font-weight:700;font-size:15px')
+          b.onclick = function () { location.reload() }
+          box.appendChild(w)
+          document.body.appendChild(box)
+        }, 15000)
+      })()
+    </script>
     <noscript>
       <main style="max-width:760px;margin:40px auto;padding:0 16px;font-family:system-ui,sans-serif;line-height:1.6;color:#141a18">
         <h1>BiteChez: restaurant POS and billing software for India</h1>
