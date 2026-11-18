@@ -1,7 +1,7 @@
 {
   "name": "bitechez-pos",
   "productName": "BiteChez POS",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "BiteChez: offline-first restaurant POS",
   "private": true,
   "main": "./out/main/index.js",
