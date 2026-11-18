@@ -65,6 +65,29 @@ export const isNative = !!(window as unknown as { Capacitor?: { isNativePlatform
 export const isApp = isDesktop || isNative
 export const desktop: DesktopBridge | undefined = bridge?.desktop
 
+/** Major Chrome / WebView version, 0 when not Chromium. */
+export const chromeMajor = Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0)
+
+/**
+ * Low-power mode for budget POS terminals (2 GB Android boxes such as the Sunmi D2mini, old WebViews):
+ * screens are built when first opened instead of all at start-up, blur and decorative motion are off.
+ * Force it with localStorage 'bitechez-lite' = '1' (on) or '0' (off).
+ */
+export const isLite = (() => {
+  if (isDesktop) return false
+  let forced: string | null = null
+  try {
+    forced = localStorage.getItem('bitechez-lite')
+  } catch {
+    /* storage blocked */
+  }
+  if (forced === '1') return true
+  if (forced === '0') return false
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+  const android = /Android/i.test(navigator.userAgent)
+  return (mem !== undefined && mem <= 2) || (android && chromeMajor > 0 && chromeMajor < 110)
+})()
+
 const safe = <T>(fn: () => T, fallback: T): T => {
   try {
     return fn()

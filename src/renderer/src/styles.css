@@ -130,6 +130,9 @@
 /* 'backwards', not 'both': a lasting transform would trap the screen's sliders under the phone bottom bar. */
 .screen-in { animation: screen-in 0.14s cubic-bezier(0.22, 1, 0.36, 1) backwards }
 @media (prefers-reduced-motion: reduce) { .screen-in { animation: none } }
+/* Low-power mode (see isLite): blur is the most expensive effect on budget Android GPUs. */
+.lite *, .lite *::before, .lite *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important }
+.lite .screen-in { animation: none }
 @keyframes marquee { from { transform: translateX(0) } to { transform: translateX(-50%) } }
 
 :root {

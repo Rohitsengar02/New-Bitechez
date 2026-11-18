@@ -1,6 +1,7 @@
 import { Resolver } from 'node:dns/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { q, one } from '../db.js'
 import { cached, bust, redis } from '../redis.js'
@@ -503,9 +504,13 @@ export function renderSiteHtml(b: (SiteBundle & { canonical?: string }) | null, 
   return html.replace(/<title>[\s\S]*?<\/title>/, '').replace('</head>', `    ${head}\n  </head>`)
 }
 
-export const SITE_CSP = [
+/** CSP hashes for the inline scripts in a built page (the old-browser loader scripts Vite adds). */
+export const inlineScriptHashes = (html: string) =>
+  [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)
+
+export const siteCsp = () => [
   "default-src 'self'",
-  "script-src 'self' https://*.cashfree.com https://*.razorpay.com",
+  `script-src 'self' ${inlineScriptHashes(loadShell()).join(' ')} https://*.cashfree.com https://*.razorpay.com`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com https://*.razorpay.com https://*.cashfree.com",
