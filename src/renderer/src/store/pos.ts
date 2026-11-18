@@ -58,6 +58,7 @@ export type ScreenId =
   | 'media'
   | 'keyboard'
   | 'contact'
+  | 'website'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
 export type PayMode = 'Cash' | 'UPI' | 'Card' | 'Online'
@@ -851,10 +852,10 @@ export const usePos = create<PosState>()(
       const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '')
       const lines: Line[] = e.lines.slice(0, 100).map((q) => {
         const m = s.menu.find((x) => (q.itemId && x.id === q.itemId) || norm(x.name) === norm(q.name))
-        return { key: newId('l'), itemId: m?.id ?? `ext_${norm(q.name).slice(0, 30)}`, name: m?.name ?? q.name, addOns: [], unitPrice: Math.max(0, Math.round(q.price)), qty: Math.max(1, Math.floor(q.qty)), veg: m?.veg ?? true, note: q.note?.slice(0, 120), sentQty: Math.max(1, Math.floor(q.qty)) }
+        return { key: newId('l'), itemId: m?.id ?? `ext_${norm(q.name).slice(0, 30)}`, name: m?.name ?? q.name, variant: m && q.variant ? q.variant : undefined, addOns: [], unitPrice: Math.max(0, Math.round(q.price)), qty: Math.max(1, Math.floor(q.qty)), veg: m?.veg ?? true, note: q.note?.slice(0, 120), sentQty: Math.max(1, Math.floor(q.qty)) }
       })
       if (!lines.length) return
-      const channel: Channel = e.channel === 'Swiggy' || e.channel === 'Zomato' ? e.channel : 'Delivery'
+      const channel: Channel = e.channel === 'Swiggy' || e.channel === 'Zomato' || e.channel === 'Takeaway' ? e.channel : 'Delivery'
       let nextNo = s.nextNo
       const order: Order = {
         id: newId('o'), no: nextNo++, channel, guests: 1, lines, status: 'open', discountPct: 0, customer: e.name || e.platformName, phone: e.phone || undefined, createdAt: Date.now(), staff: e.platformName,
@@ -871,6 +872,8 @@ export const usePos = create<PosState>()(
       const kots: Kot[] = [...oneKot(byStation, lines)].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order.id, label, channel, station, items: ls.map((l) => ({ name: l.name, qty: l.qty, note: l.note, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now() }))
       set({ orders: [...s.orders, order], kots: [...s.kots, ...kots], nextNo, nextKot })
       queueSync('online.order', { platform: e.platform, extId: e.extId, orderId: order.id })
+      // Website orders are paid online before they arrive: close the bill as Online once it matches.
+      if (e.paid && e.paid.amount >= totals(lines, 0).total) get().settleOrder(order.id, 'Online')
       get().refreshSync()
       get().log('Online order', `${e.platformName} ${e.extId} · ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}`, e.platformName)
       // The live alert in the corner announces this (components/LiveAlerts.tsx).

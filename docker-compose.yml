@@ -56,6 +56,9 @@ services:
       R2_ENDPOINT: ${R2_ENDPOINT:-}
       R2_BUCKET_NAME: ${R2_BUCKET_NAME:-}
       R2_PUBLIC_DOMAIN: ${R2_PUBLIC_DOMAIN:-}
+      # Restaurant websites. Both are optional: the IP is detected from DOMAIN and the Google key can be set in Admin > Websites.
+      SITES_IP: ${SITES_IP:-}
+      GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

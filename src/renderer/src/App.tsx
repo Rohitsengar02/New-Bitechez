@@ -32,6 +32,7 @@ const Settings = lazy(() => import('@/screens/Settings'))
 const Ai = lazy(() => import('@/screens/Ai'))
 const KeyboardSettings = lazy(() => import('@/screens/KeyboardSettings'))
 const ContactScreen = lazy(() => import('@/screens/Contact'))
+const Website = lazy(() => import('@/screens/Website'))
 import { ApprovalModal, PrintArea, AutoPrint } from '@/components/Global'
 import { LiveAlerts } from '@/components/LiveAlerts'
 import { ControlBanner, UpdatePopup } from '@/components/ControlCenter'
@@ -73,7 +74,8 @@ const screens: Record<ScreenId, ComponentType> = {
   games: Games,
   supplies: Supplies,
   media: Media,
-  channels: Channels
+  channels: Channels,
+  website: Website
 }
 
 if (typeof window !== 'undefined') (window as unknown as { __go: (s: ScreenId) => void }).__go = (s) => usePos.getState().go(s)

@@ -8,6 +8,7 @@ export default defineConfig({
   root: resolve('src/renderer'),
   resolve: { alias: { '@': resolve('src/renderer/src') } },
   plugins: [react(), tailwindcss()],
-  build: { outDir: resolve('out/web'), emptyOutDir: true },
+  // site.html is the restaurant website page (served for <slug>.bitechez.com and restaurants' own domains).
+  build: { outDir: resolve('out/web'), emptyOutDir: true, rollupOptions: { input: { main: resolve('src/renderer/index.html'), site: resolve('src/renderer/site.html') } } },
   server: { port: 5173, host: true }
 })

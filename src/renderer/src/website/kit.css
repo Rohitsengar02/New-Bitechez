@@ -1,0 +1,140 @@
+/* Restaurant website building blocks. Every colour and font comes from the theme variables set on .bz-root.
+   They sit in Tailwind's components layer so utilities (h-10, px-4…) can still adjust them. The order line
+   comes first because this file can load before Tailwind's own CSS. */
+@layer theme, base, components, utilities;
+
+@layer components {
+
+.bz-root {
+  background: var(--bz-bg);
+  color: var(--bz-fg);
+  font-family: var(--bz-fb);
+  -webkit-font-smoothing: antialiased;
+  container-type: inline-size;
+  line-height: 1.5;
+}
+.bz-root *::selection {
+  background: var(--bz-p);
+  color: var(--bz-p-fg);
+}
+.bz-h {
+  font-family: var(--bz-fh);
+  letter-spacing: -0.01em;
+  line-height: 1.08;
+}
+.bz-muted { color: var(--bz-muted); }
+.bz-faint { color: var(--bz-faint); }
+.bz-line { border-color: var(--bz-line); }
+.bz-card {
+  background: var(--bz-card);
+  border: 1px solid var(--bz-line);
+  border-radius: var(--bz-r);
+}
+.bz-soft { background: var(--bz-soft); }
+.bz-r { border-radius: var(--bz-r); }
+.bz-r-sm { border-radius: var(--bz-r-sm); }
+
+.bz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.9rem;
+  padding: 0 1.35rem;
+  border-radius: var(--bz-btn-r);
+  font-weight: 650;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s, background 0.2s, opacity 0.2s;
+  cursor: pointer;
+  user-select: none;
+}
+.bz-btn:active { transform: scale(0.97); }
+.bz-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.bz-btn-p {
+  background: var(--bz-p);
+  color: var(--bz-p-fg);
+  box-shadow: 0 10px 24px -12px var(--bz-p);
+}
+.bz-btn-p:hover:not(:disabled) { box-shadow: 0 14px 30px -12px var(--bz-p); transform: translateY(-1px); }
+.bz-btn-a { background: var(--bz-a); color: var(--bz-a-fg); }
+.bz-btn-o {
+  background: transparent;
+  color: var(--bz-fg);
+  box-shadow: inset 0 0 0 1.5px var(--bz-line);
+}
+.bz-btn-o:hover { box-shadow: inset 0 0 0 1.5px var(--bz-p); }
+.bz-btn-glass {
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.35);
+  backdrop-filter: blur(8px);
+}
+.bz-outline .bz-btn-p {
+  background: transparent;
+  color: var(--bz-p);
+  box-shadow: inset 0 0 0 2px var(--bz-p);
+}
+.bz-outline .bz-btn-p:hover:not(:disabled) { background: var(--bz-p); color: var(--bz-p-fg); }
+.bz-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2.25rem;
+  padding: 0 0.95rem;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+  box-shadow: inset 0 0 0 1px var(--bz-line);
+}
+.bz-chip[data-on='true'] {
+  background: var(--bz-fg);
+  color: var(--bz-bg);
+  box-shadow: none;
+}
+.bz-input {
+  width: 100%;
+  height: 2.9rem;
+  padding: 0 0.95rem;
+  border-radius: var(--bz-r-sm);
+  background: var(--bz-bg);
+  color: var(--bz-fg);
+  box-shadow: inset 0 0 0 1.5px var(--bz-line);
+  outline: none;
+  font-size: 0.95rem;
+  transition: box-shadow 0.15s;
+}
+.bz-input::placeholder { color: var(--bz-faint); }
+.bz-input:focus { box-shadow: inset 0 0 0 2px var(--bz-p); }
+textarea.bz-input { height: auto; padding-top: 0.7rem; padding-bottom: 0.7rem; resize: none; }
+.bz-veg {
+  display: inline-grid;
+  place-items: center;
+  width: 0.95rem;
+  height: 0.95rem;
+  border: 1.5px solid #15803d;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.bz-veg::after { content: ''; width: 0.42rem; height: 0.42rem; border-radius: 999px; background: #15803d; }
+.bz-veg[data-veg='false'] { border-color: #b91c1c; }
+.bz-veg[data-veg='false']::after { background: #b91c1c; border-radius: 0; width: 0; height: 0; border-left: 0.26rem solid transparent; border-right: 0.26rem solid transparent; border-bottom: 0.45rem solid #b91c1c; background: transparent; }
+.bz-noscroll { scrollbar-width: none; }
+.bz-noscroll::-webkit-scrollbar { display: none; }
+.bz-hero-shade {
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.15) 0%, rgb(0 0 0 / 0.1) 35%, rgb(0 0 0 / 0.72) 100%);
+}
+.bz-grain {
+  background-image: radial-gradient(circle at 20% 15%, var(--bz-soft-a) 0, transparent 45%), radial-gradient(circle at 85% 30%, var(--bz-soft) 0, transparent 50%);
+}
+.bz-underline {
+  background-image: linear-gradient(var(--bz-a), var(--bz-a));
+  background-size: 100% 0.18em;
+  background-position: 0 92%;
+  background-repeat: no-repeat;
+}
+@keyframes bz-pop { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.bz-pop { animation: bz-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+}

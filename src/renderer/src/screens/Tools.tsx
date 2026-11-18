@@ -27,6 +27,7 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
       { id: 'sub', name: 'Subscription & plan', desc: 'Upgrade, renew and payments', icon: Crown, screen: 'subscription', isNew: true },
       { id: 'outlets', name: 'Outlets', desc: 'Add outlets and switch in one click', icon: Building2, screen: 'outlets', isNew: true },
       { id: 'supplies', name: 'Order supplies', desc: 'Packaging, paper rolls and more from BiteChez', icon: PackageOpen, screen: 'supplies', isNew: true },
+      { id: 'website', name: 'Website', desc: 'Your own restaurant website with online ordering and your domain', icon: Globe, screen: 'website', isNew: true },
       { id: 'channels', name: 'Swiggy, Zomato & apps', desc: 'Connect delivery apps and see their orders', icon: Bike, screen: 'channels', isNew: true },
       { id: 'games', name: 'Game Zone', desc: 'Guests play while food cooks and earn discounts', icon: Gamepad2, screen: 'games', isNew: true },
       { id: 'onlinepay', name: 'Online payments', desc: 'Connect Cashfree or Razorpay', icon: Globe, screen: 'payments', isNew: true },
