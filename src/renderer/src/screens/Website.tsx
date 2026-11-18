@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Globe, Palette, Type, LayoutTemplate, Image as ImageIcon, Plus, Trash2, ArrowUp, ArrowDown, Check, Copy, Loader2, RefreshCw, ExternalLink, Smartphone, Monitor, Eye,
-  ShieldCheck, AlertCircle, Clock, Bike, Store, Search, Star, Wand2, Link2, Sparkles, CircleDot, ShoppingBag, Megaphone, Save, X, Info
+  ShieldCheck, AlertCircle, Clock, Bike, Store, Search, Star, Wand2, Link2, Sparkles, CircleDot, ShoppingBag, Megaphone, Save, X, Info,
+  Home as HomeIcon, ChevronDown, Zap, BarChart3, Heart, Truck, Leaf, ChefHat, Flame, Gift, Award, Coffee, Smile, Images, FileText
 } from 'lucide-react'
 import { useAccount, errMsg } from '@/store/account'
 import { usePos } from '@/store/pos'
@@ -12,9 +13,10 @@ import { MediaPicker } from '@/components/MediaLibrary'
 import { cn } from '@/lib/format'
 import SiteView from '@/website/SiteView'
 import {
-  type SiteConfig, type SiteData, type SectionKey, type Harmony, PRESETS, HEADING_FONTS, BODY_FONTS, SECTION_LABEL, HARMONIES, DAY_NAMES, harmonyAccent, harmonySurface,
-  ensureFonts, contrast, onColor, inr
+  type SiteConfig, type SiteData, type Harmony, type HomeBlock, type IconKey, PRESETS, HEADING_FONTS, BODY_FONTS, HARMONIES, DAY_NAMES, harmonyAccent, harmonySurface,
+  ensureFonts, contrast, onColor, inr, TEMPLATES, HOME_BLOCK_LABEL, ICONS, normalizeConfig
 } from '@/website/types'
+import type { PageId } from '@/website/ctx'
 
 // More tools › Website. The owner designs the restaurant's own website (colours, fonts, logo, photos, sections),
 // sets up online ordering, connects a domain and Google reviews, and sees it change live in the preview.
@@ -29,7 +31,7 @@ type SiteResp = {
   customDomains: { allowed: boolean; max: number; cname: string; ip: string; main: string }
   stats: { n: number; amount: number }
 }
-type Tab = 'design' | 'content' | 'ordering' | 'domain' | 'google' | 'orders'
+type Tab = 'design' | 'home' | 'content' | 'ordering' | 'domain' | 'google' | 'orders'
 
 const abs = (u: string) => (u && u.startsWith('/api/') ? apiBase() + u : u)
 /** Pictures saved as /api/... links work on the live site (same server); the desktop preview needs the full address. */
@@ -51,13 +53,14 @@ export default function Website() {
   const [saving, setSaving] = useState(false)
   const [device, setDevice] = useState<'phone' | 'desktop'>('desktop')
   const [mobilePreview, setMobilePreview] = useState(false)
+  const [previewPage, setPreviewPage] = useState<PageId>('home')
 
   const load = async () => {
     if (!a) return
     try {
       const r = await api<SiteResp>('GET', '/api/me/site', { token: a.token })
       setData(r)
-      setDraft(r.site.config)
+      setDraft(normalizeConfig(r.site.config))
       setOutletId(r.site.outletId)
       setErr('')
     } catch (e) {
@@ -71,7 +74,8 @@ export default function Website() {
     if (draft) ensureFonts(draft.theme)
   }, [draft?.theme.headingFont, draft?.theme.bodyFont]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dirty = !!data && !!draft && (JSON.stringify(draft) !== JSON.stringify(data.site.config) || outletId !== data.site.outletId)
+  const saved = useMemo(() => (data ? JSON.stringify(normalizeConfig(data.site.config)) : ''), [data])
+  const dirty = !!data && !!draft && (JSON.stringify(draft) !== saved || outletId !== data.site.outletId)
   const save = async (published?: boolean) => {
     if (!a || !draft) return
     setSaving(true)
@@ -116,6 +120,7 @@ export default function Website() {
           onChange={setTab}
           options={[
             { value: 'design', label: <><Palette size={14} /> Design</> },
+            { value: 'home', label: <><HomeIcon size={14} /> Home page</> },
             { value: 'content', label: <><LayoutTemplate size={14} /> Content</> },
             { value: 'ordering', label: <><ShoppingBag size={14} /> Ordering</> },
             { value: 'domain', label: <><Globe size={14} /> Domain</> },
@@ -141,6 +146,7 @@ export default function Website() {
           <AnimatePresence mode="wait">
             <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }} className="space-y-3">
               {tab === 'design' && <DesignTab c={draft} set={set} />}
+              {tab === 'home' && <HomeTab c={draft} set={set} menu={data.preview.menu} onSee={setPreviewPage} />}
               {tab === 'content' && <ContentTab c={draft} set={set} />}
               {tab === 'ordering' && <OrderingTab c={draft} set={set} data={data} outletId={outletId} setOutletId={setOutletId} />}
               {tab === 'domain' && <DomainTab data={data} reload={load} />}
@@ -156,7 +162,7 @@ export default function Website() {
           )}
         </div>
         <div className="hidden min-h-0 flex-col xl:flex">
-          <PreviewFrame data={preview} device={device} setDevice={setDevice} url={liveUrl} />
+          <PreviewFrame data={preview} device={device} setDevice={setDevice} url={liveUrl} page={previewPage} setPage={setPreviewPage} />
         </div>
       </div>
 
@@ -167,7 +173,8 @@ export default function Website() {
               <Eye size={16} className="text-brand-600" /><span className="flex-1 text-sm font-bold">Preview</span>
               <Button size="sm" onClick={() => setMobilePreview(false)}><X size={14} /> Close</Button>
             </div>
-            <div className="relative min-h-0 flex-1 overflow-y-auto [transform:translateZ(0)]"><SiteView data={preview} preview /></div>
+            <PagePills page={previewPage} setPage={setPreviewPage} className="border-b border-ink-100 px-3 py-2" />
+            <div className="relative min-h-0 flex-1 overflow-y-auto [transform:translateZ(0)]"><SiteView data={preview} preview page={previewPage} onPage={setPreviewPage} /></div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -204,7 +211,17 @@ function StatusCard({ data, liveUrl }: { data: SiteResp; liveUrl: string }) {
   )
 }
 
-function PreviewFrame({ data, device, setDevice, url }: { data: SiteData; device: 'phone' | 'desktop'; setDevice: (d: 'phone' | 'desktop') => void; url: string }) {
+function PagePills({ page, setPage, className }: { page: PageId; setPage: (p: PageId) => void; className?: string }) {
+  return (
+    <div className={cn('flex gap-1', className)}>
+      {(['home', 'menu', 'reviews', 'contact'] as PageId[]).map((p) => (
+        <button key={p} onClick={() => setPage(p)} className={cn('rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition', page === p ? 'bg-brand-50 text-brand-700' : 'text-ink-500 hover:bg-ink-50')}>{p}</button>
+      ))}
+    </div>
+  )
+}
+
+function PreviewFrame({ data, device, setDevice, url, page, setPage }: { data: SiteData; device: 'phone' | 'desktop'; setDevice: (d: 'phone' | 'desktop') => void; url: string; page: PageId; setPage: (p: PageId) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 800, h: 600 })
   useLayoutEffect(() => {
@@ -222,7 +239,8 @@ function PreviewFrame({ data, device, setDevice, url }: { data: SiteData; device
     <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex items-center gap-2 border-b border-ink-100 px-3 py-2">
         <div className="flex gap-1.5"><span className="size-2.5 rounded-full bg-rose-300" /><span className="size-2.5 rounded-full bg-amber-300" /><span className="size-2.5 rounded-full bg-emerald-300" /></div>
-        <div className="mx-2 flex min-w-0 flex-1 items-center gap-1.5 rounded-lg bg-ink-50 px-3 py-1 text-xs text-ink-500"><ShieldCheck size={12} className="text-brand-600" /><span className="truncate">{url.replace(/^https?:\/\//, '')}</span></div>
+        <div className="mx-2 flex min-w-0 flex-1 items-center gap-1.5 rounded-lg bg-ink-50 px-3 py-1 text-xs text-ink-500"><ShieldCheck size={12} className="text-brand-600" /><span className="truncate">{url.replace(/^https?:\/\//, '')}{page === 'home' ? '' : `/${page}`}</span></div>
+        <PagePills page={page} setPage={setPage} className="hidden 2xl:flex" />
         <Segmented id="website-device" size="sm" value={device} onChange={setDevice} options={[{ value: 'desktop', label: <Monitor size={14} /> }, { value: 'phone', label: <Smartphone size={14} /> }]} />
       </div>
       <div ref={box} className="relative min-h-0 flex-1 overflow-hidden bg-[repeating-linear-gradient(45deg,#f6f8f7,#f6f8f7_10px,#f1f4f3_10px,#f1f4f3_20px)]">
@@ -236,7 +254,7 @@ function PreviewFrame({ data, device, setDevice, url }: { data: SiteData; device
             style={{ borderRadius: device === 'phone' ? 36 : 10, outline: device === 'phone' ? '10px solid #141a18' : undefined }}
           >
             <div className="scroll-thin relative h-full overflow-y-auto [transform:translateZ(0)]">
-              <SiteView data={data} preview />
+              <SiteView data={data} preview page={page} onPage={setPage} />
             </div>
           </motion.div>
         </div>
@@ -313,8 +331,28 @@ function DesignTab({ c, set }: { c: SiteConfig; set: (fn: (c: SiteConfig) => Sit
     set((x) => ((x.theme = { ...x.theme, preset: p.id, primary: p.primary, accent: p.accent, background: p.background, text: p.text, mode: p.mode, headingFont: p.headingFont, bodyFont: p.bodyFont }), x))
   }
   const theme = (patch: Partial<SiteConfig['theme']>) => set((x) => ((x.theme = { ...x.theme, ...patch, preset: patch.preset ?? (Object.keys(patch).some((k) => ['primary', 'accent', 'background', 'text', 'mode'].includes(k)) ? 'custom' : x.theme.preset) }), x))
+  const pickTemplate = (id: SiteConfig['template']) => {
+    const tp = TEMPLATES.find((x) => x.id === id)!
+    set((x) => {
+      x.template = id
+      const p = PRESETS.find((y) => y.id === tp.preset)
+      if (p && x.template !== c.template) x.theme = { ...x.theme, preset: p.id, primary: p.primary, accent: p.accent, background: p.background, text: p.text, mode: p.mode, headingFont: id === 'bold' ? 'Bricolage Grotesque' : p.headingFont, bodyFont: p.bodyFont, radius: id === 'market' ? 'soft' : 'round' }
+      return x
+    })
+  }
   return (
     <>
+      <Card icon={<LayoutTemplate size={17} />} title="Template" sub="The look of your whole website. Colours and fonts can be changed after.">
+        <div className="grid grid-cols-2 gap-2">
+          {TEMPLATES.map((tp) => (
+            <motion.button key={tp.id} whileTap={{ scale: 0.97 }} onClick={() => pickTemplate(tp.id)} className={cn('overflow-hidden rounded-xl text-left ring-1 transition', c.template === tp.id ? 'ring-2 ring-brand-500' : 'ring-ink-200 hover:ring-ink-300')}>
+              <TemplateThumb id={tp.id} c={c} />
+              <div className="px-2.5 py-2"><div className="flex items-center gap-1.5 text-[12px] font-bold">{tp.name}{c.template === tp.id && <Check size={12} className="text-brand-600" />}</div><div className="line-clamp-2 text-[10px] leading-snug text-ink-400">{tp.note}</div></div>
+            </motion.button>
+          ))}
+        </div>
+      </Card>
+
       <Card icon={<Palette size={17} />} title="Colour theme" sub="Pick a ready palette, then fine-tune it below">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {PRESETS.map((p) => (
@@ -381,13 +419,75 @@ function DesignTab({ c, set }: { c: SiteConfig; set: (fn: (c: SiteConfig) => Sit
 
       <Card icon={<LayoutTemplate size={17} />} title="Layout & style">
         <div className="grid gap-3">
-          <Field label="Top of the page" group><Pills value={t.hero} options={[['image', 'Big photo'], ['split', 'Text + photo'], ['minimal', 'Simple']]} onChange={(hero) => theme({ hero })} /></Field>
-          <Field label="Menu" group><Pills value={t.menuLayout} options={[['grid', 'Photo cards'], ['list', 'Compact list']]} onChange={(menuLayout) => theme({ menuLayout })} /></Field>
+          {c.template === 'classic' && <Field label="Top of the page" group><Pills value={t.hero} options={[['image', 'Big photo'], ['split', 'Text + photo'], ['minimal', 'Simple']]} onChange={(hero) => theme({ hero })} /></Field>}
+          {c.template === 'classic' && <Field label="Menu" group><Pills value={t.menuLayout} options={[['grid', 'Photo cards'], ['list', 'Compact list']]} onChange={(menuLayout) => theme({ menuLayout })} /></Field>}
           <Field label="Corners" group><Pills value={t.radius} options={[['sharp', 'Sharp'], ['soft', 'Soft'], ['round', 'Round']]} onChange={(radius) => theme({ radius })} /></Field>
           <Field label="Buttons" group><Pills value={t.buttons} options={[['pill', 'Pill'], ['solid', 'Solid'], ['outline', 'Outline']]} onChange={(buttons) => theme({ buttons })} /></Field>
         </div>
       </Card>
+
+      <Card icon={<Zap size={17} />} title="Animation" sub="Scroll animations, smooth scrolling and hover effects on computers">
+        <div className="grid gap-3">
+          <Field label="Amount" group><Pills value={c.motion.level} options={[['rich', 'Rich'], ['subtle', 'Subtle'], ['off', 'Off']]} onChange={(level) => set((x) => ((x.motion.level = level), x))} /></Field>
+          <label className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 ring-1 ring-ink-200">
+            <span><span className="block text-sm font-semibold">Smooth scrolling</span><span className="block text-xs text-ink-500">Silky scrolling with the mouse wheel on computers</span></span>
+            <Toggle on={c.motion.smooth} onChange={(v) => set((x) => ((x.motion.smooth = v), x))} />
+          </label>
+          <p className="text-xs text-ink-500">Phones and slow devices automatically get lighter animation, and guests who turned off motion in their settings see none.</p>
+        </div>
+      </Card>
     </>
+  )
+}
+
+/** A tiny drawing of each template, in the owner's own colours. */
+function TemplateThumb({ id, c }: { id: SiteConfig['template']; c: SiteConfig }) {
+  const t = c.theme
+  const bar = (w: string, col: string, h = 4) => <span className="block rounded-full" style={{ width: w, height: h, background: col }} />
+  if (id === 'bold')
+    return (
+      <div className="relative h-24 overflow-hidden" style={{ background: t.primary }}>
+        <div className="absolute inset-x-0 top-3 text-center text-[30px] leading-none font-black tracking-tight text-white/90">FOOD</div>
+        <span className="absolute top-8 left-1/2 size-11 -translate-x-1/2 rounded-full bg-white/80 shadow-lg" />
+        <div className="absolute inset-x-2 bottom-1.5 flex h-5 items-center justify-center gap-1 rounded-md" style={{ background: t.background }}>{bar('14px', t.primary, 6)}{bar('18px', t.text, 6)}{bar('14px', t.primary, 6)}</div>
+      </div>
+    )
+  if (id === 'market')
+    return (
+      <div className="h-24 p-2" style={{ background: t.background }}>
+        <div className="flex h-12 items-center gap-2 rounded-lg px-2" style={{ background: `color-mix(in srgb, ${t.primary} 12%, ${t.background})` }}>
+          <div className="flex-1 space-y-1">{bar('70%', t.text, 5)}{bar('50%', t.text, 3)}<span className="mt-1 block h-2 w-16 rounded-full bg-white" /></div>
+          <span className="size-9 rounded-[40%]" style={{ background: t.accent }} />
+        </div>
+        <div className="mt-1.5 grid grid-cols-4 gap-1">{[0, 1, 2, 3].map((i) => <span key={i} className="h-6 rounded-md bg-white ring-1 ring-black/5" />)}</div>
+      </div>
+    )
+  if (id === 'cafe')
+    return (
+      <div className="h-24" style={{ background: t.background }}>
+        <div className="flex h-14 items-center gap-2 px-2.5" style={{ background: `color-mix(in srgb, ${t.primary} 26%, #0d0907)` }}>
+          <div className="flex-1 space-y-1">{bar('75%', '#fbf6ef', 5)}{bar('55%', '#fbf6ef', 5)}{bar('30%', t.accent, 4)}</div>
+          <span className="relative size-10 rounded-lg bg-white/20"><span className="absolute -top-1 -right-1 size-4 rounded-full" style={{ background: t.accent }} /></span>
+        </div>
+        <div className="grid grid-cols-3 gap-1 p-1.5">{[0, 1, 2].map((i) => <span key={i} className="h-7 rounded-md" style={{ background: `color-mix(in srgb, ${t.primary} ${30 + i * 15}%, #222)` }} />)}</div>
+      </div>
+    )
+  return (
+    <div className="relative h-24 overflow-hidden" style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${t.primary} 50%, #333), #111)` }}>
+      <div className="absolute bottom-3 left-3 space-y-1">{bar('70px', '#fff', 7)}{bar('46px', 'rgb(255 255 255 / 0.7)', 4)}<span className="mt-1 block h-3 w-12 rounded-full" style={{ background: t.primary }} /></div>
+    </div>
+  )
+}
+
+/** A colour swatch with a clear button, for optional colours. */
+function MiniColor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="flex items-center gap-1">
+      <label className="relative grid size-10 cursor-pointer place-items-center overflow-hidden rounded-xl ring-1 ring-ink-200" title="Card colour" style={{ background: value || 'repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 10px 10px' }}>
+        <input type="color" value={value || '#ffffff'} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" aria-label="Card colour" />
+      </label>
+      {value && <button onClick={() => onChange('')} className="text-[10px] font-semibold text-ink-400 hover:text-ink-700">Auto</button>}
+    </div>
   )
 }
 
@@ -395,13 +495,6 @@ function DesignTab({ c, set }: { c: SiteConfig; set: (fn: (c: SiteConfig) => Sit
 
 function ContentTab({ c, set }: { c: SiteConfig; set: (fn: (c: SiteConfig) => SiteConfig) => void }) {
   const [gal, setGal] = useState(false)
-  const move = (k: SectionKey, d: -1 | 1) => set((x) => {
-    const i = x.order.indexOf(k)
-    const j = i + d
-    if (j < 0 || j >= x.order.length) return x
-    ;[x.order[i], x.order[j]] = [x.order[j], x.order[i]]
-    return x
-  })
   return (
     <>
       <Card icon={<Store size={17} />} title="Name & brand">
@@ -437,7 +530,7 @@ function ContentTab({ c, set }: { c: SiteConfig; set: (fn: (c: SiteConfig) => Si
         <MediaPicker open={gal} onClose={() => setGal(false)} accept={['image']} folder="Website" title="Add a photo" onPick={(f) => set((x) => ((x.gallery = [...x.gallery, f.url].slice(0, 24)), x))} />
       </Card>
 
-      <Card icon={<Sparkles size={17} />} title="Offers" sub="Up to 6 cards near the top" right={<Button size="sm" onClick={() => set((x) => ((x.offers = [...x.offers, { title: 'Flat 20% off', text: 'On your first online order', code: '' }].slice(0, 6)), x))} disabled={c.offers.length >= 6}><Plus size={13} /> Add</Button>}>
+      <Card icon={<Sparkles size={17} />} title="Offers" sub="Up to 6 offer cards on the home page" right={<Button size="sm" onClick={() => set((x) => ((x.offers = [...x.offers, { title: 'Flat 20% off', text: 'On your first online order', code: '', image: '', color: '', cta: '' }].slice(0, 6)), x))} disabled={c.offers.length >= 6}><Plus size={13} /> Add</Button>}>
         <div className="space-y-2">
           {c.offers.map((o, i) => (
             <div key={i} className="grid gap-2 rounded-xl bg-ink-50 p-2.5">
@@ -449,22 +542,14 @@ function ContentTab({ c, set }: { c: SiteConfig; set: (fn: (c: SiteConfig) => Si
                 <input value={o.text} onChange={(e) => set((x) => ((x.offers[i].text = e.target.value.slice(0, 160)), x))} className={inputCls} placeholder="Details" />
                 <input value={o.code} onChange={(e) => set((x) => ((x.offers[i].code = e.target.value.toUpperCase().replace(/\s/g, '').slice(0, 24)), x))} className={inputCls} placeholder="CODE" />
               </div>
+              <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                <input value={o.cta} onChange={(e) => set((x) => ((x.offers[i].cta = e.target.value.slice(0, 30)), x))} className={inputCls} placeholder="Button text (Order now)" />
+                <MiniColor value={o.color} onChange={(v) => set((x) => ((x.offers[i].color = v), x))} />
+              </div>
+              <ImagePick label="Photo on the card (optional)" value={o.image} onChange={(v) => set((x) => ((x.offers[i].image = v), x))} />
             </div>
           ))}
           {!c.offers.length && <p className="text-xs text-ink-500">No offers yet. Offer codes are shown to guests; apply the discount on the bill at the counter.</p>}
-        </div>
-      </Card>
-
-      <Card icon={<LayoutTemplate size={17} />} title="Sections" sub="Switch sections on or off and change their order">
-        <div className="space-y-1.5">
-          {c.order.map((k, i) => (
-            <div key={k} className="flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2">
-              <span className="flex-1 text-sm font-semibold">{SECTION_LABEL[k]}</span>
-              <button onClick={() => move(k, -1)} disabled={i === 0} className="grid size-7 place-items-center rounded-lg text-ink-500 hover:bg-white disabled:opacity-30" aria-label="Move up"><ArrowUp size={14} /></button>
-              <button onClick={() => move(k, 1)} disabled={i === c.order.length - 1} className="grid size-7 place-items-center rounded-lg text-ink-500 hover:bg-white disabled:opacity-30" aria-label="Move down"><ArrowDown size={14} /></button>
-              <Toggle on={c.sections[k]} onChange={(v) => set((x) => ((x.sections[k] = v), x))} />
-            </div>
-          ))}
         </div>
       </Card>
 
@@ -785,5 +870,177 @@ function OrdersTab() {
         </div>
       )}
     </Card>
+  )
+}
+
+// ------------------------------------------------------------------ Home page tab
+
+const ICON_C: Record<IconKey, typeof Star> = { truck: Truck, leaf: Leaf, shield: ShieldCheck, clock: Clock, star: Star, chef: ChefHat, heart: Heart, flame: Flame, gift: Gift, award: Award, coffee: Coffee, smile: Smile }
+type Setter = (fn: (c: SiteConfig) => SiteConfig) => void
+
+function HomeTab({ c, set, menu, onSee }: { c: SiteConfig; set: Setter; menu: SiteData['menu']; onSee: (p: PageId) => void }) {
+  const h = c.home.hero
+  const [open, setOpen] = useState<HomeBlock | null>(null)
+  const [dishQ, setDishQ] = useState('')
+  const hero = (patch: Partial<SiteConfig['home']['hero']>) => set((x) => ((x.home.hero = { ...x.home.hero, ...patch }), x))
+  const move = (k: HomeBlock, d: -1 | 1) => set((x) => {
+    const o = x.home.order
+    const i = o.indexOf(k)
+    const j = i + d
+    if (j < 0 || j >= o.length) return x
+    ;[o[i], o[j]] = [o[j], o[i]]
+    return x
+  })
+  const dishes = menu.filter((m) => !dishQ.trim() || m.name.toLowerCase().includes(dishQ.trim().toLowerCase())).slice(0, 40)
+  useEffect(() => onSee('home'), []) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <Card icon={<Sparkles size={17} />} title="Top of the page" sub="Leave a box empty to use your name, tagline and menu automatically">
+        <div className="grid gap-3">
+          <Field label="Small line above the title"><input value={h.kicker} onChange={(e) => hero({ kicker: e.target.value.slice(0, 60) })} className={inputCls} placeholder="North Indian · Mughlai · Tandoor" /></Field>
+          <Field label="Big title"><input value={h.title} onChange={(e) => hero({ title: e.target.value.slice(0, 90) })} className={inputCls} placeholder={c.template === 'classic' ? c.name || 'Your restaurant name' : c.tagline || 'Fresh food, delivered daily'} /></Field>
+          <Field label="Text under the title"><textarea rows={2} value={h.text} onChange={(e) => hero({ text: e.target.value.slice(0, 260) })} className={cn(inputCls, 'h-auto py-2')} placeholder="One or two lines about your food" /></Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Main button"><input value={h.cta} onChange={(e) => hero({ cta: e.target.value.slice(0, 30) })} className={inputCls} placeholder="Order online" /></Field>
+            <Field label="Second button">
+              <select value={h.cta2} onChange={(e) => hero({ cta2: e.target.value as typeof h.cta2 })} className={inputCls}>
+                <option value="call">Call us</option><option value="menu">Full menu</option><option value="contact">Visit us</option><option value="none">None</option>
+              </select>
+            </Field>
+          </div>
+          {(c.template === 'market' || c.template === 'cafe') && <Field label="Badge" hint="Like “From ₹99” or “20% off today”"><input value={h.badge} onChange={(e) => hero({ badge: e.target.value.slice(0, 30) })} className={inputCls} placeholder="From your lowest price" /></Field>}
+          {c.template === 'market' && (
+            <label className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 ring-1 ring-ink-200"><span className="text-sm font-semibold">Show a dish search box</span><Toggle on={h.search} onChange={(v) => hero({ search: v })} /></label>
+          )}
+          {c.template !== 'bold' && <ImagePick label="Photo (empty uses your cover photo)" value={h.image} onChange={(v) => hero({ image: v })} />}
+        </div>
+      </Card>
+
+      {c.template === 'bold' && (
+        <Card icon={<Images size={17} />} title="Slides" sub="Each slide shows one dish with a giant word behind it. Empty uses your popular dishes." right={<Button size="sm" disabled={h.slides.length >= 6} onClick={() => hero({ slides: [...h.slides, { word: '', title: '', text: '', image: '', item: menu[h.slides.length]?.id ?? '', color: '' }] })}><Plus size={13} /> Add</Button>}>
+          <div className="space-y-2">
+            {h.slides.map((sl, i) => {
+              const upd = (patch: Partial<typeof sl>) => set((x) => ((x.home.hero.slides[i] = { ...x.home.hero.slides[i], ...patch }), x))
+              return (
+                <div key={i} className="grid gap-2 rounded-xl bg-ink-50 p-2.5">
+                  <div className="flex gap-2">
+                    <select value={sl.item} onChange={(e) => upd({ item: e.target.value })} className={inputCls}>
+                      <option value="">No dish</option>
+                      {menu.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>
+                    <MiniColor value={sl.color} onChange={(v) => upd({ color: v })} />
+                    <button onClick={() => hero({ slides: h.slides.filter((_, j) => j !== i) })} className="grid size-10 shrink-0 place-items-center rounded-xl text-ink-400 hover:bg-white hover:text-rose-600" aria-label="Remove slide"><Trash2 size={15} /></button>
+                  </div>
+                  <div className="grid grid-cols-[110px_1fr] gap-2">
+                    <input value={sl.word} onChange={(e) => upd({ word: e.target.value.toUpperCase().slice(0, 14) })} className={inputCls} placeholder="BIG WORD" />
+                    <input value={sl.title} onChange={(e) => upd({ title: e.target.value.slice(0, 80) })} className={inputCls} placeholder="Title (dish name)" />
+                  </div>
+                  <input value={sl.text} onChange={(e) => upd({ text: e.target.value.slice(0, 240) })} className={inputCls} placeholder="Short line (dish description)" />
+                  <ImagePick label="Photo (empty uses the dish photo)" value={sl.image} onChange={(v) => upd({ image: v })} />
+                </div>
+              )
+            })}
+            {!h.slides.length && <p className="text-xs text-ink-500">Showing your popular dishes as slides. Add slides to choose the dishes, words and colours yourself.</p>}
+          </div>
+        </Card>
+      )}
+
+      <Card icon={<LayoutTemplate size={17} />} title="Home page sections" sub="Switch on or off, change the order, and rename any section">
+        <div className="space-y-1.5">
+          {c.home.order.map((k, i) => {
+            const b = c.home.blocks[k]
+            return (
+              <div key={k} className="rounded-xl bg-ink-50">
+                <div className="flex items-center gap-2 px-3 py-2">
+                  <button onClick={() => setOpen(open === k ? null : k)} className="flex flex-1 items-center gap-1.5 text-left text-sm font-semibold">
+                    <ChevronDown size={14} className={cn('text-ink-400 transition', open === k && 'rotate-180')} />
+                    {b.title || HOME_BLOCK_LABEL[k]}
+                  </button>
+                  <button onClick={() => move(k, -1)} disabled={i === 0} className="grid size-7 place-items-center rounded-lg text-ink-500 hover:bg-white disabled:opacity-30" aria-label="Move up"><ArrowUp size={14} /></button>
+                  <button onClick={() => move(k, 1)} disabled={i === c.home.order.length - 1} className="grid size-7 place-items-center rounded-lg text-ink-500 hover:bg-white disabled:opacity-30" aria-label="Move down"><ArrowDown size={14} /></button>
+                  <Toggle on={b.on} onChange={(v) => set((x) => ((x.home.blocks[k].on = v), x))} />
+                </div>
+                <AnimatePresence initial={false}>
+                  {open === k && (
+                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                      <div className="grid gap-2 px-3 pb-3">
+                        {k !== 'highlights' && k !== 'stats' && <input value={b.title} onChange={(e) => set((x) => ((x.home.blocks[k].title = e.target.value.slice(0, 80)), x))} className={inputCls} placeholder={`Title (${HOME_BLOCK_LABEL[k]})`} />}
+                        {k !== 'highlights' && k !== 'stats' && k !== 'cta' && <input value={b.sub} onChange={(e) => set((x) => ((x.home.blocks[k].sub = e.target.value.slice(0, 200)), x))} className={inputCls} placeholder="Line under the title (optional)" />}
+                        {(k === 'about' || k === 'gallery' || k === 'promos' || k === 'visit') && <p className="text-xs text-ink-500">Edit the {k === 'about' ? 'story text' : k === 'gallery' ? 'photos' : k === 'promos' ? 'offers' : 'address and hours'} in the Content tab.</p>}
+                        {k === 'reviews' && <p className="text-xs text-ink-500">Reviews come from Google. Link your place in Reviews & SEO.</p>}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )
+          })}
+        </div>
+      </Card>
+
+      <Card icon={<Heart size={17} />} title="Popular dishes" sub={c.home.featured.length ? `${c.home.featured.length} of 12 chosen` : 'Automatic: dishes with a tag (like Bestseller) and photos first'} right={c.home.featured.length > 0 && <Button size="sm" tone="ghost" onClick={() => set((x) => ((x.home.featured = []), x))}>Automatic</Button>}>
+        <div className="relative mb-2"><Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={dishQ} onChange={(e) => setDishQ(e.target.value)} className={cn(inputCls, 'pl-9')} placeholder="Find a dish" /></div>
+        <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+          {dishes.map((m) => {
+            const on = c.home.featured.includes(m.id)
+            return (
+              <button key={m.id} onClick={() => set((x) => ((x.home.featured = on ? x.home.featured.filter((y) => y !== m.id) : [...x.home.featured, m.id].slice(0, 12)), x))} className={cn('flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 transition', on ? 'bg-brand-50 text-brand-700 ring-brand-400' : 'text-ink-600 ring-ink-200 hover:ring-ink-300')}>
+                {on && <Check size={11} />}{m.emoji} {m.name}
+              </button>
+            )
+          })}
+          {!menu.length && <p className="text-xs text-ink-500">Add dishes in Item menu first.</p>}
+        </div>
+      </Card>
+
+      <Card icon={<ShieldCheck size={17} />} title="Why choose us" sub={c.home.highlights.length ? 'Up to 4 points' : 'Automatic from your delivery, payment and Google rating'} right={<Button size="sm" disabled={c.home.highlights.length >= 4} onClick={() => set((x) => ((x.home.highlights = [...x.home.highlights, { icon: 'star', title: '', text: '' }]), x))}><Plus size={13} /> Add</Button>}>
+        <div className="space-y-2">
+          {c.home.highlights.map((x, i) => (
+            <div key={i} className="grid gap-2 rounded-xl bg-ink-50 p-2.5">
+              <div className="flex flex-wrap gap-1">
+                {ICONS.map((k) => {
+                  const I = ICON_C[k]
+                  return <button key={k} onClick={() => set((y) => ((y.home.highlights[i].icon = k), y))} className={cn('grid size-8 place-items-center rounded-lg transition', x.icon === k ? 'bg-brand-500 text-white' : 'text-ink-500 hover:bg-white')} aria-label={k}><I size={15} /></button>
+                })}
+                <button onClick={() => set((y) => ((y.home.highlights = y.home.highlights.filter((_, j) => j !== i)), y))} className="ml-auto grid size-8 place-items-center rounded-lg text-ink-400 hover:bg-white hover:text-rose-600" aria-label="Remove"><Trash2 size={14} /></button>
+              </div>
+              <input value={x.title} onChange={(e) => set((y) => ((y.home.highlights[i].title = e.target.value.slice(0, 40)), y))} className={inputCls} placeholder="Free delivery" />
+              <input value={x.text} onChange={(e) => set((y) => ((y.home.highlights[i].text = e.target.value.slice(0, 90)), y))} className={inputCls} placeholder="On orders above ₹499" />
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card icon={<BarChart3 size={17} />} title="Numbers" sub={c.home.stats.length ? 'Up to 4 numbers that count up' : 'Automatic: Google rating, reviews, dishes and prep time'} right={<Button size="sm" disabled={c.home.stats.length >= 4} onClick={() => set((x) => ((x.home.stats = [...x.home.stats, { value: '', label: '' }]), x))}><Plus size={13} /> Add</Button>}>
+        <div className="space-y-2">
+          {c.home.stats.map((x, i) => (
+            <div key={i} className="flex gap-2">
+              <input value={x.value} onChange={(e) => set((y) => ((y.home.stats[i].value = e.target.value.slice(0, 12)), y))} className={cn(inputCls, 'w-28')} placeholder="15+" />
+              <input value={x.label} onChange={(e) => set((y) => ((y.home.stats[i].label = e.target.value.slice(0, 40)), y))} className={inputCls} placeholder="Years of cooking" />
+              <button onClick={() => set((y) => ((y.home.stats = y.home.stats.filter((_, j) => j !== i)), y))} className="grid size-10 shrink-0 place-items-center rounded-xl text-ink-400 hover:bg-ink-50 hover:text-rose-600" aria-label="Remove"><Trash2 size={15} /></button>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card icon={<Megaphone size={17} />} title="Order banner" sub="The big coloured banner near the bottom">
+        <div className="grid gap-2">
+          <input value={c.home.cta.title} onChange={(e) => set((x) => ((x.home.cta.title = e.target.value.slice(0, 90)), x))} className={inputCls} placeholder="Hungry already?" />
+          <input value={c.home.cta.text} onChange={(e) => set((x) => ((x.home.cta.text = e.target.value.slice(0, 200)), x))} className={inputCls} placeholder="Order online. Pay securely and we start cooking right away." />
+          <input value={c.home.cta.button} onChange={(e) => set((x) => ((x.home.cta.button = e.target.value.slice(0, 30)), x))} className={inputCls} placeholder="Order now" />
+        </div>
+      </Card>
+
+      <Card icon={<FileText size={17} />} title="Pages" sub="Home and Menu are always on">
+        <div className="grid gap-2">
+          {(['reviews', 'contact'] as const).map((p) => (
+            <div key={p} className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 ring-1 ring-ink-200">
+              <span><span className="block text-sm font-semibold">{p === 'reviews' ? 'Reviews page' : 'Contact page'}</span><span className="block text-xs text-ink-500">{p === 'reviews' ? 'All your Google reviews (needs Google linked)' : 'Address, hours, map, call, WhatsApp and a message form'}</span></span>
+              <div className="flex items-center gap-2"><Button size="sm" tone="ghost" onClick={() => onSee(p)}><Eye size={13} /></Button><Toggle on={c.pages[p]} onChange={(v) => set((x) => ((x.pages[p] = v), x))} /></div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </>
   )
 }

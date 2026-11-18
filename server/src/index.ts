@@ -31,7 +31,7 @@ import releaseRoutes from './routes/releases.js'
 import subsRoutes, { subscriptionJobs } from './routes/subs.js'
 import supportRoutes from './routes/support.js'
 import siteRoutes, { startSiteJobs, stopSiteJobs } from './routes/sites.js'
-import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, siteCsp, inlineScriptHashes, isAppHost } from './lib/sites.js'
+import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, siteCsp, inlineScriptHashes, isAppHost, sitePage, sitePages } from './lib/sites.js'
 import { initR2, setCors } from './lib/r2.js'
 
 export async function buildApp() {
@@ -114,7 +114,8 @@ export async function buildApp() {
       const path = req.url.split('?')[0]
       if (path.startsWith('/api/') || path.startsWith('/assets/')) return
       const appHost = isAppHost(req.hostname)
-      const preview = appHost ? path.match(/^\/s\/([a-z0-9-]{3,40})\/?$/)?.[1] : undefined
+      const pm = appHost ? path.match(/^\/s\/([a-z0-9-]{3,40})(\/[a-z]*)?\/?$/) : null
+      const preview = pm?.[1]
       if (appHost && !preview) return
       const hs = preview ? await siteBySlug(preview) : await siteForHost(req.hostname)
       if (!hs) {
@@ -123,11 +124,17 @@ export async function buildApp() {
       }
       if (!preview && req.hostname.startsWith('www.') && hs.canonical.startsWith('https://') && !hs.canonical.includes('://www.')) return reply.redirect(`${hs.canonical}${req.url}`, 301)
       if (path === '/robots.txt') return reply.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${hs.canonical}/sitemap.xml\n`)
-      if (path === '/sitemap.xml') return reply.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${hs.canonical}/</loc><changefreq>daily</changefreq></url></urlset>\n`)
+      if (path === '/sitemap.xml') {
+        const sb = await siteBundle(hs.restaurantId)
+        const urls = (sb ? sitePages(sb.config) : ['']).map((p) => `<url><loc>${hs.canonical}/${p}</loc><changefreq>${p === 'menu' || p === '' ? 'daily' : 'weekly'}</changefreq></url>`).join('')
+        return reply.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>\n`)
+      }
       if (/\.[a-z0-9]{2,5}$/i.test(path) && path !== '/index.html') return
+      const page = sitePage(preview ? (pm?.[2] ?? '') : path === '/index.html' ? '' : path)
       const canonical = preview ? `${config.publicUrl}/s/${hs.slug}` : hs.canonical
       const b = await siteBundle(hs.restaurantId)
-      const html = renderSiteHtml(b ? { ...b, canonical } : null, canonical)
+      if (page === null || (b && !sitePages(b.config).includes(page))) return reply.redirect(preview ? `/s/${hs.slug}` : '/', 302)
+      const html = renderSiteHtml(b ? { ...b, canonical } : null, canonical, page)
       if (!html) return
       return reply.header('Content-Security-Policy', siteCsp()).header('Cache-Control', 'no-cache').type('text/html').send(html)
     })

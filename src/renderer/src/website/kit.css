@@ -135,6 +135,28 @@ textarea.bz-input { height: auto; padding-top: 0.7rem; padding-bottom: 0.7rem; r
   background-position: 0 92%;
   background-repeat: no-repeat;
 }
+.bz-w { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: 0.1em; margin-bottom: -0.1em; }
+.bz-w > span { display: inline-block; will-change: transform; }
+@keyframes bz-marquee { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
+.bz-marquee { display: flex; width: max-content; animation: bz-marquee var(--bz-marquee-s, 28s) linear infinite; }
+@keyframes bz-spin { to { transform: rotate(360deg); } }
+.bz-spin { animation: bz-spin 18s linear infinite; }
+@keyframes bz-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+.bz-float { animation: bz-float 5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .bz-marquee, .bz-spin, .bz-float { animation: none; } }
+.bz-calm .bz-marquee, .bz-calm .bz-spin, .bz-calm .bz-float { animation: none; }
+/* Hover effects only where there is a real mouse; touch screens never get stuck hover states. */
+@media (hover: hover) and (pointer: fine) {
+  .bz-lift { transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s; }
+  .bz-lift:hover { transform: translateY(-6px); box-shadow: 0 24px 50px -24px rgb(0 0 0 / 0.35); }
+  .bz-zoom img, .bz-zoom [data-inner] { transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+  .bz-zoom:hover img, .bz-zoom:hover [data-inner] { transform: scale(1.07); }
+  .bz-link { background-image: linear-gradient(currentColor, currentColor); background-size: 0% 1.5px; background-position: 0 100%; background-repeat: no-repeat; transition: background-size 0.35s ease; }
+  .bz-link:hover { background-size: 100% 1.5px; }
+  .bz-arrow svg { transition: transform 0.3s ease; }
+  .bz-arrow:hover svg { transform: translateX(4px); }
+}
+.bz-outline-text { -webkit-text-stroke: 2px currentColor; color: transparent; }
 @keyframes bz-pop { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
 .bz-pop { animation: bz-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
 }
