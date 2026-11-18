@@ -133,6 +133,9 @@
 /* Low-power mode (see isLite): blur is the most expensive effect on budget Android GPUs. */
 .lite *, .lite *::before, .lite *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important }
 .lite .screen-in { animation: none }
+/* Big blurred glow blobs are costly GPU layers; on low-memory devices and in the Android app the WebView can
+   go blank when the keyboard resizes the page while they are on screen. They are decoration only. */
+.lite .pointer-events-none[class*="blur-"], .native .pointer-events-none[class*="blur-"] { display: none !important }
 @keyframes marquee { from { transform: translateX(0) } to { transform: translateX(-50%) } }
 
 :root {
