@@ -1,4 +1,4 @@
-import { Activity, Suspense, lazy, useEffect, type ComponentType } from 'react'
+import { Activity, Suspense, lazy, useEffect, useState, type ComponentType } from 'react'
 import { useDirectory } from '@/store/directory'
 import { usePos, type ScreenId } from '@/store/pos'
 import { nav } from '@/components/nav'
@@ -39,6 +39,7 @@ import { ControlBanner, UpdatePopup } from '@/components/ControlCenter'
 import { listenQr, publishStatus, publishMenu, type QrStage } from '@/lib/qr'
 import { startAutomations } from '@/store/automations'
 import { canSee } from '@/lib/roles'
+import { isLite } from '@/lib/platform'
 import { staff as staffList } from '@/data/seed'
 import '@/store/directory'
 import { useAccount } from '@/store/account'
@@ -84,6 +85,11 @@ export default function App() {
   const screen = usePos((s) => s.screen)
   const role = usePos((s) => staffList.find((x) => x.id === s.staffId) ?? ('Owner' as const))
   useDirectory((d) => d.staff) // re-check screens when someone's permissions change
+  // Low-power devices keep the POS and the last few opened screens instead of pre-building every one.
+  const [recent, setRecent] = useState<ScreenId[]>([screen])
+  useEffect(() => {
+    if (isLite) setRecent((r) => (r[0] === screen ? r : [screen, ...r.filter((x) => x !== screen)].slice(0, 4)))
+  }, [screen])
 
   useEffect(() => usePos.getState().refreshSync(), [])
 
@@ -167,7 +173,7 @@ export default function App() {
         {/* Every screen the role can open is pre-rendered in the background (React Activity), so a tap
             on any tab shows an already-built page. Hidden screens don't run timers or effects and only
             re-render at idle priority, so the visible one stays fast. */}
-        {(Object.keys(screens) as ScreenId[]).filter((id) => id === screen || canSee(role, id)).map((id) => {
+        {(Object.keys(screens) as ScreenId[]).filter((id) => id === screen || (isLite ? id === 'pos' || recent.includes(id) : canSee(role, id))).map((id) => {
           const S = screens[id]
           const active = id === screen
           return (
