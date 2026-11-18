@@ -3,7 +3,6 @@ import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
 import fastifyStatic from '@fastify/static'
 import { existsSync, readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { config } from './config.js'
 import { pool, migrate, q, one } from './db.js'
@@ -32,7 +31,7 @@ import releaseRoutes from './routes/releases.js'
 import subsRoutes, { subscriptionJobs } from './routes/subs.js'
 import supportRoutes from './routes/support.js'
 import siteRoutes, { startSiteJobs, stopSiteJobs } from './routes/sites.js'
-import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, SITE_CSP, isAppHost } from './lib/sites.js'
+import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, siteCsp, inlineScriptHashes, isAppHost } from './lib/sites.js'
 import { initR2, setCors } from './lib/r2.js'
 
 export async function buildApp() {
@@ -130,12 +129,12 @@ export async function buildApp() {
       const b = await siteBundle(hs.restaurantId)
       const html = renderSiteHtml(b ? { ...b, canonical } : null, canonical)
       if (!html) return
-      return reply.header('Content-Security-Policy', SITE_CSP).header('Cache-Control', 'no-cache').type('text/html').send(html)
+      return reply.header('Content-Security-Policy', siteCsp()).header('Cache-Control', 'no-cache').type('text/html').send(html)
     })
     await app.register(fastifyStatic, { root: web, cacheControl: false, setHeaders: cache, redirect: true })
     // Content Security Policy for the web app. Inline scripts in index.html (the preloader) are allowed by hash only.
     const html = existsSync(resolve(web, 'index.html')) ? readFileSync(resolve(web, 'index.html'), 'utf8') : ''
-    const hashes = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)
+    const hashes = inlineScriptHashes(html)
     const csp = [
       "default-src 'self'",
       `script-src 'self' ${hashes.join(' ')} https://*.cashfree.com https://*.razorpay.com`,
