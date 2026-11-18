@@ -15,13 +15,43 @@ export type Theme = {
   preset: string; primary: string; accent: string; background: string; text: string; mode: 'light' | 'dark'
   headingFont: HeadingFont; bodyFont: BodyFont; radius: 'sharp' | 'soft' | 'round'; hero: 'image' | 'split' | 'minimal'; buttons: 'solid' | 'pill' | 'outline'; menuLayout: 'grid' | 'list'
 }
+export const TEMPLATES = [
+  { id: 'classic', name: 'Classic', note: 'Big photo, calm and elegant', preset: 'fresh' },
+  { id: 'bold', name: 'Bold slider', note: 'Giant words, a dish slider, colours that change', preset: 'saffron' },
+  { id: 'market', name: 'Fresh market', note: 'Rounded cards, quick add, colourful offer tiles', preset: 'mint' },
+  { id: 'cafe', name: 'Café', note: 'Warm and dark, rich photos, deal banners', preset: 'mocha' }
+] as const
+export type TemplateId = (typeof TEMPLATES)[number]['id']
+
+export const HOME_BLOCKS = ['highlights', 'categories', 'featured', 'promos', 'about', 'stats', 'gallery', 'reviews', 'visit', 'cta'] as const
+export type HomeBlock = (typeof HOME_BLOCKS)[number]
+export const HOME_BLOCK_LABEL: Record<HomeBlock, string> = { highlights: 'Why choose us', categories: 'Categories', featured: 'Popular dishes', promos: 'Offers', about: 'About us', stats: 'Numbers', gallery: 'Photo gallery', reviews: 'Google reviews', visit: 'Hours & location', cta: 'Order banner' }
+export const ICONS = ['truck', 'leaf', 'shield', 'clock', 'star', 'chef', 'heart', 'flame', 'gift', 'award', 'coffee', 'smile'] as const
+export type IconKey = (typeof ICONS)[number]
+export type Block = { on: boolean; title: string; sub: string }
+export type Slide = { word: string; title: string; text: string; image: string; item: string; color: string }
+export type Home = {
+  hero: { kicker: string; title: string; text: string; image: string; badge: string; cta: string; cta2: 'call' | 'menu' | 'contact' | 'none'; search: boolean; slides: Slide[] }
+  blocks: Record<HomeBlock, Block>
+  order: HomeBlock[]
+  featured: string[]
+  highlights: { icon: IconKey; title: string; text: string }[]
+  stats: { value: string; label: string }[]
+  cta: { title: string; text: string; button: string }
+}
+export type Offer = { title: string; text: string; code: string; image: string; color: string; cta: string }
+
 export type SiteConfig = {
   name: string; tagline: string; about: string; logo: string; cover: string; gallery: string[]
+  template: TemplateId
+  home: Home
+  pages: { reviews: boolean; contact: boolean }
+  motion: { level: 'off' | 'subtle' | 'rich'; smooth: boolean }
   theme: Theme
   sections: Record<SectionKey, boolean>
   order: SectionKey[]
   announcement: { active: boolean; text: string }
-  offers: { title: string; text: string; code: string }[]
+  offers: Offer[]
   contact: { phone: string; whatsapp: string; email: string; address: string; instagram: string; facebook: string; youtube: string; mapsUrl: string }
   hours?: Day[]
   ordering: { enabled: boolean; delivery: boolean; pickup: boolean; minOrder: number; deliveryFee: number; freeDeliveryAbove: number; prepMins: number; area: string }
@@ -70,6 +100,10 @@ export function defaultConfig(name = ''): SiteConfig {
   const p = PRESETS[0]
   return {
     name, tagline: '', about: '', logo: '', cover: '', gallery: [],
+    template: 'classic',
+    home: defaultHome(),
+    pages: { reviews: true, contact: true },
+    motion: { level: 'rich', smooth: true },
     theme: { preset: p.id, primary: p.primary, accent: p.accent, background: p.background, text: p.text, mode: p.mode, headingFont: p.headingFont, bodyFont: p.bodyFont, radius: 'round', hero: 'image', buttons: 'pill', menuLayout: 'grid' },
     sections: { offers: true, menu: true, about: true, gallery: true, reviews: true, visit: true },
     order: [...SECTION_KEYS],
@@ -80,6 +114,35 @@ export function defaultConfig(name = ''): SiteConfig {
     ordering: { enabled: true, delivery: true, pickup: true, minOrder: 0, deliveryFee: 0, freeDeliveryAbove: 0, prepMins: 30, area: '' },
     seo: { title: '', description: '' },
     reviews: { show: true }
+  }
+}
+
+export function defaultHome(): Home {
+  return {
+    hero: { kicker: '', title: '', text: '', image: '', badge: '', cta: '', cta2: 'call', search: true, slides: [] },
+    blocks: Object.fromEntries(HOME_BLOCKS.map((k) => [k, { on: true, title: '', sub: '' }])) as Record<HomeBlock, Block>,
+    order: [...HOME_BLOCKS],
+    featured: [], highlights: [], stats: [], cta: { title: '', text: '', button: '' }
+  }
+}
+
+/** Fills in anything an older saved site does not have yet, so every part of the site can rely on it. */
+export function normalizeConfig(c: SiteConfig): SiteConfig {
+  const d = defaultConfig(c.name)
+  const h = { ...d.home, ...(c.home ?? {}) }
+  const order = (h.order ?? []).filter((k) => (HOME_BLOCKS as readonly string[]).includes(k))
+  return {
+    ...d, ...c,
+    template: (TEMPLATES.some((x) => x.id === c.template) ? c.template : 'classic') as TemplateId,
+    home: {
+      ...h,
+      hero: { ...d.home.hero, ...(h.hero ?? {}), slides: h.hero?.slides ?? [] },
+      blocks: Object.fromEntries(HOME_BLOCKS.map((k) => [k, { ...d.home.blocks[k], ...(h.blocks?.[k] ?? {}) }])) as Record<HomeBlock, Block>,
+      order: [...order, ...HOME_BLOCKS.filter((k) => !order.includes(k))]
+    },
+    pages: { ...d.pages, ...(c.pages ?? {}) },
+    motion: { ...d.motion, ...(c.motion ?? {}) },
+    offers: (c.offers ?? []).map((o) => ({ image: '', color: '', cta: '', ...o }))
   }
 }
 
