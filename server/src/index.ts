@@ -31,6 +31,8 @@ import fileRoutes from './routes/files.js'
 import releaseRoutes from './routes/releases.js'
 import subsRoutes, { subscriptionJobs } from './routes/subs.js'
 import supportRoutes from './routes/support.js'
+import siteRoutes, { startSiteJobs, stopSiteJobs } from './routes/sites.js'
+import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, SITE_CSP, isAppHost } from './lib/sites.js'
 import { initR2, setCors } from './lib/r2.js'
 
 export async function buildApp() {
@@ -98,6 +100,7 @@ export async function buildApp() {
   await app.register(releaseRoutes)
   await app.register(subsRoutes)
   await app.register(supportRoutes)
+  await app.register(siteRoutes)
 
   // The built web app (landing page, POS, guest QR, admin) on the same domain.
   const web = config.webDir ? resolve(config.webDir) : ''
@@ -105,6 +108,30 @@ export async function buildApp() {
     // Hashed files under /assets never change, so browsers keep them a year. index.html is always re-checked,
     // so a new deploy reaches every counter on its next load.
     const cache = (res: unknown, path: string) => (res as { header(k: string, v: string): void }).header('Cache-Control', /[\/]assets[\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache')
+    // Restaurant websites: <slug>.bitechez.com, a restaurant's own domain, or bitechez.com/s/<slug> (preview link).
+    // Their pages come from site.html with the restaurant's title, social preview and data already inside.
+    app.addHook('onRequest', async (req, reply) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return
+      const path = req.url.split('?')[0]
+      if (path.startsWith('/api/') || path.startsWith('/assets/')) return
+      const appHost = isAppHost(req.hostname)
+      const preview = appHost ? path.match(/^\/s\/([a-z0-9-]{3,40})\/?$/)?.[1] : undefined
+      if (appHost && !preview) return
+      const hs = preview ? await siteBySlug(preview) : await siteForHost(req.hostname)
+      if (!hs) {
+        if (/\.[a-z0-9]{2,5}$/i.test(path)) return
+        return reply.code(404).header('Cache-Control', 'no-store').type('text/html').send(notConnected(req.hostname))
+      }
+      if (!preview && req.hostname.startsWith('www.') && hs.canonical.startsWith('https://') && !hs.canonical.includes('://www.')) return reply.redirect(`${hs.canonical}${req.url}`, 301)
+      if (path === '/robots.txt') return reply.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${hs.canonical}/sitemap.xml\n`)
+      if (path === '/sitemap.xml') return reply.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${hs.canonical}/</loc><changefreq>daily</changefreq></url></urlset>\n`)
+      if (/\.[a-z0-9]{2,5}$/i.test(path) && path !== '/index.html') return
+      const canonical = preview ? `${config.publicUrl}/s/${hs.slug}` : hs.canonical
+      const b = await siteBundle(hs.restaurantId)
+      const html = renderSiteHtml(b ? { ...b, canonical } : null, canonical)
+      if (!html) return
+      return reply.header('Content-Security-Policy', SITE_CSP).header('Cache-Control', 'no-cache').type('text/html').send(html)
+    })
     await app.register(fastifyStatic, { root: web, cacheControl: false, setHeaders: cache, redirect: true })
     // Content Security Policy for the web app. Inline scripts in index.html (the preloader) are allowed by hash only.
     const html = existsSync(resolve(web, 'index.html')) ? readFileSync(resolve(web, 'index.html'), 'utf8') : ''
@@ -112,9 +139,9 @@ export async function buildApp() {
     const csp = [
       "default-src 'self'",
       `script-src 'self' ${hashes.join(' ')} https://*.cashfree.com https://*.razorpay.com`,
-      "style-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "img-src 'self' data: blob: https:",
-      "font-src 'self' data: https://*.razorpay.com https://*.cashfree.com",
+      "font-src 'self' data: https://fonts.gstatic.com https://*.razorpay.com https://*.cashfree.com",
       "connect-src 'self' https://*.cashfree.com https://*.razorpay.com https://qr.cyberlim.com https://*.r2.cloudflarestorage.com",
       "media-src 'self' blob: https:",
       'frame-src https://*.cashfree.com https://*.razorpay.com',
@@ -126,7 +153,7 @@ export async function buildApp() {
       'upgrade-insecure-requests'
     ].join('; ')
     app.addHook('onSend', async (req, reply, payload) => {
-      if (!req.url.startsWith('/api/')) {
+      if (!req.url.startsWith('/api/') && !reply.hasHeader('Content-Security-Policy')) {
         reply.header('Content-Security-Policy', config.production ? csp : csp.replace('; upgrade-insecure-requests', ''))
         reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(self "https://*.cashfree.com" "https://*.razorpay.com")')
       }
@@ -145,6 +172,9 @@ export async function buildApp() {
   }
   return app
 }
+
+const notConnected = (host: string) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Website coming soon</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#fbfaf5;color:#14231a;text-align:center;padding:24px}h1{font-size:22px;margin:0 0 8px}p{color:#5b6b60;margin:0;max-width:420px;line-height:1.5}</style></head><body><main><h1>This website is almost ready</h1><p>${host.replace(/[^a-z0-9.-]/gi, '')} is being connected. If you own it, finish the setup in BiteChez under More tools &rsaquo; Website.</p></main></body></html>`
 
 /** First boot: create the owner admin from ADMIN_EMAIL / ADMIN_PASSWORD. */
 async function seedAdmin() {
@@ -178,6 +208,7 @@ async function main() {
   console.log(`[api] BiteChez API listening on ${config.port}`)
   startWaWorker()
   startFlowJobs()
+  startSiteJobs()
   void housekeeping().catch(() => {})
   const hk = setInterval(() => void housekeeping().catch((e) => console.error('[hk]', e.message)), 3600_000)
 
@@ -186,6 +217,7 @@ async function main() {
     clearInterval(hk)
     stopWaWorker()
     stopFlowJobs()
+    stopSiteJobs()
     await app.close().catch(() => {})
     await pool.end().catch(() => {})
     redis.disconnect()

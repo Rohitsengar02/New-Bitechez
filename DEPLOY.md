@@ -72,6 +72,15 @@ Until it is linked, signups still work but mobile numbers are not verified.
 Admin panel → **Plans & pricing**: set prices, outlet, staff and WhatsApp message limits.
 Admin panel → **Settings**: trial length, support phone and email (shown to locked-out restaurants), announcement banner.
 
+## Step 6. Restaurant websites
+
+Every restaurant gets a free website at `<name>.yourdomain` and can connect its own domain from POS > More tools > Website.
+
+1. **Wildcard DNS (once).** At your domain provider add an `A` record with name `*` pointing to the server IP (the same IP as `@`). This makes every `<name>.yourdomain` reach the server. Caddy gets an HTTPS certificate for each site on its own.
+2. **Google reviews (once).** In Google Cloud Console create an API key, enable **Places API (New)** for it, and paste the key in Admin > Websites > Google reviews key. Restrict the key to the Places API. Reviews are cached for 6 hours per restaurant, so the free monthly credit goes a long way.
+3. **Custom domains.** Nothing to do. The owner types the domain, adds the one DNS record shown to them, and BiteChez checks it every few minutes and switches it on with HTTPS. You can see and block any domain in Admin > Websites. Admin > Websites also lets you choose which plans may connect a custom domain.
+4. **Payments.** Website orders are paid online only, through the restaurant's own Cashfree or Razorpay set up in More tools > Online payments. With Cashfree, the owner must add their website domain to the whitelist in the Cashfree dashboard (Developers > Whitelisting). Refunds for orders the restaurant rejects are made from the gateway dashboard.
+
 ## Updating to a new version
 
 ```bash

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import {
   LayoutDashboard, Store, Building2, Layers, CreditCard, MessageCircle, Users, ScrollText, Settings as Cog, LogOut, MoreHorizontal, Loader2, ShieldCheck, X,
-  TrendingUp, KeyRound, Package, FolderTree, Truck, HeartHandshake, Rocket, Wrench, ShieldAlert, Repeat, Share2, HardDrive, Headset
+  TrendingUp, KeyRound, Package, FolderTree, Truck, HeartHandshake, Rocket, Wrench, ShieldAlert, Repeat, Share2, HardDrive, Headset, Globe
 } from 'lucide-react'
 import { Logo } from '@/components/Shell'
 import { Button, Field, inputCls, softSpring, spring } from '@/components/ui'
@@ -17,6 +17,7 @@ import Payments from './Payments'
 import WhatsApp from './WhatsApp'
 import SettingsPage from './Settings'
 import ContactPage from './Contact'
+import Websites from './Websites'
 import { StoreProducts, StoreCategories, StoreOrders } from './Store'
 import { RevenuePage, EngagementPage, PaymentAccountPage } from './Insights'
 import { UpdatesPage, MaintenancePage, SecurityPage, SubscriptionsPage, ReferralsPage, StoragePage } from './Control'
@@ -26,7 +27,7 @@ import { UpdatesPage, MaintenancePage, SecurityPage, SubscriptionsPage, Referral
 type PageKey =
   | 'overview' | 'revenue' | 'restaurants' | 'outlets' | 'users' | 'plans' | 'payments' | 'gateway'
   | 'store' | 'store-categories' | 'store-orders' | 'engagement' | 'whatsapp' | 'audit' | 'settings'
-  | 'subscriptions' | 'updates' | 'maintenance' | 'security' | 'referrals' | 'storage' | 'contact'
+  | 'subscriptions' | 'updates' | 'maintenance' | 'security' | 'referrals' | 'storage' | 'contact' | 'websites'
 type NavItem = { key: PageKey; label: string; icon: typeof Store; mobile?: boolean }
 const SECTIONS: { title: string; items: NavItem[] }[] = [
   { title: 'Dashboard', items: [
@@ -50,6 +51,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     { key: 'store-orders', label: 'Supply orders', icon: Truck }
   ] },
   { title: 'Growth', items: [
+    { key: 'websites', label: 'Websites', icon: Globe },
     { key: 'engagement', label: 'Guests & apps', icon: HeartHandshake },
     { key: 'referrals', label: 'Referrals', icon: Share2 },
     { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
@@ -124,6 +126,7 @@ function Shell() {
   else if (page === 'referrals') body = <ReferralsPage />
   else if (page === 'storage') body = <StoragePage />
   else if (page === 'contact') body = <ContactPage />
+  else if (page === 'websites') body = <Websites />
   else body = <SettingsPage />
 
   return (

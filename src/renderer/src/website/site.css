@@ -1,0 +1,12 @@
+/* The restaurant website page (site.html). Tailwind utilities plus the site kit; no POS styles. */
+@import 'tailwindcss';
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  scroll-behavior: smooth;
+}
+body {
+  -webkit-tap-highlight-color: transparent;
+}

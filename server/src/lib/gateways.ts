@@ -138,6 +138,7 @@ type BillRow = { id: string; restaurant_id: string; outlet_id: string; gateway_i
 export async function settleBill(payId: string): Promise<{ status: string; amount: number; orderRef: string }> {
   const p = await one<BillRow>('SELECT * FROM bill_payments WHERE id = $1', [payId])
   if (!p) throw new HttpError(404, 'not_found', 'Payment not found')
+  if (p.status === 'paid' && p.source === 'web') await (await import('../routes/sites.js')).finalizeWebOrder(p.id)
   if (p.status !== 'pending' || !p.gateway_order_id || !p.gateway_id) return { status: p.status, amount: p.amount, orderRef: p.order_ref }
   const gw = await gatewayById(p.gateway_id)
   if (!gw) return { status: p.status, amount: p.amount, orderRef: p.order_ref }
@@ -150,13 +151,21 @@ export async function settleBill(payId: string): Promise<{ status: string; amoun
   if (Math.round(s.amount) !== p.amount) throw new HttpError(409, 'amount_mismatch', 'The amount paid does not match the bill. Check the payment in your gateway dashboard.')
   await tx(async (c) => {
     const upd = await c.query("UPDATE bill_payments SET status = 'paid', paid_at = now(), gateway_payment_id = $2 WHERE id = $1 AND status = 'pending' RETURNING id", [p.id, s.paymentId ?? null])
-    if (!upd.rowCount) return
+    if (!upd.rowCount) return false
+    // Website orders are not on any counter yet: they reach the POS as a new paid order instead (routes/sites.ts).
+    if (p.source === 'web') return true
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [p.outlet_id])
     await c.query(
       `INSERT INTO sync_docs (outlet_id, store, coll, doc_id, data, device) VALUES ($1, 'qr', 'inbox', $2, $3, 'server')
        ON CONFLICT (outlet_id, store, coll, doc_id) DO NOTHING`,
       [p.outlet_id, `pay_${p.id}`, JSON.stringify({ type: 'payment', ref: `pay_${p.id}`, table: p.table_ref ?? '', orderId: p.order_ref, amount: p.amount, provider: p.provider, paymentId: s.paymentId ?? null, source: p.source, device: p.device ?? null, at: Date.now() })]
     )
+    return true
   })
+  if (p.source === 'web') {
+    // Also covers a payment confirmed earlier whose hand-over to the POS did not finish.
+    const { finalizeWebOrder } = await import('../routes/sites.js')
+    await finalizeWebOrder(p.id)
+  }
   return { status: 'paid', amount: p.amount, orderRef: p.order_ref }
 }
