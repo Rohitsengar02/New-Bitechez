@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('bitechez', {
     serialStatus: (path: string, opts: unknown) => ipcRenderer.invoke('printers:serial-status', path, opts),
     serialDetect: (paths: string[]) => ipcRenderer.invoke('printers:serial-detect', paths),
     serialRelease: (path: string) => ipcRenderer.invoke('printers:serial-release', path),
+    serialDiagnose: () => ipcRenderer.invoke('printers:serial-diagnose'),
     pick: (id: string) => ipcRenderer.invoke('printers:pick', id),
     onDevices: (cb: (d: unknown) => void) => {
       const h = (_e: unknown, d: unknown) => cb(d)

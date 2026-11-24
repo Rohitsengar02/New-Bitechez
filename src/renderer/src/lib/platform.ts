@@ -16,7 +16,10 @@ interface Bridge {
 export type DevicePick = { kind: 'bluetooth' | 'usb'; list: { id: string; name: string }[] }
 export type SerialOpts = { baud: number; dataBits: 7 | 8; stopBits: 1 | 2; parity: 'none' | 'even' | 'odd'; flow: 'none' | 'rtscts' | 'xonxoff' }
 export type SerialPortInfo = { path: string; manufacturer: string; chip: string; vendorId: string; productId: string; friendly: string }
-export type SerialStatus = { answered: boolean; online?: boolean; coverOpen?: boolean; paperLow?: boolean; paperOut?: boolean }
+export type SerialSignals = { cts: boolean; dsr: boolean; dcd: boolean }
+export type SerialStatus = { answered: boolean; online?: boolean; coverOpen?: boolean; paperLow?: boolean; paperOut?: boolean; signals?: SerialSignals | null }
+export type SerialPortReport = { path: string; label: string; state: 'answered' | 'device' | 'empty' | 'unknown' | 'busy' | 'missing' | 'error'; baud?: number; error?: string; signals?: SerialSignals | null }
+export type SerialDiagnosis = { ports: SerialPortReport[]; installed: { name: string; port: string; driver: string }[] }
 export interface PrinterBridge {
   scan(extra?: string): Promise<{ subnets: string[]; found: { host: string; port: number }[] }>
   probe(host: string, port: number): Promise<boolean>
@@ -28,6 +31,7 @@ export interface PrinterBridge {
   serialStatus?(path: string, opts: SerialOpts): Promise<SerialStatus>
   serialDetect?(paths: string[]): Promise<{ found: { path: string; baud: number }[]; tried: { path: string; error?: string }[] }>
   serialRelease?(path: string): Promise<void>
+  serialDiagnose?(): Promise<SerialDiagnosis>
   pick(id: string): Promise<boolean>
   onDevices(cb: (d: DevicePick) => void): () => void
 }

@@ -364,6 +364,30 @@ export async function serialStatus(p: PrinterCfg) {
   }
 }
 
+export type SerialVerdict = { tone: 'success' | 'warn' | 'info'; title: string; body: string }
+
+/**
+ * After data went out on a COM port, checks whether a printer is really there. Windows accepts bytes on any open
+ * COM port even with nothing attached, so "sent" alone does not mean printed.
+ */
+export async function confirmSerial(p: PrinterCfg): Promise<SerialVerdict> {
+  const at = `${p.comPath} at ${p.serial?.baud ?? 9600} baud`
+  const st = await serialStatus(p)
+  if (!st) {
+    const err = usePrinters.getState().printers.find((x) => x.id === p.id)?.lastError
+    return { tone: 'warn', title: `${p.comPath} stopped answering`, body: err ?? 'Run Check ports in printer settings.' }
+  }
+  if (st.answered) return st.problem ? { tone: 'warn', title: st.problem, body: `The printer on ${p.comPath} reported it.` } : { tone: 'success', title: 'Printer confirmed', body: `The printer on ${at} is online.` }
+  const sig = st.signals
+  if (sig && !sig.cts && !sig.dsr && !sig.dcd) {
+    const msg = `Nothing seems connected to ${p.comPath}, so the data went nowhere. This is probably not the printer's port. Use Check ports to find the right one.`
+    usePrinters.getState().update(p.id, { status: 'error', lastError: msg })
+    return { tone: 'warn', title: `No printer on ${p.comPath}`, body: msg }
+  }
+  usePrinters.getState().update(p.id, { status: 'unknown', lastError: undefined })
+  return { tone: 'info', title: `Sent to ${at}`, body: 'The printer did not confirm. If no page came out, try the other baud rates, or use Check ports: the printer may be on another port or on USB.' }
+}
+
 function outletInfo() {
   const o = useOps.getState().outlet
   return { name: o.name, address: o.address, phone: o.phone, gstin: o.gstin, fssai: o.fssai, footer: o.billFooter, gstRate: o.gstRate }

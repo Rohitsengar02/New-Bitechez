@@ -7,9 +7,9 @@ import {
 import { usePos } from '@/store/pos'
 import { Page, StatCard, Badge, Button, Toggle, Modal, Field, inputCls } from '@/components/ui'
 import { cn } from '@/lib/format'
-import { bridge, isDesktop, type DevicePick } from '@/lib/platform'
+import { bridge, isDesktop, type DevicePick, type SerialDiagnosis } from '@/lib/platform'
 import {
-  usePrinters, newPrinter, support, testPrint, openDrawer, pickBluetooth, pickUsb, serialStatus, colsOf, previewImage, useReceipt, BAUD_RATES, defaultSerial,
+  usePrinters, newPrinter, support, testPrint, openDrawer, pickBluetooth, pickUsb, confirmSerial, colsOf, previewImage, useReceipt, BAUD_RATES, defaultSerial,
   type PrinterCfg, type PrinterKind
 } from '@/lib/printing'
 import { colsFor, makeLogo, type BillStyle, type ReceiptTemplate } from '@/lib/escpos'
@@ -230,6 +230,11 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
   const test = async () => {
     setBusy('test')
     const ok = await testPrint(p)
+    if (ok && p.kind === 'serial') {
+      const v = await confirmSerial(p)
+      setBusy('')
+      return toast(v)
+    }
     setBusy('')
     const cur = usePrinters.getState().printers.find((x) => x.id === p.id)
     toast(ok ? { title: 'Test page sent', body: p.name, tone: 'success' } : { title: `${p.name} did not print`, body: cur?.lastError, tone: 'warn' })
@@ -237,9 +242,9 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
   const check = async () => {
     if (p.kind === 'serial') {
       setBusy('check')
-      const st = await serialStatus(p)
+      const v = await confirmSerial(p)
       setBusy('')
-      if (st && !st.answered) toast({ title: `${p.comPath} is open`, body: 'The printer did not report its status. That is normal for many models; use Test print to check.', tone: 'info' })
+      toast(v)
       return
     }
     if (p.kind !== 'lan' || !bridge?.printers) return test()
@@ -261,7 +266,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
       /* chooser closed */
     }
   }
-  const status = p.status === 'ready' ? { tone: 'green' as const, label: 'Ready' } : p.status === 'error' ? { tone: 'red' as const, label: 'Problem' } : { tone: 'gray' as const, label: 'Not tested' }
+  const status = p.status === 'ready' ? { tone: 'green' as const, label: 'Ready' } : p.status === 'error' ? { tone: 'red' as const, label: 'Problem' } : { tone: 'gray' as const, label: p.kind === 'serial' && p.printed ? 'Not confirmed' : 'Not tested' }
   return (
     <motion.div layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04 }} className={cn('card relative overflow-hidden p-4', p.status === 'error' && 'ring-2 ring-rose-200')}>
       <div className="flex items-start gap-3">
@@ -389,7 +394,10 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
       <div className="flex w-full flex-wrap items-center gap-2">
         <Button tone="soft" onClick={() => (usePrinters.getState().remove(live.id), onClose())}><Trash2 size={14} /> Remove</Button>
         <Button className="ml-auto" onClick={makeDefault}><Star size={14} /> Default bill printer</Button>
-        <Button onClick={() => testPrint(live)}><FileText size={14} /> Test print</Button>
+        <Button onClick={async () => {
+          const ok = await testPrint(live)
+          if (live.kind === 'serial') toast(ok ? await confirmSerial(live) : { title: `${live.name} did not print`, body: usePrinters.getState().printers.find((x) => x.id === live.id)?.lastError, tone: 'warn' })
+        }}><FileText size={14} /> Test print</Button>
         <Button tone="primary" onClick={onClose}>Done</Button>
       </div>
     }>
@@ -435,6 +443,7 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
                 </div>
               )}
               <p className="text-[11px] leading-snug text-ink-500">Use the same port and baud rate as your other POS software, and close that software first: only one program can use a COM port.</p>
+              <PortCheck onPick={(path, baud) => (up({ comPath: path }), baud && upSer({ baud }))} />
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">
@@ -496,6 +505,71 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
   )
 }
 
+const portState: Record<SerialDiagnosis['ports'][number]['state'], { tone: 'green' | 'red' | 'gray' | 'amber'; label: string; hint: string }> = {
+  answered: { tone: 'green', label: 'Printer found', hint: 'A printer answered on this port.' },
+  device: { tone: 'amber', label: 'Something connected', hint: 'A device is cabled here but did not answer. It may be the printer: test print with the baud rate from your other POS.' },
+  empty: { tone: 'gray', label: 'Nothing connected', hint: 'No device signals on this port. Printing here goes nowhere.' },
+  unknown: { tone: 'gray', label: 'Free, no answer', hint: 'The port opened but nothing answered. Try a test print here.' },
+  busy: { tone: 'red', label: 'In use', hint: 'Another program (probably your other POS software) is holding this port. Close it fully, also from the system tray, then check again.' },
+  missing: { tone: 'red', label: 'Not found', hint: 'Windows lists this port but it could not be opened.' },
+  error: { tone: 'red', label: 'Error', hint: '' }
+}
+
+/** Desktop app only: checks every COM port and lists installed Windows printers, so the owner can see where the built-in printer really is. */
+function PortCheck({ onPick }: { onPick: (path: string, baud?: number) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [res, setRes] = useState<SerialDiagnosis | null>(null)
+  const [err, setErr] = useState('')
+  if (!bridge?.printers?.serialDiagnose) return null
+  const run = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      setRes(await bridge!.printers!.serialDiagnose!())
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+    setBusy(false)
+  }
+  const posLike = (res?.installed ?? []).filter((x) => /^(COM\d|USB\d|TMUSB|ESDPRT|LPT)/i.test(x.port) && !/pdf|xps|onenote|fax/i.test(x.name))
+  return (
+    <div className="space-y-2">
+      <Button size="sm" tone="soft" onClick={run} disabled={busy}>{busy ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} {busy ? 'Checking ports…' : 'Check ports'}</Button>
+      {err && <p className="text-xs text-rose-600">{err}</p>}
+      {res && (
+        <div className="space-y-1.5 rounded-xl bg-white p-2.5 ring-1 ring-ink-100">
+          {!res.ports.length && <p className="text-xs text-ink-500">Windows shows no COM ports on this computer, so the built-in printer is not a COM printer.</p>}
+          {res.ports.map((r) => {
+            const m = portState[r.state]
+            return (
+              <div key={r.path} className="flex items-start gap-2 text-xs">
+                <span className="w-14 shrink-0 pt-0.5 font-bold">{r.path}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={m.tone}>{m.label}{r.baud ? ` · ${r.baud}` : ''}</Badge>
+                    {r.label && <span className="truncate text-ink-400">{r.label}</span>}
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-ink-500">{r.state === 'error' ? r.error : m.hint}</p>
+                </div>
+                {(r.state === 'answered' || r.state === 'device' || r.state === 'unknown') && <Button size="sm" onClick={() => onPick(r.path, r.baud)}>Use</Button>}
+              </div>
+            )
+          })}
+          {posLike.length > 0 && (
+            <div className="border-t border-ink-100 pt-2 text-xs">
+              <p className="font-semibold">Printers installed in Windows</p>
+              {posLike.map((x) => (
+                <p key={x.name} className="text-ink-500"><b className="text-ink-700">{x.name}</b> on {x.port}{x.driver ? ` · ${x.driver}` : ''}</p>
+              ))}
+              {posLike.some((x) => /^USB|TMUSB/i.test(x.port)) && <p className="mt-1 text-[11px] leading-snug text-saffron-800">A receipt printer on a USB port is installed in Windows. If that is the built-in printer, add it under Installed instead of Built-in / COM.</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Desktop app only: finds the built-in printer on a COM port and works out its baud rate. */
 function SerialAdd({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (p: PrinterCfg) => void }) {
   const toast = usePos((s) => s.toast)
@@ -542,9 +616,11 @@ function SerialAdd({ open, onClose, onAdded }: { open: boolean; onClose: () => v
     usePrinters.getState().add(p)
     const ok = await testPrint(p)
     const err = usePrinters.getState().printers.find((x) => x.id === p.id)?.lastError
+    const v = ok ? await confirmSerial(p) : null
     usePrinters.getState().remove(p.id)
     setBusy('')
-    toast(ok ? { title: 'Test page sent', body: `${path} at ${baud} baud. If the page shows garbage, try another baud rate.`, tone: 'success' } : { title: 'Did not print', body: err, tone: 'warn' })
+    toast(v ?? { title: 'Did not print', body: err, tone: 'warn' })
+    if (v) setNote(v.tone === 'success' ? `${v.body} If the page shows garbage, try another baud rate.` : v.body)
   }
   const save = () => {
     const p = draft()
@@ -577,6 +653,7 @@ function SerialAdd({ open, onClose, onAdded }: { open: boolean; onClose: () => v
               <Button size="sm" onClick={list} disabled={!!busy}>{busy === 'list' ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Scan ports</Button>
               <Button size="sm" tone="soft" onClick={detect} disabled={!ports.length || !!busy}>{busy === 'detect' ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />} Find printer and baud</Button>
             </div>
+            <PortCheck onPick={(pp, b) => (setPath(pp), b && setBaud(b))} />
           </div>
         </Field>
         <div className="grid grid-cols-2 gap-2">
