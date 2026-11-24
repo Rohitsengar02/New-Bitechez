@@ -2,12 +2,19 @@ name: Windows installer
 
 # Builds BiteChez-POS-Setup.exe on a real Windows machine.
 # - Push a tag like v1.0.1 to publish a GitHub Release (the desktop app auto-updates from it).
-# - Or run it by hand from the Actions tab to just get the .exe as a download.
+# - Or run it by hand from the Actions tab. With "Publish a GitHub Release" ticked (default)
+#   it publishes the release too; unticked it only keeps the .exe as a run artifact.
+#   Releases don't count toward the Actions artifact storage quota.
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a GitHub Release (download link + auto-update)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -31,20 +38,21 @@ jobs:
         run: npm run typecheck
 
       - name: Build installer
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.release != true }}
         run: npm run dist:win
         env:
           # Your server address, e.g. https://pos.yourbrand.in (Settings > Secrets and variables > Actions > Variables).
           VITE_API_URL: ${{ vars.BITECHEZ_API_URL || 'https://bitechez.com' }}
 
       - name: Build and publish release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
         run: npm run release:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VITE_API_URL: ${{ vars.BITECHEZ_API_URL || 'https://bitechez.com' }}
 
       - name: Upload installer
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.release != true }}
         uses: actions/upload-artifact@v4
         with:
           name: BiteChez-POS-Windows
