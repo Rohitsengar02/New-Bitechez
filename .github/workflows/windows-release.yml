@@ -44,6 +44,18 @@ jobs:
           # Your server address, e.g. https://pos.yourbrand.in (Settings > Secrets and variables > Actions > Variables).
           VITE_API_URL: ${{ vars.BITECHEZ_API_URL || 'https://bitechez.com' }}
 
+      - name: Tag the version (manual release runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.release == true }}
+        shell: bash
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG already exists"
+          else
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
       - name: Build and publish release
         if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
         run: npm run release:win
