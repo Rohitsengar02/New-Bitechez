@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import { execFile } from 'node:child_process'
 import type { SerialPort as SP } from 'serialport'
 
 // Built-in thermal printers on POS terminals usually sit on a COM port (often a CH340 USB-serial chip).
@@ -56,7 +57,8 @@ function close(path: string) {
 const friendly = (e: unknown, path: string) => {
   const m = e instanceof Error ? e.message : String(e)
   if (/access denied|busy|EBUSY|resource busy/i.test(m)) return new Error(`${path} is in use by another program. Close the other POS software and try again.`)
-  if (/file not found|cannot find|ENOENT|no such file/i.test(m)) return new Error(`${path} was not found. Check the printer cable, then scan again.`)
+  if (/file not found|cannot find|ENOENT|no such file|code 2\b/i.test(m)) return new Error(`${path} was not found. Check the printer cable, then scan again.`)
+  if (/code (31|121|1167)\b|semaphore|not functioning|device.*not connected/i.test(m)) return new Error(`${path} is not responding. Turn the POS machine's printer off and on (or restart the machine), then try again.`)
   return new Error(`${path}: ${m}`)
 }
 
@@ -71,6 +73,8 @@ async function open(path: string, opts: SerialOpts) {
     )
     p.open((err) => (err ? reject(friendly(err, path)) : resolve(p)))
   })
+  // Many built-in printers only take data while the computer holds DTR (and RTS) on, which some drivers leave off.
+  await new Promise<void>((r) => port.set(opts.flow === 'rtscts' ? { dtr: true } : { dtr: true, rts: true }, () => r()))
   port.on('error', () => void close(path))
   port.on('close', () => held.get(path)?.port === port && held.delete(path))
   const n: Held = { port, opts }
@@ -133,12 +137,22 @@ function ask(port: SP, n: number, wait = 350) {
   })
 }
 
+export type Signals = { cts: boolean; dsr: boolean; dcd: boolean }
+/** Reads the modem lines. A printer that is powered and cabled usually holds DSR and/or CTS on; an empty port shows all off. */
+function signals(port: SP) {
+  return new Promise<Signals | null>((resolve) => {
+    const t = setTimeout(() => resolve(null), 500)
+    port.get((err, v) => (clearTimeout(t), resolve(err || !v ? null : { cts: !!v.cts, dsr: !!v.dsr, dcd: !!v.dcd })))
+  })
+}
+
 async function status(path: string, opts: SerialOpts) {
   return enqueue(path, async () => {
     try {
       const h = await open(path, opts)
+      const lines = await signals(h.port)
       const s1 = await ask(h.port, 1)
-      if (s1 === null) return { answered: false }
+      if (s1 === null) return (keepAlive(path), { answered: false, signals: lines })
       const s2 = await ask(h.port, 2)
       const s4 = await ask(h.port, 4)
       keepAlive(path)
@@ -147,7 +161,8 @@ async function status(path: string, opts: SerialOpts) {
         online: (s1 & 0x08) === 0,
         coverOpen: s2 !== null && (s2 & 0x04) !== 0,
         paperLow: s4 !== null && (s4 & 0x0c) !== 0,
-        paperOut: s4 !== null && (s4 & 0x60) !== 0
+        paperOut: s4 !== null && (s4 & 0x60) !== 0,
+        signals: lines
       }
     } catch (e) {
       await close(path)
@@ -192,6 +207,59 @@ async function detect(paths: string[]) {
   return { found, tried }
 }
 
+/** Installed Windows printers with their port (COM3:, USB001, …), so we can tell when the POS printer is really a USB printer. */
+function windowsPrinters() {
+  if (process.platform !== 'win32') return Promise.resolve([] as { name: string; port: string; driver: string }[])
+  return new Promise<{ name: string; port: string; driver: string }[]>((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Printer | Select-Object Name,PortName,DriverName | ConvertTo-Json -Compress'],
+      { timeout: 10_000, windowsHide: true },
+      (err, out) => {
+        if (err || !out.trim()) return resolve([])
+        try {
+          const j = JSON.parse(out)
+          const arr = (Array.isArray(j) ? j : [j]) as { Name?: string; PortName?: string; DriverName?: string }[]
+          resolve(arr.map((x) => ({ name: x.Name ?? '', port: x.PortName ?? '', driver: x.DriverName ?? '' })).filter((x) => x.name))
+        } catch {
+          resolve([])
+        }
+      }
+    )
+  })
+}
+
+export type PortReport = { path: string; label: string; state: 'answered' | 'device' | 'empty' | 'unknown' | 'busy' | 'missing' | 'error'; baud?: number; error?: string; signals?: Signals | null }
+
+/** Checks every COM port: free or held by another program, whether something is cabled to it, and whether a printer answers (and at which baud). */
+async function diagnose() {
+  const [ports, installed] = await Promise.all([list().catch(() => []), windowsPrinters()])
+  const reports: PortReport[] = []
+  for (const p of ports) {
+    const label = [p.friendly || p.manufacturer, p.chip && `${p.chip} USB-serial`].filter(Boolean).join(' · ')
+    const r: PortReport = { path: p.path, label, state: 'unknown' }
+    for (const baud of [9600, 19200, 38400, 115200, 57600]) {
+      try {
+        const st = await status(p.path, { baud, dataBits: 8, stopBits: 1, parity: 'none', flow: 'none' })
+        if (r.signals === undefined) r.signals = st.signals
+        if (st.answered) {
+          r.state = 'answered'
+          r.baud = baud
+          break
+        }
+      } catch (e) {
+        r.error = e instanceof Error ? e.message : String(e)
+        r.state = /in use/.test(r.error) ? 'busy' : /not found/.test(r.error) ? 'missing' : 'error'
+        break
+      }
+    }
+    if (r.state === 'unknown' && r.signals) r.state = r.signals.cts || r.signals.dsr || r.signals.dcd ? 'device' : 'empty'
+    await close(p.path)
+    reports.push(r)
+  }
+  return { ports: reports, installed }
+}
+
 export function registerSerialIpc() {
   ipcMain.handle('printers:serial-list', () => list())
   ipcMain.handle('printers:serial-write', async (_e, path, opts, b64) => {
@@ -203,6 +271,7 @@ export function registerSerialIpc() {
     if (!Array.isArray(paths) || paths.length > 32) throw new Error('bad ports')
     return detect(paths.map(validPath))
   })
+  ipcMain.handle('printers:serial-diagnose', () => diagnose())
   ipcMain.handle('printers:serial-release', (_e, path) => close(validPath(path)))
 }
 
