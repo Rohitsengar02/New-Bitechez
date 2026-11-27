@@ -16,6 +16,9 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    buildFeatures {
+        aidl = true
+    }
     buildTypes {
         release {
             minifyEnabled false
@@ -36,6 +39,10 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Built-in printers on POS terminals. Sunmi: official library (Apache-2.0). iMin: SDK 2 for Android 12+ terminals
+    // (the SDK 1 jar for older ones is in libs/). Both are only used when the terminal has that printer.
+    implementation 'com.sunmi:printerlibrary:1.0.24'
+    implementation 'com.github.iminsoftware:IminPrinterLibrary:V2.0.0.18' 
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

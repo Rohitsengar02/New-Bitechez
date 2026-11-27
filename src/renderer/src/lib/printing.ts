@@ -1,13 +1,14 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { bridge, isDesktop, type SerialOpts } from './platform'
+import { bridge, isDesktop, isNative, type SerialOpts } from './platform'
 import {
-  billDoc, kotDoc, refundDoc, testDoc, toEscpos, toRaster, toCanvas, receiptPage, toB64, fromB64, colsFor, defaultTemplate, Doc, type Font, type LogoBits, type Paper, type ReceiptBill, type ReceiptTemplate
+  billDoc, kotDoc, refundDoc, testDoc, docLines, toEscpos, toRaster, toCanvas, receiptPage, toB64, fromB64, colsFor, defaultTemplate, Doc, type Font, type LogoBits, type Paper, type ReceiptBill, type ReceiptTemplate
 } from './escpos'
 import { totals, lineTotal, type Order, type Kot } from '@/store/pos'
 import { useOps } from '@/store/ops'
 import { kotSlips } from './kotRouting'
 import { bridgePrint, bridgeStatus, type BridgeTarget } from './printBridge'
+import { nativePrint, nativeStatus, nativeDetect, type NativeTarget } from './nativePrinter'
 import { enqueue, retry, retryable, recoverOnStart, setExecutor, BACKOFF, type JobKind } from './printQueue'
 
 // Printers set up on this device. Each one is reached one of six ways:
@@ -17,9 +18,12 @@ import { enqueue, retry, retryable, recoverOnStart, setExecutor, BACKOFF, type J
 //   usb        USB without a driver, through WebUSB (desktop app, Chrome)
 //   winraw     a printer installed in Windows/macOS, raw ESC/POS through its print queue (desktop app): fast, cut, drawer
 //   system     a printer installed in Windows/macOS, printed silently as a page through its driver (desktop app)
+//   builtin    the printer built into an Android POS terminal: Sunmi, iMin, iPos-family (Android app)
 //   browser    the browser's print dialog (works everywhere, as a last resort)
+// In the Android app, bluetooth (paired, Bluetooth Classic), usb and lan printers go through the app's own plugin
+// instead (via 'native').
 
-export type PrinterKind = 'serial' | 'lan' | 'bluetooth' | 'usb' | 'winraw' | 'system' | 'browser'
+export type PrinterKind = 'serial' | 'lan' | 'bluetooth' | 'usb' | 'winraw' | 'system' | 'builtin' | 'browser'
 export type RenderMode = 'text' | 'image'
 export interface PrinterCfg {
   id: string
@@ -31,7 +35,7 @@ export interface PrinterCfg {
   deviceName?: string
   usb?: { vendorId: number; productId: number; serial?: string }
   /** 'bridge': BiteChez in a browser reaches this LAN, COM or installed printer through the desktop app on the same computer. */
-  via?: 'bridge'
+  via?: 'bridge' | 'native'
   /** COM port and line settings, for kind 'serial'. */
   comPath?: string
   serial?: SerialOpts
@@ -142,11 +146,13 @@ export const useReceipt = create<TemplateState>()(
 const nav = navigator as any
 export const support = {
   serial: isDesktop && !!bridge?.printers?.serialList,
-  lan: isDesktop && !!bridge?.printers,
+  lan: (isDesktop && !!bridge?.printers) || isNative,
   system: isDesktop && !!bridge?.printers,
   winraw: isDesktop && !!bridge?.printers?.winRaw,
-  bluetooth: !!nav.bluetooth,
-  usb: !!nav.usb,
+  bluetooth: !!nav.bluetooth || isNative,
+  usb: !!nav.usb || isNative,
+  /** Android app: the terminal's built-in printer, paired Bluetooth printers, USB and network printers. */
+  native: isNative,
   browser: true
 }
 
@@ -276,7 +282,20 @@ export function bridgeTarget(p: PrinterCfg): BridgeTarget {
   throw new Error('This printer cannot go through the print bridge')
 }
 
-async function sendBytes(p: PrinterCfg, data: Uint8Array) {
+/** Where the Android app's printer plugin should send a printer's bytes. */
+export function nativeTarget(p: PrinterCfg): NativeTarget {
+  if (p.kind === 'builtin') return { kind: 'builtin', vendor: p.deviceId ?? '' }
+  if (p.kind === 'bluetooth') return { kind: 'bluetooth', address: p.deviceId ?? '' }
+  if (p.kind === 'usb' && p.usb) return { kind: 'usb', vendorId: p.usb.vendorId, productId: p.usb.productId }
+  if (p.kind === 'lan') return { kind: 'lan', host: p.host!, port: p.port ?? 9100 }
+  throw new Error('This printer does not work in the Android app')
+}
+
+async function sendBytes(p: PrinterCfg, data: Uint8Array, text?: string) {
+  if (p.kind === 'builtin' || (p.via === 'native' && isNative)) {
+    await nativePrint(nativeTarget(p), toB64(data), text)
+    return
+  }
   if (p.via === 'bridge' && !bridge) {
     await bridgePrint(bridgeTarget(p), toB64(data))
     return
@@ -311,7 +330,9 @@ export async function sendDoc(p: PrinterCfg, doc: Doc, extra: Extra = {}) {
     if (!ok) throw new Error('The printer did not accept the job')
     return
   }
-  await sendBytes(p, p.render === 'image' ? toRaster(doc, opts) : toEscpos(doc, opts))
+  // iPos-family built-in printers take text, not raw bytes.
+  const text = p.kind === 'builtin' && p.deviceId === 'ipos' ? docLines(doc).join('\n') : undefined
+  await sendBytes(p, p.render === 'image' ? toRaster(doc, opts) : toEscpos(doc, opts), text)
 }
 
 // ---------- the print queue ----------
@@ -380,6 +401,7 @@ export function startPrintService() {
   // Starts the Windows print helper early (its first start takes ~2 s), so the first bill prints at once.
   const firstRaw = usePrinters.getState().printers.find((p) => p.kind === 'winraw' && !p.via)
   if (firstRaw) setTimeout(() => void winrawStatus(firstRaw), 3000)
+  if (isNative) setTimeout(() => void addBuiltinOnce(), 2500)
   const tick = async () => {
     for (const p of usePrinters.getState().printers) {
       if (p.kind === 'browser') continue
@@ -391,6 +413,7 @@ export function startPrintService() {
         if (!st || st.reachable === false || st.problem) continue
       }
       if (p.kind === 'winraw' && !p.via && (await winrawStatus(p))) continue
+      if ((p.kind === 'builtin' || p.via === 'native') && isNative && (await printerProblem(p))) continue
       if (p.kind === 'serial' && !p.via) {
         const st = await serialStatus(p)
         if (!st || (!st.answered && st.signals && !st.signals.cts && !st.signals.dsr && !st.signals.dcd)) continue
@@ -411,6 +434,7 @@ const how = (p: PrinterCfg) =>
     usb: 'USB',
     system: p.deviceName ?? 'Installed',
     winraw: `${p.deviceName ?? 'Installed'} (raw)`,
+    builtin: p.deviceName ?? 'Built-in printer',
     browser: 'Browser'
   })[p.kind] + (p.render === 'image' && p.kind !== 'system' && p.kind !== 'browser' ? ', image mode' : '')
 
@@ -421,6 +445,52 @@ export async function testPrint(p: PrinterCfg) {
 export async function openDrawer(p: PrinterCfg) {
   if (p.kind === 'system' || p.kind === 'browser') return false
   return enqueue({ printer: p, kind: 'drawer', title: 'Open cash drawer', maxAttempts: 1, payload: { type: 'bytes', b64: toB64(new Uint8Array([0x1b, 0x40, 0x1b, 0x70, 0x00, 0x19, 0xfa])) } })
+}
+
+/**
+ * Android app: what the printer path knows now. Built-in Sunmi and iMin printers report paper out, cover open and
+ * overheating; network printers whether they answer. Returns the problem, or ''.
+ */
+export async function printerProblem(p: PrinterCfg) {
+  if (!isNative || !(p.kind === 'builtin' || p.via === 'native')) return ''
+  let t: NativeTarget
+  try {
+    t = nativeTarget(p)
+  } catch {
+    return ''
+  }
+  const st = await nativeStatus(t)
+  if (st.problem) usePrinters.getState().update(p.id, { status: 'error', lastError: st.problem })
+  else if (st.known && p.status === 'error') usePrinters.getState().update(p.id, { status: 'ready', lastError: undefined })
+  return st.problem
+}
+
+const BUILTIN_SEEN = 'bitechez-builtin-seen'
+/**
+ * Android app: adds the terminal's built-in printer the first time it is found, set to print bills and KOTs. Once
+ * added (or removed by the owner) it is not added again, so the owner's choice stays.
+ */
+export async function addBuiltinOnce() {
+  let seen = ''
+  try {
+    seen = localStorage.getItem(BUILTIN_SEEN) ?? ''
+  } catch {
+    /* storage blocked */
+  }
+  const d = await nativeDetect().catch(() => null)
+  const b = d?.builtin[0]
+  if (!b || seen === b.vendor) return null
+  try {
+    localStorage.setItem(BUILTIN_SEEN, b.vendor)
+  } catch {
+    /* storage blocked */
+  }
+  const { printers, add } = usePrinters.getState()
+  if (printers.some((p) => p.kind === 'builtin')) return null
+  // Sunmi and iMin handhelds and desks use 58 mm paper on most models; the owner can switch to 80 mm.
+  const p = newPrinter({ name: b.name, kind: 'builtin', deviceId: b.vendor, deviceName: b.name, paper: 58, cut: b.vendor !== 'ipos', status: 'ready' })
+  add(p)
+  return p
 }
 
 /** What Windows knows about an installed printer used raw: offline, out of paper, removed. Returns the problem, or ''. */
