@@ -1,7 +1,9 @@
-import { BrowserWindow, ipcMain, session } from 'electron'
+import { app, BrowserWindow, ipcMain, session } from 'electron'
+import { join } from 'node:path'
 import { Socket } from 'node:net'
 import { networkInterfaces } from 'node:os'
-import { windowsPrinters } from './serial'
+import { windowsPrinters, write as serialWrite, status as serialStatus, list as serialList, validPath, validOpts } from './serial'
+import { createBridge, bitechezOrigin } from './printBridge'
 import { rawPrint, rawStatus } from './winraw'
 
 // Printer support for the desktop app:
@@ -26,7 +28,7 @@ function localSubnets() {
   return out.filter((s) => (seen.has(s.base) ? false : (seen.add(s.base), true)))
 }
 
-function probe(host: string, port: number, timeout = 450) {
+export function probe(host: string, port: number, timeout = 450) {
   return new Promise<boolean>((resolve) => {
     const s = new Socket()
     let done = false
@@ -44,7 +46,7 @@ function probe(host: string, port: number, timeout = 450) {
   })
 }
 
-async function scanLan(extra?: string) {
+export async function scanLan(extra?: string) {
   const subnets = localSubnets()
   const bases = new Set(subnets.map((s) => s.base))
   if (extra && /^\d+\.\d+\.\d+$/.test(extra)) bases.add(extra)
@@ -62,7 +64,7 @@ async function scanLan(extra?: string) {
   return { subnets: [...bases], found: found.sort((a, b) => Number(a.host.split('.')[3]) - Number(b.host.split('.')[3])) }
 }
 
-function sendRaw(host: string, port: number, data: Buffer) {
+export function sendRaw(host: string, port: number, data: Buffer) {
   return new Promise<void>((resolve, reject) => {
     const s = new Socket()
     s.setTimeout(6000)
@@ -164,4 +166,45 @@ export function registerRawIpc() {
     return true
   })
   ipcMain.handle('printers:winraw-status', (_e, printer) => rawStatus(name(printer)))
+}
+
+/** The print bridge for BiteChez in a browser on this computer (see printBridge.ts). */
+export function registerBridgeIpc(getWin: () => BrowserWindow | null) {
+  const bridge = createBridge({
+    version: app.getVersion(),
+    statePath: join(app.getPath('userData'), 'print-bridge.json'),
+    allowOrigin: bitechezOrigin,
+    send: async (t, data) => {
+      if (t.kind === 'lan') return sendRaw(t.host, t.port ?? RAW_PORT, data)
+      if (t.kind === 'serial') return void (await serialWrite(validPath(t.path), validOpts(t.opts), data))
+      return rawPrint(t.name, data)
+    },
+    status: async (t) => {
+      if (t.kind === 'lan') return { reachable: await probe(t.host, t.port ?? RAW_PORT, 1500) }
+      if (t.kind === 'serial') return serialStatus(validPath(t.path), validOpts(t.opts))
+      return rawStatus(t.name)
+    },
+    discover: async () => {
+      const w = getWin()
+      const [lan, com, sys, win] = await Promise.all([
+        scanLan(),
+        serialList().catch(() => []),
+        w ? w.webContents.getPrintersAsync() : Promise.resolve([]),
+        windowsPrinters()
+      ])
+      return {
+        lan: lan.found,
+        serial: com,
+        system: sys.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!(p as { isDefault?: boolean }).isDefault, driver: win.find((x) => x.name === p.name)?.driver, port: win.find((x) => x.name === p.name)?.port })),
+        raw: process.platform === 'win32' || process.platform === 'darwin' || process.platform === 'linux'
+      }
+    },
+    onChange: () => getWin()?.webContents.send('bridge:changed')
+  })
+  void bridge.start()
+  ipcMain.handle('bridge:info', () => bridge.info())
+  ipcMain.handle('bridge:set', (_e, on) => bridge.setEnabled(on === true))
+  ipcMain.handle('bridge:code', () => bridge.newCode())
+  ipcMain.handle('bridge:forget', (_e, id) => bridge.forget(typeof id === 'string' ? id : undefined))
+  app.on('before-quit', () => bridge.stop())
 }

@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { openDb, kvGet, kvSet, kvDel, outboxAdd, outboxPending, auditAppend, auditVerify } from './db'
 import { startLanServer, setMenu, setStatus, lanAddress, LAN_PORT } from './lan'
-import { registerPrinterIpc, registerRawIpc, attachDeviceChooser } from './printers'
+import { registerPrinterIpc, registerRawIpc, registerBridgeIpc, attachDeviceChooser } from './printers'
 import { registerSerialIpc, releaseAllSerial } from './serial'
 import { stopRawHelper } from './winraw'
 import { loadPrefs, claimSingleInstance, windowBounds, attachWindow, initDesktop } from './desktop'
@@ -80,6 +80,7 @@ else app.whenReady().then(() => {
   registerPrinterIpc(() => win)
   registerSerialIpc()
   registerRawIpc()
+  registerBridgeIpc(() => win)
   app.on('before-quit', () => (void releaseAllSerial(), stopRawHelper()))
   initDesktop(() => win)
   createWindow()

@@ -7,6 +7,7 @@ import {
 import { totals, lineTotal, type Order, type Kot } from '@/store/pos'
 import { useOps } from '@/store/ops'
 import { kotSlips } from './kotRouting'
+import { bridgePrint, bridgeStatus, type BridgeTarget } from './printBridge'
 import { enqueue, retry, retryable, recoverOnStart, setExecutor, BACKOFF, type JobKind } from './printQueue'
 
 // Printers set up on this device. Each one is reached one of six ways:
@@ -29,6 +30,8 @@ export interface PrinterCfg {
   deviceId?: string
   deviceName?: string
   usb?: { vendorId: number; productId: number; serial?: string }
+  /** 'bridge': BiteChez in a browser reaches this LAN, COM or installed printer through the desktop app on the same computer. */
+  via?: 'bridge'
   /** COM port and line settings, for kind 'serial'. */
   comPath?: string
   serial?: SerialOpts
@@ -265,7 +268,19 @@ function browserPrint(html: string) {
 
 // ---------- sending ----------
 
+/** Where the desktop app's print bridge should send a printer's bytes. */
+export function bridgeTarget(p: PrinterCfg): BridgeTarget {
+  if (p.kind === 'lan') return { kind: 'lan', host: p.host!, port: p.port ?? 9100 }
+  if (p.kind === 'serial') return { kind: 'serial', path: p.comPath!, opts: p.serial ?? defaultSerial }
+  if (p.kind === 'winraw') return { kind: 'winraw', name: p.deviceName! }
+  throw new Error('This printer cannot go through the print bridge')
+}
+
 async function sendBytes(p: PrinterCfg, data: Uint8Array) {
+  if (p.via === 'bridge' && !bridge) {
+    await bridgePrint(bridgeTarget(p), toB64(data))
+    return
+  }
   if (p.kind === 'serial') {
     if (!bridge?.printers?.serialWrite) throw new Error('COM port printers work in the BiteChez desktop app')
     if (!p.comPath) throw new Error('Pick the COM port in printer settings')
@@ -362,14 +377,21 @@ export function startPrintService() {
   if (watching) return
   watching = true
   recoverOnStart()
+  // Starts the Windows print helper early (its first start takes ~2 s), so the first bill prints at once.
+  const firstRaw = usePrinters.getState().printers.find((p) => p.kind === 'winraw' && !p.via)
+  if (firstRaw) setTimeout(() => void winrawStatus(firstRaw), 3000)
   const tick = async () => {
     for (const p of usePrinters.getState().printers) {
       if (p.kind === 'browser') continue
       const jobs = retryable(p.id)
       if (!jobs.length) continue
       if (p.kind === 'lan' && bridge?.printers && !(await bridge.printers.probe(p.host!, p.port ?? 9100).catch(() => false))) continue
-      if (p.kind === 'winraw' && (await winrawStatus(p))) continue
-      if (p.kind === 'serial') {
+      if (p.via === 'bridge' && !bridge) {
+        const st = await bridgeStatus<{ reachable?: boolean; problem?: string; answered?: boolean }>(bridgeTarget(p)).catch(() => null)
+        if (!st || st.reachable === false || st.problem) continue
+      }
+      if (p.kind === 'winraw' && !p.via && (await winrawStatus(p))) continue
+      if (p.kind === 'serial' && !p.via) {
         const st = await serialStatus(p)
         if (!st || (!st.answered && st.signals && !st.signals.cts && !st.signals.dsr && !st.signals.dcd)) continue
       }
@@ -384,7 +406,7 @@ export function startPrintService() {
 const how = (p: PrinterCfg) =>
   ({
     serial: `${p.comPath ?? 'COM'} at ${p.serial?.baud ?? 9600} baud`,
-    lan: `Wi-Fi/LAN ${p.host}:${p.port ?? 9100}`,
+    lan: `Wi-Fi/LAN ${p.host}:${p.port ?? 9100}${p.via === 'bridge' ? ' via desktop app' : ''}`,
     bluetooth: 'Bluetooth',
     usb: 'USB',
     system: p.deviceName ?? 'Installed',

@@ -15,6 +15,8 @@ import {
 import { colsFor, makeLogo, type BillStyle, type ReceiptTemplate } from '@/lib/escpos'
 import { useOps } from '@/store/ops'
 import { PrintLog } from '@/components/PrintLog'
+import { PrintBridgeCard } from '@/components/PrintBridge'
+import { useBridge, bridgeDiscover } from '@/lib/printBridge'
 
 const STATIONS = ['Main', 'Tandoor', 'Beverage', 'Bar', 'Dessert']
 const kindMeta: Record<PrinterKind, { label: string; icon: typeof Wifi; desc: string }> = {
@@ -72,8 +74,19 @@ export default function Printers() {
           list.push({ key: 'sys' + s.name, kind, name: s.displayName, detail: ['Installed', s.isDefault && 'Windows default', s.port, kind === 'winraw' ? 'raw ESC/POS' : 'as a page'].filter(Boolean).join(' · '), data: { deviceName: s.name } })
         }
         setScanNote(`Checked ${lan.subnets.map((s) => s + '.x').join(', ') || 'no network'}, COM ports and printers installed on this computer.`)
+      } else if (useBridge.getState().state === 'paired') {
+        // Through the desktop app on this computer: everything it can reach, printed silently from here.
+        const d = await bridgeDiscover()
+        const via = { via: 'bridge' as const }
+        for (const c of d.serial) list.push({ key: 'bcom' + c.path, kind: 'serial', name: `Printer on ${c.path}`, detail: `${c.path} · via desktop app`, data: { comPath: c.path, ...via } })
+        for (const f of d.lan) list.push({ key: 'blan' + f.host, kind: 'lan', name: `Network printer ${f.host.split('.').pop()}`, detail: `${f.host}:${f.port} · via desktop app`, data: { host: f.host, port: f.port, ...via } })
+        for (const s of d.system) {
+          if (/pdf|xps|onenote|fax|send to/i.test(s.name)) continue
+          list.push({ key: 'bsys' + s.name, kind: 'winraw', name: s.displayName, detail: ['Installed', s.isDefault && 'default', s.port, 'via desktop app'].filter(Boolean).join(' · '), data: { deviceName: s.name, ...via } })
+        }
+        setScanNote('Found through the BiteChez desktop app on this computer.')
       } else {
-        setScanNote('Browsers cannot search the network. Use Bluetooth or USB below, or the BiteChez desktop app for Wi-Fi and LAN printers.')
+        setScanNote('Browsers cannot search the network. Use Bluetooth or USB below, or connect the BiteChez desktop app under Silent printing.')
       }
     } catch (e) {
       setScanNote(e instanceof Error ? e.message : 'Scan failed')
@@ -194,9 +207,10 @@ export default function Printers() {
               <ConnectTile kind="browser" ok onClick={() => { const p = newPrinter({ name: 'Print dialog', kind: 'browser', status: 'ready' }); usePrinters.getState().add(p); setEdit(p) }} />
             </div>
             {!isDesktop && (
-              <p className="mt-3 flex gap-2 rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800"><Info size={14} className="mt-0.5 shrink-0" /> Wi-Fi, LAN and installed printers need the BiteChez desktop app. Bluetooth and USB work here in Chrome.</p>
+              <p className="mt-3 flex gap-2 rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800"><Info size={14} className="mt-0.5 shrink-0" /> Bluetooth and USB work here in Chrome and Edge. For Wi-Fi, LAN, COM and installed printers, connect the BiteChez desktop app below.</p>
             )}
           </div>
+          <PrintBridgeCard onScan={scan} />
           <button onClick={() => setTplOpen(true)} className="card flex w-full items-center gap-3 p-4 text-left transition hover:ring-2 hover:ring-brand-200">
             <span className="grid size-10 place-items-center rounded-xl bg-saffron-50 text-saffron-600"><LayoutTemplate size={19} /></span>
             <span className="min-w-0 flex-1">
@@ -247,7 +261,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
   const test = async () => {
     setBusy('test')
     const ok = await testPrint(p)
-    if (ok && p.kind === 'serial') {
+    if (ok && p.kind === 'serial' && !p.via) {
       const v = await confirmSerial(p)
       setBusy('')
       return toast(v)
@@ -257,14 +271,14 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
     toast(ok ? { title: 'Test page sent', body: p.name, tone: 'success' } : { title: `${p.name} did not print`, body: cur?.lastError, tone: 'warn' })
   }
   const check = async () => {
-    if (p.kind === 'serial') {
+    if (p.kind === 'serial' && !p.via) {
       setBusy('check')
       const v = await confirmSerial(p)
       setBusy('')
       toast(v)
       return
     }
-    if (p.kind === 'winraw') {
+    if (p.kind === 'winraw' && !p.via) {
       setBusy('check')
       const problem = await winrawStatus(p)
       if (!problem) usePrinters.getState().update(p.id, { status: p.status === 'error' ? 'unknown' : p.status, lastError: undefined })
@@ -272,7 +286,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
       toast(problem ? { title: problem, body: p.name, tone: 'warn' } : { title: 'Windows reports no problem', body: 'Use Test print to check the paper.', tone: 'info' })
       return
     }
-    if (p.kind !== 'lan' || !bridge?.printers) return test()
+    if (p.kind !== 'lan' || !bridge?.printers || p.via) return test()
     setBusy('check')
     const ok = await bridge.printers.probe(p.host!, p.port ?? 9100)
     usePrinters.getState().update(p.id, ok ? { status: 'ready', lastError: undefined } : { status: 'error', lastError: 'Not reachable on the network' })
@@ -313,7 +327,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
             <span className="truncate font-bold">{p.name}</span>
             <Badge tone={status.tone} dot>{status.label}</Badge>
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-400"><M.icon size={12} /> {M.label} · {where} · {p.paper} mm · {colsOf(p)} chars{p.render === 'image' && p.kind !== 'system' && p.kind !== 'browser' ? ' · image' : ''}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-400"><M.icon size={12} /> {M.label} · {where}{p.via === 'bridge' ? ' · via desktop app' : ''} · {p.paper} mm · {colsOf(p)} chars{p.render === 'image' && p.kind !== 'system' && p.kind !== 'browser' ? ' · image' : ''}</div>
           <div className="mt-2 flex flex-wrap gap-1">
             {p.bills && <Badge tone="green"><Receipt size={11} /> Bills{p.autoBill ? ' · auto' : ''}</Badge>}
             {p.kots && <Badge tone="amber"><ChefHat size={11} /> KOT {p.stations.length ? p.stations.join(', ') : 'all'}{p.autoKot ? ' · auto' : ''}</Badge>}
@@ -826,7 +840,7 @@ function ManualAdd({ open, onClose, onAdded }: { open: boolean; onClose: () => v
       ok = await bridge.printers.probe(host.trim(), Number(port) || 9100).catch(() => false)
       setBusy(false)
     }
-    const p = newPrinter({ name: name.trim() || 'Printer', kind: 'lan', host: host.trim(), port: Number(port) || 9100, status: ok === null ? 'unknown' : ok ? 'ready' : 'error', lastError: ok === false ? 'Not reachable yet. Check the IP and that the printer is on the same network.' : undefined })
+    const p = newPrinter({ name: name.trim() || 'Printer', kind: 'lan', host: host.trim(), port: Number(port) || 9100, ...(!isDesktop && useBridge.getState().state === 'paired' ? { via: 'bridge' as const } : {}), status: ok === null ? 'unknown' : ok ? 'ready' : 'error', lastError: ok === false ? 'Not reachable yet. Check the IP and that the printer is on the same network.' : undefined })
     usePrinters.getState().add(p)
     onAdded(p)
   }

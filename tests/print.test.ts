@@ -201,3 +201,66 @@ test('a print from a button is only a duplicate within the double-tap window', a
   await enqueue({ printer: P('a'), kind: 'bill', title: 'B', payload, key: 'tap', dedupeWithinMs: 4000 })
   assert.equal(calls.length, 2)
 })
+
+// ---------- print bridge (desktop side) ----------
+import { createBridge, bitechezOrigin, BRIDGE_PORT } from '../src/main/printBridge'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('print bridge: origins, pairing, auth and printing', async () => {
+  const sent: { t: unknown; data: Buffer }[] = []
+  const b = createBridge({
+    version: '9.9.9',
+    statePath: join(tmpdir(), `bz-bridge-${Date.now()}.json`),
+    allowOrigin: bitechezOrigin,
+    send: async (t, data) => void sent.push({ t, data }),
+    discover: async () => ({ lan: [], serial: [], system: [], raw: true })
+  })
+  await b.setEnabled(true)
+  const base = `http://127.0.0.1:${BRIDGE_PORT}/bz-print/v1`
+  try {
+    const site = { Origin: 'https://bitechez.com' }
+    const hello = await (await fetch(base + '/hello', { headers: site })).json()
+    assert.deepEqual(hello, { app: 'BiteChez', version: '9.9.9', paired: false })
+
+    // Other websites are refused, BiteChez subdomains allowed.
+    assert.equal((await fetch(base + '/hello', { headers: { Origin: 'https://evil.example' } })).status, 403)
+    assert.equal(bitechezOrigin('https://cafe.bitechez.com'), true)
+    assert.equal(bitechezOrigin('https://bitechez.com.evil.io'), false)
+
+    // Chrome's private network preflight.
+    const pre = await fetch(base + '/print', { method: 'OPTIONS', headers: { ...site, 'Access-Control-Request-Private-Network': 'true' } })
+    assert.equal(pre.headers.get('access-control-allow-private-network'), 'true')
+
+    // Not paired: printing is refused.
+    const job = { target: { kind: 'lan', host: '192.168.1.50', port: 9100 }, b64: Buffer.from('hello').toString('base64') }
+    assert.equal((await fetch(base + '/print', { method: 'POST', headers: site, body: JSON.stringify(job) })).status, 401)
+
+    // Pairing needs the code shown on the desktop.
+    assert.equal((await fetch(base + '/pair', { method: 'POST', headers: site, body: JSON.stringify({ code: '000000' }) })).status, 400, 'no code open')
+    const { code } = b.newCode()
+    const wrong = code === '123456' ? '654321' : '123456'
+    assert.equal((await fetch(base + '/pair', { method: 'POST', headers: site, body: JSON.stringify({ code: wrong }) })).status, 401)
+    const ok = await fetch(base + '/pair', { method: 'POST', headers: site, body: JSON.stringify({ code, name: 'Chrome' }) })
+    const { token } = await ok.json()
+    assert.ok(token && token.length > 30)
+    // The code works once.
+    assert.equal((await fetch(base + '/pair', { method: 'POST', headers: site, body: JSON.stringify({ code }) })).status, 400)
+
+    const auth = { ...site, 'X-BiteChez-Token': token }
+    const r = await fetch(base + '/print', { method: 'POST', headers: auth, body: JSON.stringify(job) })
+    assert.equal(r.status, 200)
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0].data.toString(), 'hello')
+    assert.deepEqual(sent[0].t, { kind: 'lan', host: '192.168.1.50', port: 9100 })
+
+    // Bad targets are rejected.
+    assert.equal((await fetch(base + '/print', { method: 'POST', headers: auth, body: JSON.stringify({ ...job, target: { kind: 'lan', host: 'a b' } }) })).status, 400)
+
+    // Revoked browsers can't print.
+    b.forget()
+    assert.equal((await fetch(base + '/print', { method: 'POST', headers: auth, body: JSON.stringify(job) })).status, 401)
+  } finally {
+    b.stop()
+  }
+})

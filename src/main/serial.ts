@@ -16,11 +16,11 @@ async function lib() {
   return mod
 }
 
-const validPath = (v: unknown) => {
+export const validPath = (v: unknown) => {
   if (typeof v !== 'string' || !(/^COM\d{1,3}$/i.test(v) || /^\/dev\/(tty|cu)[\w.-]{1,40}$/.test(v))) throw new Error('bad port')
   return v
 }
-const validOpts = (v: unknown): SerialOpts => {
+export const validOpts = (v: unknown): SerialOpts => {
   const o = (v ?? {}) as Partial<SerialOpts>
   const baud = Number(o.baud ?? 9600)
   if (!BAUDS.includes(baud)) throw new Error('bad baud rate')
@@ -101,7 +101,7 @@ function writeAll(port: SP, data: Buffer, baud: number) {
   })
 }
 
-async function write(path: string, opts: SerialOpts, data: Buffer) {
+export async function write(path: string, opts: SerialOpts, data: Buffer) {
   return enqueue(path, async () => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -146,7 +146,7 @@ function signals(port: SP) {
   })
 }
 
-async function status(path: string, opts: SerialOpts) {
+export async function status(path: string, opts: SerialOpts) {
   return enqueue(path, async () => {
     try {
       const h = await open(path, opts)
@@ -171,7 +171,7 @@ async function status(path: string, opts: SerialOpts) {
   })
 }
 
-async function list() {
+export async function list() {
   const { SerialPort } = await lib()
   const ports = await SerialPort.list()
   return ports.map((p) => {

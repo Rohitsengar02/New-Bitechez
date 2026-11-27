@@ -13,6 +13,7 @@ interface Bridge {
   desktop?: DesktopBridge
 }
 
+export type BridgeInfo = { enabled: boolean; running: boolean; port: number; jobs: number; error: string; code: { value: string; until: number } | null; paired: { id: string; name: string; created: number; lastUsed?: number }[] }
 export type DevicePick = { kind: 'bluetooth' | 'usb'; list: { id: string; name: string }[] }
 export type SerialOpts = { baud: number; dataBits: 7 | 8; stopBits: 1 | 2; parity: 'none' | 'even' | 'odd'; flow: 'none' | 'rtscts' | 'xonxoff' }
 export type SerialPortInfo = { path: string; manufacturer: string; chip: string; vendorId: string; productId: string; friendly: string }
@@ -36,6 +37,14 @@ export interface PrinterBridge {
   serialRelease?(path: string): Promise<void>
   serialDiagnose?(): Promise<SerialDiagnosis>
   pick(id: string): Promise<boolean>
+  /** The print bridge for BiteChez in a browser on this computer. */
+  bridge?: {
+    info(): Promise<BridgeInfo>
+    set(on: boolean): Promise<BridgeInfo>
+    code(): Promise<{ code: string; until: number }>
+    forget(id?: string): Promise<BridgeInfo>
+    onChange(cb: () => void): () => void
+  }
   onDevices(cb: (d: DevicePick) => void): () => void
 }
 
