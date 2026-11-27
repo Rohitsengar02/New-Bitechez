@@ -1,12 +1,23 @@
 name: Android APK
 
-# Builds the BiteChez POS Android app (Capacitor) and uploads the .apk as a download.
+# Builds the BiteChez POS Android app (Capacitor).
 # Run it from the Actions tab, or it runs on its own when a v* tag is pushed.
+# With "Attach to the GitHub Release" ticked, the .apk is added to the release v<package.json version>
+# (made by the Windows installer workflow, or created here if it doesn't exist yet). Releases don't count toward
+# the Actions artifact storage quota, which is full.
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release:
+        description: Attach the APK to the GitHub Release for this version
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -54,7 +65,19 @@ jobs:
           mkdir -p dist
           cp android/app/build/outputs/apk/debug/app-debug.apk "dist/BiteChez-POS-$(node -p "require('./package.json').version").apk"
 
+      - name: Attach to the GitHub Release
+        if: ${{ inputs.release == true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes "BiteChez POS $TAG"
+          fi
+          gh release upload "$TAG" dist/*.apk --clobber
+
       - uses: actions/upload-artifact@v4
+        if: ${{ inputs.release != true }}
         with:
           name: BiteChez-POS-Android
           path: dist/*.apk
