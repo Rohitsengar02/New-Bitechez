@@ -2,19 +2,22 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Printer as PrinterIcon, Wifi, Usb, Bluetooth, CheckCircle2, AlertTriangle, Radar, FileText, Plus, Trash2, Monitor, Globe, Loader2,
-  Settings2, RefreshCw, Receipt, ChefHat, Banknote, Info, Search, Cable, LayoutTemplate, Upload, Star, Zap
+  Settings2, RefreshCw, Receipt, ChefHat, Banknote, Info, Search, Cable, LayoutTemplate, Upload, Star, Zap, Smartphone
 } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { Page, StatCard, Badge, Button, Toggle, Modal, Field, inputCls } from '@/components/ui'
 import { cn } from '@/lib/format'
-import { bridge, isDesktop, type DevicePick, type SerialDiagnosis } from '@/lib/platform'
+import { bridge, isDesktop, isNative, type DevicePick, type SerialDiagnosis } from '@/lib/platform'
 import {
-  usePrinters, newPrinter, support, testPrint, openDrawer, pickBluetooth, pickUsb, confirmSerial, winrawStatus, colsOf, previewImage, useReceipt, BAUD_RATES, defaultSerial,
+  usePrinters, newPrinter, support, testPrint, openDrawer, pickBluetooth, pickUsb, confirmSerial, winrawStatus, printerProblem, colsOf, previewImage, useReceipt, BAUD_RATES, defaultSerial,
   type PrinterCfg, type PrinterKind
 } from '@/lib/printing'
 import { colsFor, makeLogo, type BillStyle, type ReceiptTemplate } from '@/lib/escpos'
 import { useOps } from '@/store/ops'
 import { PrintLog } from '@/components/PrintLog'
+import { PrintBridgeCard } from '@/components/PrintBridge'
+import { useBridge, bridgeDiscover } from '@/lib/printBridge'
+import { nativeDetect, nativeBluetooth, nativeUsb, nativeUsbPermission, nativeStatus } from '@/lib/nativePrinter'
 
 const STATIONS = ['Main', 'Tandoor', 'Beverage', 'Bar', 'Dessert']
 const kindMeta: Record<PrinterKind, { label: string; icon: typeof Wifi; desc: string }> = {
@@ -24,6 +27,7 @@ const kindMeta: Record<PrinterKind, { label: string; icon: typeof Wifi; desc: st
   usb: { label: 'USB', icon: Usb, desc: 'Cable printer, no driver needed' },
   winraw: { label: 'Installed (raw)', icon: Zap, desc: 'USB printer with a Windows driver: fast, cut, drawer' },
   system: { label: 'Installed (page)', icon: Monitor, desc: 'Printers added in Windows or macOS' },
+  builtin: { label: 'Built-in', icon: Smartphone, desc: 'The printer inside this POS terminal' },
   browser: { label: 'Print dialog', icon: Globe, desc: 'Any printer, through the browser' }
 }
 
@@ -44,12 +48,29 @@ export default function Printers() {
   const [picker, setPicker] = useState<DevicePick | null>(null)
   const [serialAdd, setSerialAdd] = useState(false)
   const [tplOpen, setTplOpen] = useState(false)
+  /** Android app: a list of paired Bluetooth or USB devices to pick from. */
+  const [nativePick, setNativePick] = useState<{ title: string; items: Found[]; note?: string } | null>(null)
   const toast = usePos((s) => s.toast)
 
   // The desktop app's own chooser for Bluetooth and USB devices.
   useEffect(() => bridge?.printers?.onDevices((d) => setPicker(d)), [])
 
   const known = useMemo(() => new Set(printers.map((p) => p.comPath ?? p.host ?? p.deviceName ?? p.deviceId ?? '')), [printers])
+
+  /** Android app: what the plugin can see, as rows to add. */
+  const nativeFound = {
+    builtin: async () => {
+      const d = await nativeDetect()
+      return {
+        note: d.note,
+        items: d.builtin.map((b): Found => ({ key: 'bi' + b.vendor, kind: 'builtin', name: b.name, detail: `${b.detail} · built into this ${d.device.brand || 'terminal'}`, data: { deviceId: b.vendor, deviceName: b.name, paper: 58, cut: b.vendor !== 'ipos' } }))
+      }
+    },
+    bluetooth: async () =>
+      (await nativeBluetooth()).map((x): Found => ({ key: 'bt' + x.address, kind: 'bluetooth', name: x.name, detail: `${x.address} · paired${x.likelyPrinter ? '' : ' · may not be a printer'}`, data: { deviceId: x.address, via: 'native', paper: 58 } })),
+    usb: async () =>
+      (await nativeUsb()).map((u): Found => ({ key: `usb${u.vendorId}:${u.productId}`, kind: 'usb', name: u.name, detail: [`USB ${u.vendorId.toString(16).padStart(4, '0')}:${u.productId.toString(16).padStart(4, '0')}`, u.printerClass ? 'printer' : 'may not be a printer'].join(' · '), data: { usb: { vendorId: u.vendorId, productId: u.productId }, deviceId: `usb:${u.vendorId}:${u.productId}`, via: 'native' } }))
+  }
 
   const scan = async () => {
     setScanning(true)
@@ -72,8 +93,30 @@ export default function Printers() {
           list.push({ key: 'sys' + s.name, kind, name: s.displayName, detail: ['Installed', s.isDefault && 'Windows default', s.port, kind === 'winraw' ? 'raw ESC/POS' : 'as a page'].filter(Boolean).join(' · '), data: { deviceName: s.name } })
         }
         setScanNote(`Checked ${lan.subnets.map((s) => s + '.x').join(', ') || 'no network'}, COM ports and printers installed on this computer.`)
+      } else if (isNative) {
+        const notes: string[] = []
+        const b = await nativeFound.builtin().catch(() => ({ items: [] as Found[], note: undefined }))
+        list.push(...b.items)
+        if (b.note) notes.push(b.note)
+        // (No spread of an awaited value here: the legacy build for old Android WebViews can't compile it.)
+        const bt: Found[] = await nativeFound.bluetooth().catch((e) => (notes.push(e instanceof Error ? e.message : String(e)), []))
+        const usb: Found[] = await nativeFound.usb().catch(() => [])
+        for (const f of bt.concat(usb)) list.push(f)
+        notes.push('Checked the built-in printer, paired Bluetooth devices and USB. Add network printers with Add by IP.')
+        setScanNote(notes.join(' '))
+      } else if (useBridge.getState().state === 'paired') {
+        // Through the desktop app on this computer: everything it can reach, printed silently from here.
+        const d = await bridgeDiscover()
+        const via = { via: 'bridge' as const }
+        for (const c of d.serial) list.push({ key: 'bcom' + c.path, kind: 'serial', name: `Printer on ${c.path}`, detail: `${c.path} · via desktop app`, data: { comPath: c.path, ...via } })
+        for (const f of d.lan) list.push({ key: 'blan' + f.host, kind: 'lan', name: `Network printer ${f.host.split('.').pop()}`, detail: `${f.host}:${f.port} · via desktop app`, data: { host: f.host, port: f.port, ...via } })
+        for (const s of d.system) {
+          if (/pdf|xps|onenote|fax|send to/i.test(s.name)) continue
+          list.push({ key: 'bsys' + s.name, kind: 'winraw', name: s.displayName, detail: ['Installed', s.isDefault && 'default', s.port, 'via desktop app'].filter(Boolean).join(' · '), data: { deviceName: s.name, ...via } })
+        }
+        setScanNote('Found through the BiteChez desktop app on this computer.')
       } else {
-        setScanNote('Browsers cannot search the network. Use Bluetooth or USB below, or the BiteChez desktop app for Wi-Fi and LAN printers.')
+        setScanNote('Browsers cannot search the network. Use Bluetooth or USB below, or connect the BiteChez desktop app under Silent printing.')
       }
     } catch (e) {
       setScanNote(e instanceof Error ? e.message : 'Scan failed')
@@ -82,13 +125,35 @@ export default function Printers() {
     setScanning(false)
   }
 
-  const addFound = (f: Found) => {
+  const addFound = async (f: Found) => {
+    if (f.kind === 'usb' && f.data.via === 'native' && f.data.usb) {
+      try {
+        await nativeUsbPermission(f.data.usb.vendorId, f.data.usb.productId)
+      } catch (e) {
+        return toast({ title: 'USB printer not added', body: e instanceof Error ? e.message : String(e), tone: 'warn' })
+      }
+    }
+    setNativePick(null)
     const p = newPrinter({ name: f.name, kind: f.kind, ...f.data })
     usePrinters.getState().add(p)
     setEdit(p)
   }
 
+  const pickNative = async (which: 'builtin' | 'bluetooth' | 'usb') => {
+    try {
+      if (which === 'builtin') {
+        const b = await nativeFound.builtin()
+        return setNativePick({ title: 'Built-in printer', items: b.items, note: b.items.length ? undefined : b.note ?? 'No built-in printer was found on this device. BiteChez supports Sunmi, iMin and iPos-family terminals.' })
+      }
+      if (which === 'bluetooth') return setNativePick({ title: 'Paired Bluetooth printers', items: await nativeFound.bluetooth(), note: 'Pair the printer in Android settings first (often PIN 0000 or 1234). Only paired devices are listed.' })
+      setNativePick({ title: 'USB printers', items: await nativeFound.usb(), note: 'Plug the printer into this device with a USB (OTG) cable. Android asks once to allow BiteChez to use it.' })
+    } catch (e) {
+      toast({ title: 'Could not list printers', body: e instanceof Error ? e.message : String(e), tone: 'warn' })
+    }
+  }
+
   const addBluetooth = async () => {
+    if (isNative) return pickNative('bluetooth')
     try {
       const d = await pickBluetooth()
       const p = newPrinter({ name: d.name, kind: 'bluetooth', deviceId: d.id, paper: 58, status: 'ready' })
@@ -100,6 +165,7 @@ export default function Printers() {
     }
   }
   const addUsb = async () => {
+    if (isNative) return pickNative('usb')
     try {
       const d = await pickUsb()
       const p = newPrinter({ name: d.name, kind: 'usb', usb: d.usb })
@@ -150,7 +216,7 @@ export default function Printers() {
                 <div className="grid gap-2 sm:grid-cols-2">
                   {found.map((f, i) => {
                     const M = kindMeta[f.kind]
-                    const added = known.has(f.data.comPath ?? f.data.host ?? f.data.deviceName ?? '')
+                    const added = known.has(f.data.comPath ?? f.data.host ?? f.data.deviceName ?? f.data.deviceId ?? '')
                     return (
                       <motion.div key={f.key} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="flex items-center gap-3 rounded-xl p-3 ring-1 ring-ink-100">
                         <span className="grid size-9 place-items-center rounded-lg bg-ink-50 text-ink-600"><M.icon size={17} /></span>
@@ -158,7 +224,7 @@ export default function Printers() {
                           <div className="truncate text-sm font-bold">{f.name}</div>
                           <div className="truncate text-xs text-ink-400">{f.detail}</div>
                         </div>
-                        {added ? <Badge tone="green">Added</Badge> : <Button size="sm" tone="primary" onClick={() => addFound(f)}>Add</Button>}
+                        {added ? <Badge tone="green">Added</Badge> : <Button size="sm" tone="primary" onClick={() => void addFound(f)}>Add</Button>}
                       </motion.div>
                     )
                   })}
@@ -187,16 +253,21 @@ export default function Printers() {
           <div className="card p-4">
             <div className="mb-3 font-bold">Connect a printer</div>
             <div className="grid grid-cols-2 gap-2">
+              {isNative && <ConnectTile kind="builtin" ok onClick={() => void pickNative('builtin')} />}
               {isDesktop && <ConnectTile kind="serial" ok={support.serial} onClick={() => setSerialAdd(true)} />}
               <ConnectTile kind="bluetooth" ok={support.bluetooth} onClick={addBluetooth} />
               <ConnectTile kind="usb" ok={support.usb} onClick={addUsb} />
-              <ConnectTile kind="lan" ok={support.lan} onClick={() => (support.lan ? scan() : setManual(true))} />
+              <ConnectTile kind="lan" ok={support.lan} onClick={() => (support.lan && !isNative ? scan() : setManual(true))} />
               <ConnectTile kind="browser" ok onClick={() => { const p = newPrinter({ name: 'Print dialog', kind: 'browser', status: 'ready' }); usePrinters.getState().add(p); setEdit(p) }} />
             </div>
-            {!isDesktop && (
-              <p className="mt-3 flex gap-2 rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800"><Info size={14} className="mt-0.5 shrink-0" /> Wi-Fi, LAN and installed printers need the BiteChez desktop app. Bluetooth and USB work here in Chrome.</p>
+            {isNative && (
+              <p className="mt-3 flex gap-2 rounded-xl bg-brand-50/60 p-2.5 text-xs text-brand-800"><Info size={14} className="mt-0.5 shrink-0" /> On a Sunmi, iMin or iPos-family terminal the built-in printer is added for you. Bluetooth printers must be paired in Android settings first.</p>
+            )}
+            {!isDesktop && !isNative && (
+              <p className="mt-3 flex gap-2 rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800"><Info size={14} className="mt-0.5 shrink-0" /> Bluetooth and USB work here in Chrome and Edge. For Wi-Fi, LAN, COM and installed printers, connect the BiteChez desktop app below.</p>
             )}
           </div>
+          {!isNative && <PrintBridgeCard onScan={scan} />}
           <button onClick={() => setTplOpen(true)} className="card flex w-full items-center gap-3 p-4 text-left transition hover:ring-2 hover:ring-brand-200">
             <span className="grid size-10 place-items-center rounded-xl bg-saffron-50 text-saffron-600"><LayoutTemplate size={19} /></span>
             <span className="min-w-0 flex-1">
@@ -222,6 +293,26 @@ export default function Printers() {
       <EditPrinter p={edit} onClose={() => setEdit(null)} />
       <ManualAdd open={manual} onClose={() => setManual(false)} onAdded={(p) => (setManual(false), setEdit(p))} />
       <DevicePicker pick={picker} onClose={() => setPicker(null)} />
+      <Modal open={!!nativePick} onClose={() => setNativePick(null)} title={nativePick?.title ?? ''}>
+        <div className="space-y-2">
+          {nativePick?.items.length === 0 && <p className="py-4 text-center text-sm text-ink-400">Nothing found</p>}
+          {nativePick?.items.map((f) => {
+            const M = kindMeta[f.kind]
+            const added = known.has(f.data.host ?? f.data.deviceName ?? f.data.deviceId ?? '')
+            return (
+              <div key={f.key} className="flex items-center gap-3 rounded-xl p-3 ring-1 ring-ink-100">
+                <span className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-600"><M.icon size={16} /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-bold">{f.name}</div>
+                  <div className="truncate text-xs text-ink-400">{f.detail}</div>
+                </div>
+                {added ? <Badge tone="green">Added</Badge> : <Button size="sm" tone="primary" onClick={() => void addFound(f)}>Add</Button>}
+              </div>
+            )
+          })}
+          {nativePick?.note && <p className="rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800">{nativePick.note}</p>}
+        </div>
+      </Modal>
       <SerialAdd open={serialAdd} onClose={() => setSerialAdd(false)} onAdded={(p) => (setSerialAdd(false), setEdit(p))} />
       <TemplateEditor open={tplOpen} onClose={() => setTplOpen(false)} />
     </Page>
@@ -243,11 +334,11 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
   const toast = usePos((s) => s.toast)
   const [busy, setBusy] = useState<'' | 'test' | 'drawer' | 'check'>('')
   const M = kindMeta[p.kind]
-  const where = p.kind === 'serial' ? `${p.comPath ?? 'No port'} · ${p.serial?.baud ?? 9600}` : p.kind === 'lan' ? `${p.host}:${p.port ?? 9100}` : p.kind === 'system' || p.kind === 'winraw' ? p.deviceName : p.kind === 'usb' ? 'USB' : p.kind === 'bluetooth' ? 'Bluetooth' : 'Print dialog'
+  const where = p.kind === 'serial' ? `${p.comPath ?? 'No port'} · ${p.serial?.baud ?? 9600}` : p.kind === 'lan' ? `${p.host}:${p.port ?? 9100}` : p.kind === 'system' || p.kind === 'winraw' ? p.deviceName : p.kind === 'usb' ? 'USB' : p.kind === 'bluetooth' ? (p.via === 'native' ? p.deviceId ?? 'Bluetooth' : 'Bluetooth') : p.kind === 'builtin' ? ({ sunmi: 'Sunmi printer service', imin: 'iMin printer service', ipos: 'system print service, text' } as Record<string, string>)[p.deviceId ?? ''] ?? 'Built-in' : 'Print dialog'
   const test = async () => {
     setBusy('test')
     const ok = await testPrint(p)
-    if (ok && p.kind === 'serial') {
+    if (ok && p.kind === 'serial' && !p.via) {
       const v = await confirmSerial(p)
       setBusy('')
       return toast(v)
@@ -257,14 +348,22 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
     toast(ok ? { title: 'Test page sent', body: p.name, tone: 'success' } : { title: `${p.name} did not print`, body: cur?.lastError, tone: 'warn' })
   }
   const check = async () => {
-    if (p.kind === 'serial') {
+    if (isNative && (p.kind === 'builtin' || p.via === 'native')) {
+      setBusy('check')
+      const problem = await printerProblem(p)
+      setBusy('')
+      if (problem) return toast({ title: problem, body: p.name, tone: 'warn' })
+      if (p.kind === 'builtin' && p.deviceId !== 'ipos') return toast({ title: 'The printer reports no problem', body: 'Paper and cover are fine.', tone: 'success' })
+      return test()
+    }
+    if (p.kind === 'serial' && !p.via) {
       setBusy('check')
       const v = await confirmSerial(p)
       setBusy('')
       toast(v)
       return
     }
-    if (p.kind === 'winraw') {
+    if (p.kind === 'winraw' && !p.via) {
       setBusy('check')
       const problem = await winrawStatus(p)
       if (!problem) usePrinters.getState().update(p.id, { status: p.status === 'error' ? 'unknown' : p.status, lastError: undefined })
@@ -272,7 +371,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
       toast(problem ? { title: problem, body: p.name, tone: 'warn' } : { title: 'Windows reports no problem', body: 'Use Test print to check the paper.', tone: 'info' })
       return
     }
-    if (p.kind !== 'lan' || !bridge?.printers) return test()
+    if (p.kind !== 'lan' || !bridge?.printers || p.via) return test()
     setBusy('check')
     const ok = await bridge.printers.probe(p.host!, p.port ?? 9100)
     usePrinters.getState().update(p.id, ok ? { status: 'ready', lastError: undefined } : { status: 'error', lastError: 'Not reachable on the network' })
@@ -280,6 +379,12 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
   }
   const reconnect = async () => {
     try {
+      if (isNative && p.via === 'native' && p.kind === 'usb' && p.usb) {
+        await nativeUsbPermission(p.usb.vendorId, p.usb.productId)
+        usePrinters.getState().update(p.id, { status: 'unknown', lastError: undefined })
+        return test()
+      }
+      if (isNative && (p.via === 'native' || p.kind === 'builtin')) return check()
       if (p.kind === 'bluetooth') {
         const d = await pickBluetooth()
         usePrinters.getState().update(p.id, { deviceId: d.id, status: 'ready', lastError: undefined })
@@ -287,8 +392,9 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
         const d = await pickUsb()
         usePrinters.getState().update(p.id, { usb: d.usb, status: 'ready', lastError: undefined })
       } else return check()
-    } catch {
-      /* chooser closed */
+    } catch (e) {
+      // The desktop chooser closed; on Android, say why.
+      if (isNative) toast({ title: 'Not reconnected', body: e instanceof Error ? e.message : String(e), tone: 'warn' })
     }
   }
   const status = p.status === 'ready' ? { tone: 'green' as const, label: 'Ready' } : p.status === 'error' ? { tone: 'red' as const, label: 'Problem' } : { tone: 'gray' as const, label: p.kind === 'serial' && p.printed ? 'Not confirmed' : 'Not tested' }
@@ -313,7 +419,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
             <span className="truncate font-bold">{p.name}</span>
             <Badge tone={status.tone} dot>{status.label}</Badge>
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-400"><M.icon size={12} /> {M.label} · {where} · {p.paper} mm · {colsOf(p)} chars{p.render === 'image' && p.kind !== 'system' && p.kind !== 'browser' ? ' · image' : ''}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-400"><M.icon size={12} /> {M.label} · {where}{p.via === 'bridge' ? ' · via desktop app' : ''} · {p.paper} mm · {colsOf(p)} chars{p.render === 'image' && p.kind !== 'system' && p.kind !== 'browser' ? ' · image' : ''}</div>
           <div className="mt-2 flex flex-wrap gap-1">
             {p.bills && <Badge tone="green"><Receipt size={11} /> Bills{p.autoBill ? ' · auto' : ''}</Badge>}
             {p.kots && <Badge tone="amber"><ChefHat size={11} /> KOT {p.stations.length ? p.stations.join(', ') : 'all'}{p.autoKot ? ' · auto' : ''}</Badge>}
@@ -325,8 +431,8 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 pt-3">
         <span className="mr-auto text-xs text-ink-500"><b className="tabular text-ink-800">{p.day === new Date().toISOString().slice(0, 10) ? p.printed : 0}</b> today</span>
-        {(p.status === 'error' || p.kind === 'serial') && (p.kind === 'bluetooth' || p.kind === 'usb' || p.kind === 'lan' || p.kind === 'serial' || p.kind === 'winraw') && (
-          <Button size="sm" tone="soft" onClick={reconnect} disabled={!!busy}><RefreshCw size={13} className={busy === 'check' ? 'animate-spin' : ''} /> {p.kind === 'serial' && p.status !== 'error' ? 'Status' : 'Reconnect'}</Button>
+        {(p.status === 'error' || p.kind === 'serial' || p.kind === 'builtin') && (p.kind === 'bluetooth' || p.kind === 'usb' || p.kind === 'lan' || p.kind === 'serial' || p.kind === 'winraw' || p.kind === 'builtin') && (
+          <Button size="sm" tone="soft" onClick={reconnect} disabled={!!busy}><RefreshCw size={13} className={busy === 'check' ? 'animate-spin' : ''} /> {(p.kind === 'serial' || p.kind === 'builtin') && p.status !== 'error' ? 'Status' : 'Reconnect'}</Button>
         )}
         {p.drawer && <Button size="sm" onClick={async () => (setBusy('drawer'), await openDrawer(p), setBusy(''))} disabled={!!busy}><Banknote size={13} /> Drawer</Button>}
         <Button size="sm" onClick={onEdit} aria-label="Printer settings"><Settings2 size={13} /></Button>
@@ -493,7 +599,7 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
               {seg([{ v: 2, label: '2 mm' }, { v: live.paper === 58 ? 3 : 5, label: `${live.paper === 58 ? 3 : 5} mm (auto)` }, { v: 7, label: '7 mm' }, { v: 9, label: '9 mm' }], live.side ?? (live.paper === 58 ? 3 : 5), (v) => up({ side: v }))}
             </Field>
           )}
-          {raw && (
+          {raw && !(live.kind === 'builtin' && live.deviceId === 'ipos') && (
             <Field label="Print as" group>
               {seg([{ v: 'text', label: 'Text (fast)' }, { v: 'image', label: 'Image (logo, Hindi)' }], live.render ?? 'text', (v) => up({ render: v as 'text' | 'image' }))}
             </Field>
@@ -825,8 +931,13 @@ function ManualAdd({ open, onClose, onAdded }: { open: boolean; onClose: () => v
       setBusy(true)
       ok = await bridge.printers.probe(host.trim(), Number(port) || 9100).catch(() => false)
       setBusy(false)
+    } else if (isNative) {
+      setBusy(true)
+      ok = !(await nativeStatus({ kind: 'lan', host: host.trim(), port: Number(port) || 9100 })).problem
+      setBusy(false)
     }
-    const p = newPrinter({ name: name.trim() || 'Printer', kind: 'lan', host: host.trim(), port: Number(port) || 9100, status: ok === null ? 'unknown' : ok ? 'ready' : 'error', lastError: ok === false ? 'Not reachable yet. Check the IP and that the printer is on the same network.' : undefined })
+    const via = isNative ? { via: 'native' as const } : !isDesktop && useBridge.getState().state === 'paired' ? { via: 'bridge' as const } : {}
+    const p = newPrinter({ name: name.trim() || 'Printer', kind: 'lan', host: host.trim(), port: Number(port) || 9100, ...via, status: ok === null ? 'unknown' : ok ? 'ready' : 'error', lastError: ok === false ? 'Not reachable yet. Check the IP and that the printer is on the same network.' : undefined })
     usePrinters.getState().add(p)
     onAdded(p)
   }
@@ -839,7 +950,7 @@ function ManualAdd({ open, onClose, onAdded }: { open: boolean; onClose: () => v
           <Field label="IP address"><input className={inputCls} placeholder="192.168.1.50" inputMode="decimal" value={host} onChange={(e) => setHost(e.target.value)} /></Field>
           <Field label="Port"><input className={inputCls} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} /></Field>
         </div>
-        {!isDesktop && <p className="rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800">This browser cannot send to network printers. The printer is saved and will print from the BiteChez desktop app.</p>}
+        {!isDesktop && !isNative && <p className="rounded-xl bg-saffron-50 p-2.5 text-xs text-saffron-800">This browser cannot send to network printers. The printer is saved and will print from the BiteChez desktop app.</p>}
         {err && <p className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-700">{err}</p>}
       </div>
     </Modal>
