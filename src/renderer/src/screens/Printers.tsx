@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Printer as PrinterIcon, Wifi, Usb, Bluetooth, CheckCircle2, AlertTriangle, Radar, FileText, Plus, Trash2, Monitor, Globe, Loader2,
-  Settings2, RefreshCw, Receipt, ChefHat, Banknote, Info, Search, Cable, LayoutTemplate, Upload, Star
+  Settings2, RefreshCw, Receipt, ChefHat, Banknote, Info, Search, Cable, LayoutTemplate, Upload, Star, Zap
 } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { Page, StatCard, Badge, Button, Toggle, Modal, Field, inputCls } from '@/components/ui'
 import { cn } from '@/lib/format'
 import { bridge, isDesktop, type DevicePick, type SerialDiagnosis } from '@/lib/platform'
 import {
-  usePrinters, newPrinter, support, testPrint, openDrawer, pickBluetooth, pickUsb, confirmSerial, colsOf, previewImage, useReceipt, BAUD_RATES, defaultSerial,
+  usePrinters, newPrinter, support, testPrint, openDrawer, pickBluetooth, pickUsb, confirmSerial, winrawStatus, colsOf, previewImage, useReceipt, BAUD_RATES, defaultSerial,
   type PrinterCfg, type PrinterKind
 } from '@/lib/printing'
 import { colsFor, makeLogo, type BillStyle, type ReceiptTemplate } from '@/lib/escpos'
@@ -22,9 +22,15 @@ const kindMeta: Record<PrinterKind, { label: string; icon: typeof Wifi; desc: st
   lan: { label: 'Wi-Fi / LAN', icon: Wifi, desc: 'Network printer on port 9100' },
   bluetooth: { label: 'Bluetooth', icon: Bluetooth, desc: 'Portable and Bluetooth printers' },
   usb: { label: 'USB', icon: Usb, desc: 'Cable printer, no driver needed' },
-  system: { label: 'Installed', icon: Monitor, desc: 'Printers added in Windows or macOS' },
+  winraw: { label: 'Installed (raw)', icon: Zap, desc: 'USB printer with a Windows driver: fast, cut, drawer' },
+  system: { label: 'Installed (page)', icon: Monitor, desc: 'Printers added in Windows or macOS' },
   browser: { label: 'Print dialog', icon: Globe, desc: 'Any printer, through the browser' }
 }
+
+/** Looks like a receipt printer (by name, driver or port), so raw ESC/POS is the right way to print to it. */
+const looksThermal = (s: { name: string; driver?: string; port?: string }) =>
+  /pos|receipt|thermal|\b(58|80)\s?mm|tm-?[tml]\d|xp-?\d|tvs|rp-?\d|everycom|rugtek|sewoo|bixolon|citizen ct|star tsp|generic \/ text|text only|gprinter|hoin|zj-?\d/i.test(`${s.name} ${s.driver ?? ''}`) ||
+  /^(COM\d|TMUSB|ESDPRT)/i.test(s.port ?? '')
 
 type Found = { key: string; kind: PrinterKind; name: string; detail: string; data: Partial<PrinterCfg> }
 
@@ -53,9 +59,18 @@ export default function Printers() {
     try {
       if (bridge?.printers) {
         const [lan, sys, com] = await Promise.all([bridge.printers.scan(), bridge.printers.system(), bridge.printers.serialList?.().catch(() => []) ?? []])
-        for (const c of com) list.push({ key: 'com' + c.path, kind: 'serial', name: `Built-in printer ${c.path}`, detail: [c.path, c.chip || c.manufacturer].filter(Boolean).join(' · '), data: { comPath: c.path } })
+        for (const c of com) {
+          // A Bluetooth printer paired in Windows shows up as a "Standard Serial over Bluetooth link" COM port.
+          const bt = /bluetooth/i.test(`${c.friendly} ${c.manufacturer}`)
+          list.push({ key: 'com' + c.path, kind: 'serial', name: bt ? `Bluetooth printer ${c.path}` : `Built-in printer ${c.path}`, detail: [c.path, bt ? 'paired Bluetooth' : c.chip || c.manufacturer].filter(Boolean).join(' · '), data: { comPath: c.path } })
+        }
         for (const f of lan.found) list.push({ key: 'lan' + f.host, kind: 'lan', name: `Network printer ${f.host.split('.').pop()}`, detail: `${f.host}:${f.port}`, data: { host: f.host, port: f.port } })
-        for (const s of sys) list.push({ key: 'sys' + s.name, kind: 'system', name: s.displayName, detail: s.isDefault ? 'Installed · default' : 'Installed', data: { deviceName: s.name } })
+        for (const s of sys) {
+          if (/pdf|xps|onenote|fax|send to/i.test(s.name)) continue
+          // Receipt printers get raw ESC/POS; office printers print the receipt as a page.
+          const kind: PrinterKind = support.winraw && looksThermal(s) ? 'winraw' : 'system'
+          list.push({ key: 'sys' + s.name, kind, name: s.displayName, detail: ['Installed', s.isDefault && 'Windows default', s.port, kind === 'winraw' ? 'raw ESC/POS' : 'as a page'].filter(Boolean).join(' · '), data: { deviceName: s.name } })
+        }
         setScanNote(`Checked ${lan.subnets.map((s) => s + '.x').join(', ') || 'no network'}, COM ports and printers installed on this computer.`)
       } else {
         setScanNote('Browsers cannot search the network. Use Bluetooth or USB below, or the BiteChez desktop app for Wi-Fi and LAN printers.')
@@ -197,7 +212,7 @@ export default function Printers() {
               <li>Built-in printer: only one program can use a COM port. Close any other POS software before printing from BiteChez.</li>
               <li>Wi-Fi and LAN printers: give the printer a fixed IP in your router so it is found the same way every day.</li>
               <li>Bluetooth: turn the printer on and keep it close. Older printers that only use Bluetooth Classic should be paired in Windows first and added as an installed printer.</li>
-              <li>USB on Windows: if the printer has a Windows driver, add it as an installed printer from the scan.</li>
+              <li>USB on Windows: install the printer's driver (or Windows' “Generic / Text Only” driver on its USB port), then scan and add it as Installed (raw).</li>
               <li>Cash drawer: plug it into the bill printer and turn on “Open cash drawer”. It opens on cash payments.</li>
             </ul>
           </div>
@@ -228,7 +243,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
   const toast = usePos((s) => s.toast)
   const [busy, setBusy] = useState<'' | 'test' | 'drawer' | 'check'>('')
   const M = kindMeta[p.kind]
-  const where = p.kind === 'serial' ? `${p.comPath ?? 'No port'} · ${p.serial?.baud ?? 9600}` : p.kind === 'lan' ? `${p.host}:${p.port ?? 9100}` : p.kind === 'system' ? p.deviceName : p.kind === 'usb' ? 'USB' : p.kind === 'bluetooth' ? 'Bluetooth' : 'Print dialog'
+  const where = p.kind === 'serial' ? `${p.comPath ?? 'No port'} · ${p.serial?.baud ?? 9600}` : p.kind === 'lan' ? `${p.host}:${p.port ?? 9100}` : p.kind === 'system' || p.kind === 'winraw' ? p.deviceName : p.kind === 'usb' ? 'USB' : p.kind === 'bluetooth' ? 'Bluetooth' : 'Print dialog'
   const test = async () => {
     setBusy('test')
     const ok = await testPrint(p)
@@ -247,6 +262,14 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
       const v = await confirmSerial(p)
       setBusy('')
       toast(v)
+      return
+    }
+    if (p.kind === 'winraw') {
+      setBusy('check')
+      const problem = await winrawStatus(p)
+      if (!problem) usePrinters.getState().update(p.id, { status: p.status === 'error' ? 'unknown' : p.status, lastError: undefined })
+      setBusy('')
+      toast(problem ? { title: problem, body: p.name, tone: 'warn' } : { title: 'Windows reports no problem', body: 'Use Test print to check the paper.', tone: 'info' })
       return
     }
     if (p.kind !== 'lan' || !bridge?.printers) return test()
@@ -302,7 +325,7 @@ function PrinterCard({ p, index, onEdit }: { p: PrinterCfg; index: number; onEdi
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 pt-3">
         <span className="mr-auto text-xs text-ink-500"><b className="tabular text-ink-800">{p.day === new Date().toISOString().slice(0, 10) ? p.printed : 0}</b> today</span>
-        {(p.status === 'error' || p.kind === 'serial') && (p.kind === 'bluetooth' || p.kind === 'usb' || p.kind === 'lan' || p.kind === 'serial') && (
+        {(p.status === 'error' || p.kind === 'serial') && (p.kind === 'bluetooth' || p.kind === 'usb' || p.kind === 'lan' || p.kind === 'serial' || p.kind === 'winraw') && (
           <Button size="sm" tone="soft" onClick={reconnect} disabled={!!busy}><RefreshCw size={13} className={busy === 'check' ? 'animate-spin' : ''} /> {p.kind === 'serial' && p.status !== 'error' ? 'Status' : 'Reconnect'}</Button>
         )}
         {p.drawer && <Button size="sm" onClick={async () => (setBusy('drawer'), await openDrawer(p), setBusy(''))} disabled={!!busy}><Banknote size={13} /> Drawer</Button>}
@@ -447,6 +470,11 @@ function EditPrinter({ p, onClose }: { p: PrinterCfg | null; onClose: () => void
               <p className="text-[11px] leading-snug text-ink-500">Use the same port and baud rate as your other POS software, and close that software first: only one program can use a COM port.</p>
               <PortCheck onPick={(path, baud) => (up({ comPath: path }), baud && upSer({ baud }))} />
             </div>
+          )}
+          {(live.kind === 'winraw' || live.kind === 'system') && support.winraw && (
+            <Field label="Send to this printer as" group hint={live.kind === 'winraw' ? 'ESC/POS straight into the Windows print queue. Fast and sharp, with paper cut and cash drawer. For receipt printers.' : 'A page through the printer driver. Use this for office printers, or if raw prints garbage.'}>
+              {seg([{ v: 'winraw', label: 'Raw ESC/POS' }, { v: 'system', label: 'Page' }], live.kind, (v) => up({ kind: v as PrinterKind }))}
+            </Field>
           )}
           <div className="grid grid-cols-2 gap-2">
             <Field label="Paper width" group>{seg([{ v: 58, label: '58 mm' }, { v: 80, label: '80 mm' }], live.paper, (v) => up({ paper: v as 58 | 80, cols: 0 }))}</Field>

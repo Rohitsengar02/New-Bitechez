@@ -14,10 +14,11 @@ import { enqueue, retry, retryable, recoverOnStart, setExecutor, BACKOFF, type J
 //   lan        Wi-Fi or LAN cable, raw ESC/POS on port 9100 (desktop app)
 //   bluetooth  Bluetooth Low Energy, through Web Bluetooth (desktop app, Chrome on Android/Windows/Mac)
 //   usb        USB without a driver, through WebUSB (desktop app, Chrome)
-//   system     a printer installed in Windows/macOS, printed silently (desktop app)
+//   winraw     a printer installed in Windows/macOS, raw ESC/POS through its print queue (desktop app): fast, cut, drawer
+//   system     a printer installed in Windows/macOS, printed silently as a page through its driver (desktop app)
 //   browser    the browser's print dialog (works everywhere, as a last resort)
 
-export type PrinterKind = 'serial' | 'lan' | 'bluetooth' | 'usb' | 'system' | 'browser'
+export type PrinterKind = 'serial' | 'lan' | 'bluetooth' | 'usb' | 'winraw' | 'system' | 'browser'
 export type RenderMode = 'text' | 'image'
 export interface PrinterCfg {
   id: string
@@ -140,6 +141,7 @@ export const support = {
   serial: isDesktop && !!bridge?.printers?.serialList,
   lan: isDesktop && !!bridge?.printers,
   system: isDesktop && !!bridge?.printers,
+  winraw: isDesktop && !!bridge?.printers?.winRaw,
   bluetooth: !!nav.bluetooth,
   usb: !!nav.usb,
   browser: true
@@ -271,6 +273,10 @@ async function sendBytes(p: PrinterCfg, data: Uint8Array) {
   } else if (p.kind === 'lan') {
     if (!bridge?.printers) throw new Error('Wi-Fi and LAN printers work in the BiteChez desktop app')
     await bridge.printers.raw(p.host!, p.port ?? 9100, toB64(data))
+  } else if (p.kind === 'winraw') {
+    if (!bridge?.printers?.winRaw) throw new Error('Raw printing to installed printers needs the latest BiteChez desktop app')
+    if (!p.deviceName) throw new Error('Pick the installed printer in printer settings')
+    await bridge.printers.winRaw(p.deviceName, toB64(data), 'BiteChez')
   } else if (p.kind === 'bluetooth') await btSend(p, data)
   else if (p.kind === 'usb') await usbSend(p, data)
   else throw new Error('This printer takes pages, not raw data')
@@ -362,6 +368,7 @@ export function startPrintService() {
       const jobs = retryable(p.id)
       if (!jobs.length) continue
       if (p.kind === 'lan' && bridge?.printers && !(await bridge.printers.probe(p.host!, p.port ?? 9100).catch(() => false))) continue
+      if (p.kind === 'winraw' && (await winrawStatus(p))) continue
       if (p.kind === 'serial') {
         const st = await serialStatus(p)
         if (!st || (!st.answered && st.signals && !st.signals.cts && !st.signals.dsr && !st.signals.dcd)) continue
@@ -381,6 +388,7 @@ const how = (p: PrinterCfg) =>
     bluetooth: 'Bluetooth',
     usb: 'USB',
     system: p.deviceName ?? 'Installed',
+    winraw: `${p.deviceName ?? 'Installed'} (raw)`,
     browser: 'Browser'
   })[p.kind] + (p.render === 'image' && p.kind !== 'system' && p.kind !== 'browser' ? ', image mode' : '')
 
@@ -391,6 +399,18 @@ export async function testPrint(p: PrinterCfg) {
 export async function openDrawer(p: PrinterCfg) {
   if (p.kind === 'system' || p.kind === 'browser') return false
   return enqueue({ printer: p, kind: 'drawer', title: 'Open cash drawer', maxAttempts: 1, payload: { type: 'bytes', b64: toB64(new Uint8Array([0x1b, 0x40, 0x1b, 0x70, 0x00, 0x19, 0xfa])) } })
+}
+
+/** What Windows knows about an installed printer used raw: offline, out of paper, removed. Returns the problem, or ''. */
+export async function winrawStatus(p: PrinterCfg) {
+  if (p.kind !== 'winraw' || !p.deviceName || !bridge?.printers?.winRawStatus) return ''
+  try {
+    const st = await bridge.printers.winRawStatus(p.deviceName)
+    if (st.problem) usePrinters.getState().update(p.id, { status: 'error', lastError: st.problem })
+    return st.problem
+  } catch {
+    return ''
+  }
 }
 
 /** Asks a COM port printer for its state: online, cover, paper. */
