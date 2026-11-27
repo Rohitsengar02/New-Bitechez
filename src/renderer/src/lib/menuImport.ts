@@ -329,14 +329,14 @@ export function planImport(drafts: Draft[], categories: Category[], menu: MenuIt
   const catByName = new Map(categories.map((c) => [c.name.toLowerCase(), c]))
   const newCats: Category[] = []
   const usedIds = new Set(categories.map((c) => c.id))
-  const station = (s?: string) => (s && /^(main|tandoor|bar|dessert)$/i.test(s) ? ((s[0].toUpperCase() + s.slice(1).toLowerCase()) as Category['station']) : undefined)
+  const station = (s?: string) => (s && /^(main|tandoor|bar|beverage|dessert)$/i.test(s) ? ((s[0].toUpperCase() + s.slice(1).toLowerCase()) as Category['station']) : undefined)
   for (const d of list) {
     const k = d.category.toLowerCase()
     if (catByName.has(k)) continue
     let id = slug(d.category)
     while (usedIds.has(id)) id += '-2'
     usedIds.add(id)
-    const c: Category = { id, name: d.category, emoji: emojiFor(d.category), station: station(d.station) ?? (/drink|beverage|bar|tea|coffee|shake|juice|mocktail|cocktail/i.test(d.category) ? 'Bar' : /dessert|sweet|ice/i.test(d.category) ? 'Dessert' : /tandoor|bread|naan|roti|kebab|tikka/i.test(d.category) ? 'Tandoor' : 'Main') }
+    const c: Category = { id, name: d.category, emoji: emojiFor(d.category), station: station(d.station) ?? (/cocktail|\bbar\b|beer|wine|whisky|liquor|spirits/i.test(d.category) ? 'Bar' : /drink|beverage|tea|coffee|shake|juice|mocktail|lassi|soda/i.test(d.category) ? 'Beverage' : /dessert|sweet|ice/i.test(d.category) ? 'Dessert' : /tandoor|bread|naan|roti|kebab|tikka/i.test(d.category) ? 'Tandoor' : 'Main') }
     catByName.set(k, c)
     newCats.push(c)
   }

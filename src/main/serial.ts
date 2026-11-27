@@ -208,7 +208,7 @@ async function detect(paths: string[]) {
 }
 
 /** Installed Windows printers with their port (COM3:, USB001, …), so we can tell when the POS printer is really a USB printer. */
-function windowsPrinters() {
+export function windowsPrinters() {
   if (process.platform !== 'win32') return Promise.resolve([] as { name: string; port: string; driver: string }[])
   return new Promise<{ name: string; port: string; driver: string }[]>((resolve) => {
     execFile(

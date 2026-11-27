@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('bitechez', {
     probe: (host: string, port: number) => ipcRenderer.invoke('printers:probe', host, port),
     raw: (host: string, port: number, b64: string) => ipcRenderer.invoke('printers:raw', host, port, b64),
     system: () => ipcRenderer.invoke('printers:system'),
+    winRaw: (printer: string, b64: string, doc?: string) => ipcRenderer.invoke('printers:winraw', printer, b64, doc),
+    winRawStatus: (printer: string) => ipcRenderer.invoke('printers:winraw-status', printer),
     html: (device: string, html: string, width: number, height?: number) => ipcRenderer.invoke('printers:html', device, html, width, height),
     serialList: () => ipcRenderer.invoke('printers:serial-list'),
     serialWrite: (path: string, opts: unknown, b64: string) => ipcRenderer.invoke('printers:serial-write', path, opts, b64),

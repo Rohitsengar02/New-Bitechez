@@ -4,7 +4,7 @@
 /** Category ids: the sample menu uses fixed ids, a restaurant's own categories get generated ones. */
 export type CategoryId = string
 
-export type Station = 'Tandoor' | 'Main' | 'Bar' | 'Dessert'
+export type Station = 'Tandoor' | 'Main' | 'Bar' | 'Beverage' | 'Dessert'
 
 export interface Category {
   id: CategoryId

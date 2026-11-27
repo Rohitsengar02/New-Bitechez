@@ -1,0 +1,41 @@
+name: Printer self test
+
+# Checks the desktop app's raw Windows printing on a real Windows machine: a "Generic / Text Only" printer whose
+# port is a file stands in for a USB receipt printer, and every byte sent must arrive unchanged.
+# Runs when the raw printing code changes, or by hand from the Actions tab. It publishes nothing.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - src/main/winraw.ts
+      - tests/winraw.selftest.ts
+      - .github/workflows/printer-selftest.yml
+
+permissions:
+  contents: read
+
+jobs:
+  winraw:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the build tool only
+        run: npm install --no-save --ignore-scripts rolldown@1
+      - name: Add a test printer (Generic / Text Only, printing to a file)
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force C:\bz | Out-Null
+          Start-Service Spooler
+          Add-PrinterPort -Name 'C:\bz\out.prn'
+          Add-PrinterDriver -Name 'Generic / Text Only'
+          Add-Printer -Name 'BiteChez Test' -DriverName 'Generic / Text Only' -PortName 'C:\bz\out.prn'
+          Get-Printer -Name 'BiteChez Test' | Format-List Name,DriverName,PortName,PrinterStatus
+      - name: Raw printing self test
+        run: |
+          npx rolldown tests/winraw.selftest.ts --file out/selftest.mjs --format esm --platform node -e "node:*"
+          node out/selftest.mjs

@@ -14,7 +14,7 @@ import { errMsg } from '@/store/account'
 import { inr, cn } from '@/lib/format'
 import { useMedia } from '@/lib/useNow'
 
-const stations: Station[] = ['Main', 'Tandoor', 'Bar', 'Dessert']
+const stations: Station[] = ['Main', 'Tandoor', 'Beverage', 'Bar', 'Dessert']
 const tags: NonNullable<MenuItem['tag']>[] = ['Bestseller', 'Popular', 'New', 'Chef special']
 const catEmojis = ['🍢', '🍛', '🫓', '🍚', '🍜', '🍕', '🍔', '🥗', '🥪', '🌮', '🍝', '🥟', '🍤', '🍗', '🥘', '🥤', '☕', '🍹', '🍺', '🍨', '🍰', '🍩', '🥞', '🍳']
 const hueOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 17)

@@ -149,7 +149,8 @@ export interface Kot {
   label: string
   channel: Channel
   station: Station
-  items: { name: string; qty: number; note?: string; veg: boolean }[]
+  /** station: the item's own kitchen station, so a KOT with mixed items can still print each part at its department printer. */
+  items: { name: string; qty: number; note?: string; veg: boolean; station?: Station }[]
   status: KotStatus
   createdAt: number
   startedAt?: number
@@ -197,9 +198,12 @@ const stationFor = (cat: string): Station => liveCats.find((c) => c.id === cat)?
 function oneKot(by: Map<Station, Line[]>, all: Line[]): Map<Station, Line[]> {
   if (by.size <= 1) return by
   const main = [...by].sort((a, b) => b[1].length - a[1].length)[0][0]
-  const inAny = new Set([...by.values()].flat().map((l) => l.key))
-  return new Map([[main, all.filter((l) => inAny.has(l.key))]])
+  const stOf = new Map<string, Station>()
+  for (const [st, ls] of by) for (const l of ls) stOf.set(l.key, st)
+  return new Map([[main, all.filter((l) => stOf.has(l.key)).map((l) => ({ ...l, st: stOf.get(l.key) }))]])
 }
+/** The station oneKot tagged on a line (only when the KOT mixes stations). */
+const stOf = (l: Line) => (l as Line & { st?: Station }).st
 
 /** Categories in display order. */
 export const sortedCategories = (list: Category[]) => [...list].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
@@ -614,7 +618,7 @@ export const usePos = create<PosState>()(
     let nextKot = s.nextKot
     const newKots: Kot[] = [...oneKot(byStation, toSend)].map(([station, ls]) => ({
       id: newId('k'), no: nextKot++, orderId: order!.id, label: d.tableId ? `Table ${d.tableId}` : `${d.channel} #${order!.no}`, channel: d.channel, station,
-      items: ls.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : ''), qty: l.qty - l.sentQty, note: l.note, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now(), note: d.note
+      items: ls.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : ''), qty: l.qty - l.sentQty, note: l.note, veg: l.veg , station: stOf(l) })), status: 'new' as KotStatus, createdAt: Date.now(), note: d.note
     }))
     set({ orders, kots: [...s.kots, ...newKots], nextNo, nextKot, draft: emptyDraft(d.channel) })
     queueSync('order.kot', { orderId: order.id, kots: newKots })
@@ -812,7 +816,7 @@ export const usePos = create<PosState>()(
       const st = stationFor(s.menu.find((m) => m.id === l.itemId)!.category)
       byStation.set(st, [...(byStation.get(st) ?? []), l])
     }
-    const kots: Kot[] = [...oneKot(byStation, lines)].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order.id, label: `${channel} #${no}`, channel, station, items: ls.map((l) => ({ name: l.name, qty: l.qty, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now() }))
+    const kots: Kot[] = [...oneKot(byStation, lines)].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order.id, label: `${channel} #${no}`, channel, station, items: ls.map((l) => ({ name: l.name, qty: l.qty, veg: l.veg , station: stOf(l) })), status: 'new' as KotStatus, createdAt: Date.now() }))
     set({ orders: [...s.orders, order], kots: [...s.kots, ...kots], nextNo: no + 1, nextKot })
     // The live alert in the corner announces this (components/LiveAlerts.tsx).
   }
@@ -869,7 +873,7 @@ export const usePos = create<PosState>()(
       }
       let nextKot = s.nextKot
       const label = `${e.platformName} ${e.extId}`.slice(0, 40)
-      const kots: Kot[] = [...oneKot(byStation, lines)].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order.id, label, channel, station, items: ls.map((l) => ({ name: l.name, qty: l.qty, note: l.note, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now() }))
+      const kots: Kot[] = [...oneKot(byStation, lines)].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order.id, label, channel, station, items: ls.map((l) => ({ name: l.name, qty: l.qty, note: l.note, veg: l.veg , station: stOf(l) })), status: 'new' as KotStatus, createdAt: Date.now() }))
       set({ orders: [...s.orders, order], kots: [...s.kots, ...kots], nextNo, nextKot })
       queueSync('online.order', { platform: e.platform, extId: e.extId, orderId: order.id })
       // Website orders are paid online before they arrive: close the bill as Online once it matches.
@@ -918,7 +922,7 @@ export const usePos = create<PosState>()(
       byStation.set(st, [...(byStation.get(st) ?? []), l])
     }
     let nextKot = s.nextKot
-    const kots: Kot[] = [...oneKot(byStation, lines)].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order!.id, label: `Table ${e.table}`, channel: 'QR' as Channel, station, items: ls.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : ''), qty: l.qty, note: l.note, veg: l.veg })), status: 'new' as KotStatus, createdAt: Date.now(), qrRef: e.ref }))
+    const kots: Kot[] = [...oneKot(byStation, lines)].map(([station, ls]) => ({ id: newId('k'), no: nextKot++, orderId: order!.id, label: `Table ${e.table}`, channel: 'QR' as Channel, station, items: ls.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : ''), qty: l.qty, note: l.note, veg: l.veg , station: stOf(l) })), status: 'new' as KotStatus, createdAt: Date.now(), qrRef: e.ref }))
     set({ orders, kots: [...s.kots, ...kots], nextNo, nextKot, tables: s.tables.map((t) => (t.id === e.table && t.status !== 'occupied' ? { ...t, status: 'available' as TableStatus } : t)) })
     if (e.name || e.phone) {
       const exists = s.customers.find((c) => e.phone && c.phone.replace(/\D/g, '').endsWith(e.phone.replace(/\D/g, '').slice(-10)))

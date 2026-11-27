@@ -24,7 +24,10 @@ export interface PrinterBridge {
   scan(extra?: string): Promise<{ subnets: string[]; found: { host: string; port: number }[] }>
   probe(host: string, port: number): Promise<boolean>
   raw(host: string, port: number, b64: string): Promise<boolean>
-  system(): Promise<{ name: string; displayName: string; isDefault: boolean }[]>
+  system(): Promise<{ name: string; displayName: string; isDefault: boolean; driver?: string; port?: string }[]>
+  /** Raw ESC/POS into an installed printer's queue (Windows winspool, CUPS lp elsewhere). */
+  winRaw?(printer: string, b64: string, doc?: string): Promise<boolean>
+  winRawStatus?(printer: string): Promise<{ found: boolean; problem: string; jobs?: number; port?: string; error?: string }>
   html(device: string, html: string, width: number, height?: number): Promise<boolean>
   serialList?(): Promise<SerialPortInfo[]>
   serialWrite?(path: string, opts: SerialOpts, b64: string): Promise<boolean>

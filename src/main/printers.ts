@@ -1,6 +1,8 @@
 import { BrowserWindow, ipcMain, session } from 'electron'
 import { Socket } from 'node:net'
 import { networkInterfaces } from 'node:os'
+import { windowsPrinters } from './serial'
+import { rawPrint, rawStatus } from './winraw'
 
 // Printer support for the desktop app:
 // - Wi-Fi / LAN: finds ESC/POS printers by scanning the local network for port 9100 (and 4370/515/631 as hints), sends raw bytes over TCP.
@@ -110,8 +112,11 @@ export function registerPrinterIpc(getWin: () => BrowserWindow | null) {
   ipcMain.handle('printers:system', async () => {
     const w = getWin()
     if (!w) return []
-    const list = await w.webContents.getPrintersAsync()
-    return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!(p as { isDefault?: boolean }).isDefault }))
+    const [list, win] = await Promise.all([w.webContents.getPrintersAsync(), windowsPrinters()])
+    return list.map((p) => {
+      const extra = win.find((x) => x.name === p.name)
+      return { name: p.name, displayName: p.displayName || p.name, isDefault: !!(p as { isDefault?: boolean }).isDefault, driver: extra?.driver, port: extra?.port }
+    })
   })
   ipcMain.handle('printers:html', (_e, device, html, width, height) => {
     if (typeof device !== 'string' || typeof html !== 'string' || html.length > 8_000_000) throw new Error('bad argument')
@@ -145,4 +150,18 @@ export function attachDeviceChooser(win: BrowserWindow) {
   })
   // Lets the app reopen a USB printer it was given before, without asking again.
   ses.setDevicePermissionHandler((d) => d.deviceType === 'usb' || d.deviceType === 'serial')
+}
+
+/** Raw ESC/POS into an installed printer's print queue (see winraw.ts). */
+export function registerRawIpc() {
+  const name = (v: unknown) => {
+    if (typeof v !== 'string' || !v.trim() || v.length > 260) throw new Error('bad printer name')
+    return v
+  }
+  ipcMain.handle('printers:winraw', async (_e, printer, b64, doc) => {
+    if (typeof b64 !== 'string' || b64.length > 6_000_000) throw new Error('bad data')
+    await rawPrint(name(printer), Buffer.from(b64, 'base64'), typeof doc === 'string' ? doc.slice(0, 80) : undefined)
+    return true
+  })
+  ipcMain.handle('printers:winraw-status', (_e, printer) => rawStatus(name(printer)))
 }
