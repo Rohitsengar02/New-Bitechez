@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ShoppingBag, Power, Zap, Clock, CheckCircle2, Bike, Store, QrCode, UtensilsCrossed, Plus, Receipt, Search, X, Printer, Ban, MessageCircle, ChefHat,
-  Armchair, User, Phone, MapPin, StickyNote, CreditCard, Copy, Trash2, CalendarDays, ArrowRight
+  Armchair, User, Phone, MapPin, StickyNote, CreditCard, Copy, Trash2, CalendarDays, ArrowRight, Undo2
 } from 'lucide-react'
 import { usePos, totals, type Channel, type Order, type PayMode, type Kot } from '@/store/pos'
 import { Page, Segmented, Badge, Button, Toggle, StatCard, Empty, Modal, softSpring, inputCls } from '@/components/ui'
@@ -10,7 +10,8 @@ import { inr, ago, clock, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
 import { useAccount } from '@/store/account'
 import { SettleSheet } from '@/components/SettleSheet'
-import { printKots } from '@/lib/printing'
+import { printBill, printKots } from '@/lib/printing'
+import { OrderPrintStatus } from '@/components/PrintLog'
 
 const chMeta: Record<Channel, { color: string; bg: string; icon: typeof Store }> = {
   'Dine In': { color: '#0fb866', bg: 'bg-brand-50', icon: UtensilsCrossed },
@@ -264,7 +265,7 @@ function Row({ icon, label, children }: { icon: ReactNode; label: string; childr
 function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClose: () => void; onPay: (id: string) => void }) {
   const { kots, openTable, go, print, requestApproval, cancelOrder, voidLine, settleOrder, toast } = usePos()
   const wide = useMedia('(min-width: 768px)')
-  const [voidT, setVoidT] = useState<{ key: string; name: string; qty: number; max: number } | 'order' | null>(null)
+  const [voidT, setVoidT] = useState<{ key: string; name: string; qty: number; max: number } | 'order' | 'refund' | null>(null)
   const [reason, setReason] = useState('')
   const open = !!o
 
@@ -303,6 +304,7 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
               <Badge tone={stageTone(stage)}>{stage}</Badge>
             </div>
             <div className="text-xs text-ink-400">{o.channel}{o.billNo && ` · ${o.billNo}`}{o.no != null && ` · Order #${o.no}`}</div>
+            <OrderPrintStatus orderId={o.id} />
           </div>
           <button aria-label="Close" onClick={onClose} className="grid size-9 shrink-0 place-items-center rounded-xl text-ink-500 hover:bg-ink-100"><X size={18} /></button>
         </div>
@@ -387,7 +389,7 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">
-            {o.status !== 'open' && <Button onClick={reprintBill}><Printer size={15} /> {o.status === 'paid' ? 'Reprint bill' : 'Print'}</Button>}
+            {o.status !== 'open' && <Button onClick={reprintBill}><Printer size={15} /> {o.status === 'paid' ? 'Reprint bill' : o.paidAt ? 'Refund slip' : 'Print'}</Button>}
             <Button onClick={reprintKots} disabled={!ks.length}><ChefHat size={15} /> Reprint KOT</Button>
             {waTo.length === 10 ? (
               <Button onClick={() => window.open(`https://wa.me/91${waTo}?text=${encodeURIComponent(billText)}`, '_blank')}><MessageCircle size={15} /> WhatsApp</Button>
@@ -395,6 +397,7 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
               <Button onClick={() => (navigator.clipboard?.writeText(billText), toast({ title: 'Bill copied', tone: 'success' }))}><Copy size={15} /> Copy bill</Button>
             )}
             {o.phone && waTo.length === 10 && <Button onClick={() => window.open(`tel:${o.phone}`)}><Phone size={15} /> Call</Button>}
+            {o.status === 'paid' && <Button tone="danger" onClick={() => (setReason(''), setVoidT('refund'))}><Undo2 size={15} /> Refund</Button>}
             {o.status === 'open' && <Button tone="danger" className={cn(!(o.phone && waTo.length === 10) && 'col-span-2')} onClick={() => (setReason(''), setVoidT('order'))}><Ban size={15} /> Cancel order</Button>}
           </div>
         </div>
@@ -422,8 +425,8 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
         )}
       </AnimatePresence>
 
-      <Modal open={!!voidT && !!o} onClose={() => setVoidT(null)} title={voidT === 'order' ? `Cancel ${o ? titleOf(o) : 'order'}` : `Void ${voidT?.name ?? ''}`}>
-        {voidT && voidT !== 'order' && voidT.max > 1 && (
+      <Modal open={!!voidT && !!o} onClose={() => setVoidT(null)} title={voidT === 'order' ? `Cancel ${o ? titleOf(o) : 'order'}` : voidT === 'refund' ? `Refund ${o?.billNo ?? (o ? titleOf(o) : 'bill')}` : `Void ${voidT?.name ?? ''}`}>
+        {voidT && voidT !== 'order' && voidT !== 'refund' && voidT.max > 1 && (
           <div className="mb-3 flex items-center gap-3">
             <span className="text-sm text-ink-500">Quantity</span>
             <Button size="sm" onClick={() => setVoidT({ ...voidT, qty: Math.max(1, voidT.qty - 1) })}>−</Button>
@@ -446,13 +449,19 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
             if (!o || !voidT) return
             const v = voidT
             setVoidT(null)
-            const by = await requestApproval(v === 'order' ? 'cancel' : 'void', v === 'order' ? `Cancel ${titleOf(o)} order (${inr(Math.round(totalOf(o)))}) · ${reason}` : `Void ${v.qty}× ${v.name} on ${titleOf(o)} · ${reason}`)
+            const by = await requestApproval(v === 'order' || v === 'refund' ? 'cancel' : 'void', v === 'refund' ? `Refund bill ${o.billNo ?? titleOf(o)} (${inr(Math.round(totalOf(o)))}) · ${reason}` : v === 'order' ? `Cancel ${titleOf(o)} order (${inr(Math.round(totalOf(o)))}) · ${reason}` : `Void ${v.qty}× ${v.name} on ${titleOf(o)} · ${reason}`)
             if (!by) return
-            if (v === 'order') (cancelOrder(o.id, reason, by), onClose())
+            if (v === 'refund') {
+              // The refund is saved first; the refund slip is a separate print job that may fail and be retried.
+              cancelOrder(o.id, reason, by)
+              const done = usePos.getState().orders.find((x) => x.id === o.id)
+              if (done && !(await printBill(done))) print({ kind: 'bill', orderId: o.id, order: done })
+              onClose()
+            } else if (v === 'order') (cancelOrder(o.id, reason, by), onClose())
             else voidLine(o.id, v.key, v.qty, reason, by)
           }}
         >
-          <Ban size={16} /> {voidT === 'order' ? 'Cancel order' : 'Void item'}
+          <Ban size={16} /> {voidT === 'order' ? 'Cancel order' : voidT === 'refund' ? 'Refund and print slip' : 'Void item'}
         </Button>
       </Modal>
     </>

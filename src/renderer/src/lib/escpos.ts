@@ -207,7 +207,7 @@ function thresholdOf(img: ImageData) {
   return out
 }
 
-const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+export const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
 
 /** GS v 0 raster, sent in bands so small printer buffers keep up. */
 function rasterCmd(bits: Uint8Array, w: number, h: number) {
@@ -565,6 +565,48 @@ export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, fu
   if (qr) d.qr(qr)
   d.center(t.footer || o.footer || 'Thank you, visit again!', { bold: s === 'modern' })
   if (t.powered) d.center('Powered by BiteChez')
+  endSpace(d, t)
+  return d
+}
+
+/** A refund slip for a paid bill that was cancelled: what was refunded, how much, why. */
+export function refundDoc(b: ReceiptBill & { reason?: string; refundAt?: number }, o: ReceiptOutlet, t: ReceiptTemplate, fullCols: number, hasLogo: boolean) {
+  const { d, cols } = padded(fullCols, t)
+  const fmt = (ms: number) => {
+    const w = new Date(ms)
+    return `${w.toLocaleDateString('en-IN')} ${w.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
+  }
+  if (t.logo && hasLogo) d.logo()
+  d.center(o.name || 'BiteChez', { bold: true, h: 2 })
+  if (t.address && o.address) d.center(o.address)
+  if (t.phone && o.phone) d.center(`Ph ${o.phone}`)
+  if (t.gstin && o.gstin) d.center(`GSTIN ${o.gstin}`)
+  d.rule('=').center('REFUND RECEIPT', { bold: true, w: 2, h: 2 }).rule('=')
+  d.pair('Against bill', b.billNo ?? '-')
+  d.pair('Order', b.label)
+  d.pair('Billed', fmt(b.at))
+  d.pair('Refunded', fmt(b.refundAt ?? Date.now()))
+  if (b.customer || b.phone) d.pair('Customer', [b.customer, b.phone].filter(Boolean).join(' '))
+  if (b.staff) d.pair('By', b.staff)
+  d.rule()
+  const amtW = cols >= 42 ? 10 : 9
+  const qtyW = cols >= 42 ? 5 : 4
+  const nameW = cols - amtW - qtyW
+  d.cells([{ s: 'Item', w: nameW }, { s: 'Qty', w: qtyW, align: 'right' }, { s: 'Amount', w: amtW, align: 'right' }], { bold: true })
+  for (const l of b.lines) {
+    const name = wrap(l.name, nameW - 1)
+    d.cells([{ s: name[0], w: nameW }, { s: String(l.qty), w: qtyW, align: 'right' }, { s: money(l.qty * l.price), w: amtW, align: 'right' }])
+    for (const more of name.slice(1)) d.cells([{ s: ' ' + more, w: cols }])
+  }
+  d.rule()
+  if (b.discount > 0) d.pair(b.discountLabel || 'Discount', '-' + money(b.discount))
+  if (b.gst > 0) d.pair(`GST @${o.gstRate ?? 5}%`, money(b.gst))
+  d.rule('=')
+  d.pair('REFUNDED', `Rs ${money(b.total)}`, { bold: true, h: 2 })
+  if (b.payMode) d.pair('Paid by', b.payMode)
+  if (b.reason) d.rule().text(`Reason: ${b.reason}`)
+  d.rule()
+  d.gap().gap().text('Customer signature: ' + '_'.repeat(Math.max(4, cols - 20)))
   endSpace(d, t)
   return d
 }

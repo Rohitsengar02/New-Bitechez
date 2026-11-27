@@ -128,7 +128,7 @@ export default function Kitchen() {
     <>
       <div className={cn('mb-3 flex flex-wrap items-center gap-2', full && 'px-4 pt-4')}>
         <Segmented id="k-ch" value={channel} onChange={setChannel} options={[{ value: 'all', label: 'All' }, { value: 'dine', label: 'Dine-in' }, { value: 'take', label: 'Takeaway' }, { value: 'online', label: 'Delivery' }]} />
-        <Segmented id="k-st" value={station} onChange={setStation} options={[{ value: 'all', label: 'All stations' }, ...(['Tandoor', 'Main', 'Bar', 'Dessert'] as Station[]).map((s) => ({ value: s, label: s }))]} />
+        <Segmented id="k-st" value={station} onChange={setStation} options={[{ value: 'all', label: 'All stations' }, ...(['Tandoor', 'Main', 'Beverage', 'Bar', 'Dessert'] as Station[]).map((s) => ({ value: s, label: s }))]} />
         <div className="ml-auto flex gap-2">
           <Button tone={full ? 'dark' : 'secondary'} size="md" onClick={() => setSound(!sound)} title="Sound for new KOTs">{sound ? <Volume2 size={16} /> : <VolumeX size={16} />}</Button>
           <Button tone={full ? 'primary' : 'secondary'} onClick={() => setFull(!full)}>{full ? <Minimize size={16} /> : <Maximize size={16} />}<span className="hidden sm:inline">{full ? 'Exit' : 'Full screen'}</span></Button>

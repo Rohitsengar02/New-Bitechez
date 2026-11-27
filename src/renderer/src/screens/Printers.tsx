@@ -14,8 +14,9 @@ import {
 } from '@/lib/printing'
 import { colsFor, makeLogo, type BillStyle, type ReceiptTemplate } from '@/lib/escpos'
 import { useOps } from '@/store/ops'
+import { PrintLog } from '@/components/PrintLog'
 
-const STATIONS = ['Main', 'Tandoor', 'Bar', 'Dessert']
+const STATIONS = ['Main', 'Tandoor', 'Beverage', 'Bar', 'Dessert']
 const kindMeta: Record<PrinterKind, { label: string; icon: typeof Wifi; desc: string }> = {
   serial: { label: 'Built-in / COM', icon: Cable, desc: 'POS printer on COM3, COM4…' },
   lan: { label: 'Wi-Fi / LAN', icon: Wifi, desc: 'Network printer on port 9100' },
@@ -164,6 +165,7 @@ export default function Printers() {
               {printers.map((p, i) => <PrinterCard key={p.id} p={p} index={i} onEdit={() => setEdit(p)} />)}
             </div>
           )}
+          <PrintLog />
         </div>
 
         <div className="space-y-3">

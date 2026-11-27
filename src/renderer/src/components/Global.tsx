@@ -6,7 +6,7 @@ import { usePos, totals, type Order, type Kot } from '@/store/pos'
 import { staff } from '@/data/seed'
 import { permLabel } from '@/lib/roles'
 import { printNow } from '@/lib/platform'
-import { printBill, printKot, printKots, usePrinters } from '@/lib/printing'
+import { printBill, printKot, printKots, startPrintService, usePrinters } from '@/lib/printing'
 import { useOps } from '@/store/ops'
 import { Modal, Avatar, spring } from './ui'
 import { cn } from '@/lib/format'
@@ -132,7 +132,7 @@ export function PrintArea() {
       let done = false
       if (printJob.kind === 'bill') {
         const o = printJob.order ?? orders.find((x) => x.id === printJob.orderId)
-        if (o) done = await printBill(o, { draft: o.status !== 'paid' })
+        if (o) done = await printBill(o, { draft: o.status !== 'paid', reprint: true })
       } else {
         const k = kots.find((x) => x.id === printJob.kotId)
         if (k) done = await printKot(k, { reprint: true })
@@ -152,6 +152,7 @@ export function PrintArea() {
 /** Prints new KOTs, and bills when they are paid, on printers set to do that automatically on this device. */
 export function AutoPrint() {
   useEffect(() => {
+    startPrintService()
     const started = Date.now()
     const seenKots = new Set(usePos.getState().kots.map((k) => k.id))
     const paid = new Set(usePos.getState().orders.filter((o) => o.status === 'paid').map((o) => o.id))

@@ -2,11 +2,12 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { bridge, isDesktop, type SerialOpts } from './platform'
 import {
-  billDoc, kotDoc, testDoc, toEscpos, toRaster, toCanvas, receiptPage, toB64, colsFor, defaultTemplate,
-  type Doc, type Font, type LogoBits, type Paper, type ReceiptBill, type ReceiptTemplate
+  billDoc, kotDoc, refundDoc, testDoc, toEscpos, toRaster, toCanvas, receiptPage, toB64, fromB64, colsFor, defaultTemplate, Doc, type Font, type LogoBits, type Paper, type ReceiptBill, type ReceiptTemplate
 } from './escpos'
 import { totals, lineTotal, type Order, type Kot } from '@/store/pos'
 import { useOps } from '@/store/ops'
+import { kotSlips } from './kotRouting'
+import { enqueue, retry, retryable, recoverOnStart, setExecutor, BACKOFF, type JobKind } from './printQueue'
 
 // Printers set up on this device. Each one is reached one of six ways:
 //   serial     built-in or cable printer on a COM port (desktop app), raw ESC/POS
@@ -292,43 +293,85 @@ export async function sendDoc(p: PrinterCfg, doc: Doc, extra: Extra = {}) {
   await sendBytes(p, p.render === 'image' ? toRaster(doc, opts) : toEscpos(doc, opts))
 }
 
-// One job at a time per printer, so two bills never mix on the paper.
-const queues = new Map<string, Promise<unknown>>()
-// Recent job ids, so a double tap or an auto print racing a manual print does not print twice.
-const recent = new Map<string, number>()
+// ---------- the print queue ----------
 
-async function run(p: PrinterCfg, job: (p: PrinterCfg) => Promise<void>, jobId?: string) {
-  const { update } = usePrinters.getState()
-  if (jobId) {
-    const key = p.id + '|' + jobId
-    const now = Date.now()
-    for (const [k, t] of recent) if (now - t > 10_000) recent.delete(k)
-    if (recent.has(key)) return true
-    recent.set(key, now)
-  }
-  const prev = queues.get(p.id) ?? Promise.resolve()
-  const next = prev.catch(() => {}).then(async () => {
+const docOf = (d: { cols: number; pad: number; rows: unknown[] }) => Object.assign(new Doc(d.cols), { pad: d.pad, rows: d.rows as Doc['rows'] })
+const packDoc = (d: Doc) => ({ cols: d.cols, pad: d.pad, rows: d.rows })
+
+setExecutor(
+  async (printerId, payload, copies) => {
+    const p = usePrinters.getState().printers.find((x) => x.id === printerId)
+    if (!p) throw new Error('This printer was removed')
     try {
-      try {
-        await job(p)
-      } catch (e) {
-        // One quiet retry: the port, socket or Bluetooth link is opened again on the second try.
-        if (p.kind === 'system' || p.kind === 'browser') throw e
-        await new Promise((r) => setTimeout(r, 700))
-        await job(p)
+      for (let i = 0; i < copies; i++) {
+        if (payload.type === 'doc') await sendDoc(p, docOf(payload.doc), payload.extra)
+        else await sendBytes(p, fromB64(payload.b64))
       }
-      const cur = usePrinters.getState().printers.find((x) => x.id === p.id)
-      const day = today()
-      update(p.id, { status: 'ready', lastError: undefined, day, printed: (cur?.day === day ? cur.printed : 0) + 1 })
-      return true
     } catch (e) {
-      if (jobId) recent.delete(p.id + '|' + jobId)
-      update(p.id, { status: 'error', lastError: e instanceof Error ? e.message : String(e) })
-      return false
+      throw new Error(plainError(p, e))
     }
+  },
+  (printerId, ok, error) => {
+    const { update, printers } = usePrinters.getState()
+    const cur = printers.find((x) => x.id === printerId)
+    if (!cur) return
+    if (!ok) return update(printerId, { status: 'error', lastError: error })
+    const day = today()
+    update(printerId, { status: 'ready', lastError: undefined, day, printed: (cur.day === day ? cur.printed : 0) + 1 })
+  }
+)
+
+/** Turns system errors (sockets, ports, IPC wrappers) into a sentence a cashier can act on. */
+export function plainError(p: Pick<PrinterCfg, 'kind' | 'host' | 'port' | 'comPath'>, e: unknown) {
+  const m = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  const at = p.kind === 'lan' ? ` at ${p.host}:${p.port ?? 9100}` : ''
+  if (/ECONNREFUSED/.test(m)) return `The printer${at} refused the connection. Check it is on and the IP address is right.`
+  if (/EHOSTUNREACH|ENETUNREACH|EHOSTDOWN/.test(m)) return `The printer${at} is not on this network. Check its cable or Wi-Fi.`
+  if (/ETIMEDOUT|did not answer|timed? ?out/i.test(m)) return `The printer${at} did not answer. It may be off, asleep or out of paper.`
+  if (/Access denied|EBUSY|in use/i.test(m) && p.kind === 'serial') return `${p.comPath ?? 'The COM port'} is in use by another program. Close the other POS software and try again.`
+  if (/File not found|cannot open|ENOENT/i.test(m) && p.kind === 'serial') return `${p.comPath ?? 'The COM port'} was not found. The printer may be unplugged.`
+  return m
+}
+
+/** How many tries a job gets on this printer. The print dialog and test pages get one, so the person sees the result now. */
+const triesFor = (p: PrinterCfg, kind: JobKind) => (p.kind === 'browser' || kind === 'test' || kind === 'drawer' ? 1 : p.kind === 'system' ? 2 : BACKOFF.length + 1)
+
+/** A print from a button: the same print again within 4 seconds is a double tap and prints once. */
+const TAP_MS = 4000
+
+function queueDoc(p: PrinterCfg, kind: JobKind, title: string, doc: Doc, extra: Extra, o: { key?: string; tap?: boolean; orderId?: string; copies?: number } = {}) {
+  return enqueue({
+    printer: p, kind, title, key: o.key, orderId: o.orderId, copies: o.copies ?? 1, dedupeWithinMs: o.tap ? TAP_MS : undefined,
+    maxAttempts: triesFor(p, kind),
+    payload: { type: 'doc', doc: packDoc(doc), extra }
   })
-  queues.set(p.id, next)
-  return next
+}
+
+let watching = false
+/**
+ * Starts the print service once: picks up jobs left from the last session, and every 30 seconds retries recent failed
+ * jobs on printers that are back (a LAN printer that answers, a COM printer that reports in, others by trying once).
+ */
+export function startPrintService() {
+  if (watching) return
+  watching = true
+  recoverOnStart()
+  const tick = async () => {
+    for (const p of usePrinters.getState().printers) {
+      if (p.kind === 'browser') continue
+      const jobs = retryable(p.id)
+      if (!jobs.length) continue
+      if (p.kind === 'lan' && bridge?.printers && !(await bridge.printers.probe(p.host!, p.port ?? 9100).catch(() => false))) continue
+      if (p.kind === 'serial') {
+        const st = await serialStatus(p)
+        if (!st || (!st.answered && st.signals && !st.signals.cts && !st.signals.dsr && !st.signals.dcd)) continue
+      }
+      // The oldest first; the rest only if it went through.
+      if (!(await retry(jobs[0].id, { attempts: 1 }))) continue
+      for (const j of jobs.slice(1)) await retry(j.id, { attempts: 1 })
+    }
+  }
+  setInterval(() => void tick(), 30_000)
 }
 
 const how = (p: PrinterCfg) =>
@@ -342,12 +385,12 @@ const how = (p: PrinterCfg) =>
   })[p.kind] + (p.render === 'image' && p.kind !== 'system' && p.kind !== 'browser' ? ', image mode' : '')
 
 export async function testPrint(p: PrinterCfg) {
-  return run(p, (pp) => sendDoc(pp, testDoc(pp.name, how(pp), pp.paper, colsOf(pp), !!useReceipt.getState().logo), { cut: pp.cut }))
+  return queueDoc(p, 'test', 'Test page', testDoc(p.name, how(p), p.paper, colsOf(p), !!useReceipt.getState().logo), { cut: p.cut })
 }
 
 export async function openDrawer(p: PrinterCfg) {
   if (p.kind === 'system' || p.kind === 'browser') return false
-  return run(p, (pp) => sendBytes(pp, new Uint8Array([0x1b, 0x40, 0x1b, 0x70, 0x00, 0x19, 0xfa])))
+  return enqueue({ printer: p, kind: 'drawer', title: 'Open cash drawer', maxAttempts: 1, payload: { type: 'bytes', b64: toB64(new Uint8Array([0x1b, 0x40, 0x1b, 0x70, 0x00, 0x19, 0xfa])) } })
 }
 
 /** Asks a COM port printer for its state: online, cover, paper. */
@@ -434,66 +477,65 @@ export function billOf(o: Order, draft = false): ReceiptBill {
 const kotOf = (k: Kot, reprint: boolean) => ({ no: k.no, station: k.station, label: k.label, channel: k.channel, at: k.createdAt, items: k.items, note: k.note, reprint })
 
 export const billPrinters = () => usePrinters.getState().printers.filter((p) => p.bills)
-export const kotPrinters = (station: string) => {
-  const all = usePrinters.getState().printers.filter((p) => p.kots)
-  const match = all.filter((p) => !p.stations.length || p.stations.includes(station))
-  return match.length ? match : all
-}
 
-/** Prints a bill on every bill printer. Returns false when none is set up (the caller falls back to the print dialog). */
-export async function printBill(o: Order, opts: { draft?: boolean } = {}) {
+/**
+ * Prints a bill on every bill printer. A cancelled bill that was paid prints as a refund slip.
+ * reprint: a deliberate print from a button (no once-a-day guard, only the double-tap guard).
+ * Returns false when no printer is set up (the caller falls back to the print dialog) or none printed.
+ */
+export async function printBill(o: Order, opts: { draft?: boolean; reprint?: boolean } = {}) {
   const list = billPrinters()
   if (!list.length) return false
   const b = billOf(o, opts.draft)
   const out = outletInfo()
   const { tpl, logo } = useReceipt.getState()
-  const jobId = `bill:${o.id}:${b.draft ? 'draft' : b.billNo}:${o.status}`
+  const refund = o.status === 'cancelled' && !!o.paidAt
+  const base = refund ? `refund:${o.id}` : `bill:${o.id}:${b.draft ? 'draft' : b.billNo}:${o.status}`
+  const no = o.billNo ?? `#${o.no}`
+  const title = refund ? `Refund ${no}` : b.draft ? `Pre-bill ${no}` : b.mark === 'DUPLICATE COPY' ? `Bill ${no} (copy)` : `Bill ${no}`
   const res = await Promise.all(
-    list.map((p) => run(p, (pp) => sendDoc(pp, billDoc(b, out, tpl, colsOf(pp), !!logo), { cut: pp.cut, drawer: pp.drawer && !b.draft && !b.mark && o.payMode === 'Cash' }), jobId))
+    list.map((p) => {
+      const doc = refund
+        ? refundDoc({ ...b, mark: undefined, reason: o.cancelReason, refundAt: Date.now() }, out, tpl, colsOf(p), !!logo)
+        : billDoc(b, out, tpl, colsOf(p), !!logo)
+      return queueDoc(p, refund ? 'refund' : 'bill', title, doc, { cut: p.cut, drawer: p.drawer && !b.draft && !b.mark && o.payMode === 'Cash' }, { key: base, tap: opts.reprint || b.draft, orderId: o.id, copies: b.draft ? 1 : p.copies })
+    })
   )
   if (res.some(Boolean) && !b.draft && o.billNo && o.status === 'paid') notePrinted(o.billNo)
   return res.some(Boolean)
 }
 
 /**
- * Prints the KOTs sent together (one per kitchen station) as ONE ticket per printer:
- * a printer that takes several of those stations gets all their items on a single slip.
+ * Prints the KOTs sent together as ONE ticket per printer, each printer getting its departments' items
+ * (kitchen, beverage, bar, dessert...). A printer that takes every station gets the whole order.
  */
 export async function printKots(ks: Kot[], opts: { reprint?: boolean; auto?: boolean } = {}) {
   if (!ks.length) return false
   const { tpl } = useReceipt.getState()
   const printers = usePrinters.getState().printers.filter((p) => p.kots && (!opts.auto || p.autoKot))
   const res = await Promise.all(
-    printers.map((p) => {
-      // A KOT whose station no printer takes still prints, on every KOT printer, so nothing is lost.
-      const homeless = ks.filter((k) => !printers.some((x) => !x.stations.length || x.stations.includes(k.station)))
-      const mine = ks.filter((k) => !p.stations.length || p.stations.includes(k.station) || homeless.includes(k))
-      if (!mine.length) return false
-      const first = mine[0]
-      const nos = mine.map((k) => k.no)
+    kotSlips(ks, printers).map(({ printerId, parts, groups }) => {
+      const p = printers.find((x) => x.id === printerId)!
+      const first = parts[0].k
+      const nos = [...new Set(parts.map((x) => x.k.no))]
       const r = {
         ...kotOf(first, !!opts.reprint),
         no: nos.length > 1 ? `${Math.min(...nos)}-${Math.max(...nos)}` : nos[0],
-        station: mine.map((k) => k.station).join(' + '),
-        items: mine.flatMap((k) => k.items),
-        groups: mine.map((k) => ({ station: k.station, items: k.items })),
-        note: mine.map((k) => k.note).find(Boolean)
+        station: groups.map((g) => g.station).join(' + '),
+        items: groups.flatMap((g) => g.items),
+        groups,
+        note: parts.map((x) => x.k.note).find(Boolean)
       }
-      const jobId = opts.reprint ? undefined : `kot:${mine.map((k) => k.id).join('+')}`
-      return run(p, (pp) => sendDoc(pp, kotDoc(r, tpl, colsOf(pp)), { cut: pp.cut, beep: pp.beep }), jobId)
+      // The key names the items too, so a printer that later takes another department still gets its part.
+      const base = `kot:${parts.map((x) => x.k.id).join('+')}:${groups.map((g) => g.station).join('+')}`
+      const title = `KOT #${r.no} ${r.station}${opts.reprint ? ' (reprint)' : ''}`
+      return queueDoc(p, 'kot', title, kotDoc(r, tpl, colsOf(p)), { cut: p.cut, beep: p.beep }, { key: base, tap: opts.reprint, orderId: first.orderId, copies: p.copies })
     })
   )
   return res.some(Boolean)
 }
 
-export async function printKot(k: Kot, opts: { reprint?: boolean } = {}) {
-  const list = kotPrinters(k.station)
-  if (!list.length) return false
-  const { tpl } = useReceipt.getState()
-  const jobId = opts.reprint ? undefined : `kot:${k.id}`
-  const res = await Promise.all(list.map((p) => run(p, (pp) => sendDoc(pp, kotDoc(kotOf(k, !!opts.reprint), tpl, colsOf(pp)), { cut: pp.cut, beep: pp.beep }), jobId)))
-  return res.some(Boolean)
-}
+export const printKot = (k: Kot, opts: { reprint?: boolean } = {}) => printKots([k], opts)
 
 // ---------- previews ----------
 
