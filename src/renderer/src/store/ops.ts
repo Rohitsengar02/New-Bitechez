@@ -26,6 +26,8 @@ export interface Coupon { id: string; code: string; kind: 'percent' | 'flat'; va
 export interface OutletSettings {
   name: string; address: string; phone: string; gstin: string; fssai: string; billFooter: string
   gstRate: number; serviceCharge: number; roundOff: boolean; autoPrintKot: boolean; autoAcceptOnline: boolean; qrOrdering: boolean
+  /** QR orders wait for Accept / Reject before going to the kitchen (on unless turned off). */
+  confirmQr?: boolean
   /** Link guests open to leave a Google review (from Google Business Profile › Ask for reviews). */
   googleReviewUrl?: string
   /** Game Zone on the guest QR page: points per ₹1 of discount and the limits. */

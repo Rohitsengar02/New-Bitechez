@@ -77,7 +77,14 @@ export const SiteConfig = z.object({
     deliveryFee: z.number().int().min(0).max(5000).default(0),
     freeDeliveryAbove: z.number().int().min(0).max(100000).default(0),
     prepMins: z.number().int().min(5).max(180).default(30),
-    area: text(200)
+    area: text(200),
+    /** Epoch ms. New orders are paused until then (0 = not paused). Changed live from the POS. */
+    pausedUntil: z.number().int().min(0).default(0),
+    /** Paid website orders go straight to the kitchen without the Accept / Reject popup. */
+    autoAccept: z.boolean().default(false),
+    /** Take orders only in these hours instead of the opening hours. */
+    customHours: z.boolean().default(false),
+    hours: z.array(Day).length(7).optional()
   }).prefault({}),
   seo: z.object({ title: text(70), description: text(170) }).prefault({}),
   reviews: z.object({ show: z.boolean().default(true) }).prefault({})
@@ -87,6 +94,42 @@ export const defaultConfig = (): SiteConfig => SiteConfig.parse({})
 export const readConfig = (raw: unknown): SiteConfig => {
   const r = SiteConfig.safeParse(raw ?? {})
   return r.success ? r.data : defaultConfig()
+}
+
+// ------------------------------------------------------------------ ordering hours and the owner's switch
+
+/** Minutes since midnight and weekday (Monday = 0) in India. */
+function istNow(at = Date.now()) {
+  const d = new Date(at + 5.5 * 3600_000)
+  return { day: (d.getUTCDay() + 6) % 7, mins: d.getUTCHours() * 60 + d.getUTCMinutes() }
+}
+const toMins = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5))
+type Hours = SiteConfig['hours']
+/** Open right now by the hours the owner set (a closing time before opening time runs past midnight). */
+export function openNow(hours: Hours, at = Date.now()) {
+  if (!hours) return true
+  const { day, mins } = istNow(at)
+  const inDay = (i: number, m: number, overnightPart: boolean) => {
+    const h = hours[i]
+    if (h.closed) return false
+    const o = toMins(h.open), c = toMins(h.close)
+    if (o === c) return !overnightPart
+    if (c > o) return !overnightPart && m >= o && m < c
+    return overnightPart ? m < c : m >= o
+  }
+  return inDay(day, mins, false) || inDay((day + 6) % 7, mins, true)
+}
+
+/** The hours online orders are taken in: the ordering hours when the owner set their own, else the opening hours. */
+export const orderHours = (cfg: SiteConfig): Hours => (cfg.ordering.customHours && cfg.ordering.hours ? cfg.ordering.hours : cfg.hours)
+
+/** Whether the website takes orders right now by the owner's switch, pause and hours. */
+export function orderingState(cfg: SiteConfig, at = Date.now()): { taking: boolean; reason: 'off' | 'paused' | 'closed_hours' | null; pausedUntil: number } {
+  const pausedUntil = cfg.ordering.pausedUntil > at ? cfg.ordering.pausedUntil : 0
+  if (!cfg.ordering.enabled) return { taking: false, reason: 'off', pausedUntil: 0 }
+  if (pausedUntil) return { taking: false, reason: 'paused', pausedUntil }
+  if (!openNow(orderHours(cfg), at)) return { taking: false, reason: 'closed_hours', pausedUntil: 0 }
+  return { taking: true, reason: null, pausedUntil: 0 }
 }
 
 // ------------------------------------------------------------------ platform settings (admin)
@@ -413,7 +456,12 @@ export async function siteBundle(restaurantId: string, opts: { draft?: SiteConfi
     restaurant: { name: cfg.name || r.name, type: r.type, cuisines: r.cuisines, city: r.city },
     config: cfg,
     outlet: outlet ? { name: outlet.name, address, phone: cfg.contact.phone || outlet.phone || os?.phone || '', gstRate: os?.gstRate ?? 5, googleReviewUrl: os?.googleReviewUrl ?? '' } : null,
-    ordering: { available: open && cfg.ordering.enabled && !!gw && !!outlet && (cfg.ordering.delivery || cfg.ordering.pickup), provider: gw?.provider ?? null, reason: !open ? 'closed' : !gw ? 'no_gateway' : !cfg.ordering.enabled ? 'off' : null },
+    ordering: (() => {
+      const st = orderingState(cfg)
+      // closed_hours still lets guests fill the cart: the checkout shows when ordering opens.
+      const live = st.taking || st.reason === 'closed_hours'
+      return { available: open && live && !!gw && !!outlet && (cfg.ordering.delivery || cfg.ordering.pickup), provider: gw?.provider ?? null, reason: !open ? 'closed' : !gw ? 'no_gateway' : st.reason, pausedUntil: st.pausedUntil }
+    })(),
     menu,
     categories,
     reviews,

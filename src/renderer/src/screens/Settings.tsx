@@ -128,7 +128,8 @@ export default function Settings() {
                 <div className="mt-2 divide-y divide-ink-100">
                   <Row title="Round off bill total" desc="To the nearest rupee"><Toggle on={o.roundOff} onChange={(v) => set('roundOff', v)} label="Round off" /></Row>
                   <Row title="Print KOT automatically" desc="When an order is sent to the kitchen"><Toggle on={o.autoPrintKot} onChange={(v) => set('autoPrintKot', v)} label="Auto KOT" /></Row>
-                  <Row title="Auto-accept online orders" desc="Swiggy, Zomato and ONDC"><Toggle on={o.autoAcceptOnline} onChange={(v) => set('autoAcceptOnline', v)} label="Auto accept" /></Row>
+                  <Row title="Auto-accept delivery app orders" desc="Swiggy, Zomato and ONDC go to the kitchen without the Accept popup. Website orders: More tools › Website › Ordering"><Toggle on={o.autoAcceptOnline} onChange={(v) => set('autoAcceptOnline', v)} label="Auto accept" /></Row>
+                  <Row title="Accept QR orders first" desc="A popup with Accept and Reject rings until someone decides; then the KOT goes to the kitchen"><Toggle on={o.confirmQr !== false} onChange={(v) => set('confirmQr', v)} label="Confirm QR orders" /></Row>
                   <Row title="Table QR ordering" desc="Guests order from their phone"><Toggle on={o.qrOrdering} onChange={(v) => set('qrOrdering', v)} label="QR ordering" /></Row>
                 </div>
                 <div className="mt-3 flex items-center justify-end gap-2">

@@ -143,8 +143,8 @@ export default function Checkout({ open, onClose, data, preview, hoursOpen, hour
 
           {mode === 'delivery' && o.freeDeliveryAbove > 0 && t.fee > 0 && <p className="mt-2 text-xs font-semibold" style={{ color: 'var(--bz-p)' }}>Add {inr(o.freeDeliveryAbove - t.subtotal)} more for free delivery.</p>}
           {short > 0 && <Notice>The minimum order is {inr(o.minOrder)}. Add {inr(short)} more.</Notice>}
-          {!hoursOpen && <Notice>We are closed right now ({hoursLabel.toLowerCase()}). You can order when we open.</Notice>}
-          {!data.ordering.available && <Notice>Online ordering is paused right now.</Notice>}
+          {!hoursOpen && <Notice>We are not taking online orders right now ({hoursLabel.toLowerCase()}). You can order then.</Notice>}
+          {!data.ordering.available && <Notice>{data.ordering.reason === 'paused' && data.ordering.pausedUntil ? `Online orders are paused for a short while. Back at ${new Date(data.ordering.pausedUntil).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}.` : 'Online ordering is paused right now.'}</Notice>}
           {err && <Notice>{err}</Notice>}
 
           <button onClick={pay} disabled={preview || busy || !formOk || short > 0 || !hoursOpen || !data.ordering.available || t.total < 1} className="bz-btn bz-btn-p mt-4 h-14 w-full text-base">

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Flame, CheckCheck, Timer, Maximize, Minimize, Volume2, VolumeX, Play, Bell, UtensilsCrossed, StickyNote, Soup, Printer } from 'lucide-react'
-import { playAlert } from '@/lib/sound'
+import { Flame, CheckCheck, Timer, Maximize, Minimize, BellRing, BellOff, Play, Bell, UtensilsCrossed, StickyNote, Soup, Printer } from 'lucide-react'
+import { useKitchenRing, useKitchenRinging, waitingKots, RING_LABEL, type RingMode } from '@/components/KitchenRing'
 import { usePos, type Kot, type KotStatus, type Station, type Channel } from '@/store/pos'
 import { Badge, Button, Segmented, StatCard, VegDot, softSpring } from '@/components/ui'
 import { mins, cn } from '@/lib/format'
@@ -92,11 +92,13 @@ function KotCard({ k, now, dark }: { k: Kot; now: number; dark: boolean }) {
 }
 
 export default function Kitchen() {
-  const { kots, screen } = usePos()
+  const { kots, advanceKot } = usePos()
+  const ring = useKitchenRing()
+  const ringing = useKitchenRinging()
+  const [ringMenu, setRingMenu] = useState(false)
   const [channel, setChannel] = useState<'all' | 'dine' | 'take' | 'online'>('all')
   const [station, setStation] = useState<Station | 'all'>('all')
   const [full, setFull] = useState(false)
-  const [sound, setSound] = useState(true)
   const [mobileCol, setMobileCol] = useState<KotStatus>('new')
   const now = useNow(10000)
   const desktop = useMedia('(min-width: 1024px)')
@@ -113,12 +115,8 @@ export default function Kitchen() {
     [kots, channel, station]
   )
 
-  // sound for new KOTs
-  const seen = useRef(kots.length)
-  useEffect(() => {
-    if (kots.length > seen.current && sound && screen === 'kitchen') playAlert()
-    seen.current = kots.length
-  }, [kots.length, sound, screen])
+  // The bell itself rings from components/KitchenRing.tsx (also on other screens when set to).
+  const waiting = waitingKots(kots)
 
   const active = kots.filter((k) => k.status === 'preparing' || k.status === 'ready')
   const avgPrep = active.length ? Math.round(active.reduce((s, k) => s + mins((k.readyAt ?? now) - (k.startedAt ?? k.createdAt)), 0) / active.length) : 0
@@ -130,10 +128,38 @@ export default function Kitchen() {
         <Segmented id="k-ch" value={channel} onChange={setChannel} options={[{ value: 'all', label: 'All' }, { value: 'dine', label: 'Dine-in' }, { value: 'take', label: 'Takeaway' }, { value: 'online', label: 'Delivery' }]} />
         <Segmented id="k-st" value={station} onChange={setStation} options={[{ value: 'all', label: 'All stations' }, ...(['Tandoor', 'Main', 'Beverage', 'Bar', 'Dessert'] as Station[]).map((s) => ({ value: s, label: s }))]} />
         <div className="ml-auto flex gap-2">
-          <Button tone={full ? 'dark' : 'secondary'} size="md" onClick={() => setSound(!sound)} title="Sound for new KOTs">{sound ? <Volume2 size={16} /> : <VolumeX size={16} />}</Button>
+          <div className="relative">
+            <Button tone={full ? 'dark' : 'secondary'} size="md" onClick={() => setRingMenu(!ringMenu)} title="Kitchen bell for new KOTs">{ring.mode === 'off' ? <BellOff size={16} /> : <BellRing size={16} />}<span className="hidden md:inline">{ring.mode === 'off' ? 'Bell off' : 'Bell'}</span></Button>
+            <AnimatePresence>
+              {ringMenu && (
+                <motion.div initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.97 }} transition={softSpring} className="absolute right-0 z-30 mt-2 w-64 rounded-2xl bg-white p-2 text-ink-800 shadow-xl ring-1 ring-ink-100">
+                  <div className="px-2 pt-1 pb-2 text-[11px] font-bold text-ink-400">Ring for new KOTs until they are started (this device)</div>
+                  {(['kitchen', 'always', 'off'] as RingMode[]).map((m) => (
+                    <button key={m} onClick={() => (ring.setMode(m), setRingMenu(false))} className={cn('flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-semibold', ring.mode === m ? 'bg-brand-50 text-brand-700' : 'hover:bg-ink-50')}>
+                      {RING_LABEL[m]} {ring.mode === m && <CheckCheck size={15} />}
+                    </button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
           <Button tone={full ? 'primary' : 'secondary'} onClick={() => setFull(!full)}>{full ? <Minimize size={16} /> : <Maximize size={16} />}<span className="hidden sm:inline">{full ? 'Exit' : 'Full screen'}</span></Button>
         </div>
       </div>
+      <AnimatePresence initial={false}>
+        {ringing && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className={cn('overflow-hidden', full && 'px-4')}>
+            <div className="mb-3 flex items-center gap-3 rounded-2xl bg-saffron-400 px-3 py-2.5 text-ink-900 shadow-[0_10px_24px_-12px_rgb(11_61_42/0.45)]">
+              <motion.span animate={{ rotate: [0, -16, 14, -10, 0] }} transition={{ duration: 0.8, repeat: Infinity, repeatDelay: 0.5 }} className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/70"><BellRing size={18} /></motion.span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-extrabold">{waiting.length} new KOT{waiting.length > 1 ? 's' : ''} ringing</div>
+                <div className="truncate text-xs font-medium text-ink-800/80">{waiting.map((k) => `#${k.no} ${k.label}`).join(' · ')}. Tap Start to stop the bell.</div>
+              </div>
+              <Button size="sm" tone="dark" onClick={() => waiting.forEach((k) => advanceKot(k.id))}><Play size={14} /> Start all</Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {!desktop && (
         <Segmented id="k-mcol" className={cn('mb-3 w-full', full && 'mx-4 w-auto')} value={mobileCol} onChange={setMobileCol} options={cols.map((c) => ({ value: c.id, label: c.label, count: filtered.filter((k) => k.status === c.id).length }))} />
       )}

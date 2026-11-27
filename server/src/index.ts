@@ -33,6 +33,7 @@ import supportRoutes from './routes/support.js'
 import siteRoutes, { startSiteJobs, stopSiteJobs } from './routes/sites.js'
 import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, siteCsp, inlineScriptHashes, isAppHost, sitePage, sitePages } from './lib/sites.js'
 import { initR2, setCors } from './lib/r2.js'
+import { stopLive } from './lib/live.js'
 
 export async function buildApp() {
   const app = Fastify({
@@ -224,6 +225,7 @@ async function main() {
     stopWaWorker()
     stopFlowJobs()
     stopSiteJobs()
+    await stopLive()
     await app.close().catch(() => {})
     await pool.end().catch(() => {})
     redis.disconnect()

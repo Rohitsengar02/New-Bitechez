@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { AnimatePresence, motion } from 'motion/react'
 import { ShoppingBag, X, ArrowRight, Bike, Store, Phone, Clock, MapPin, Menu as MenuIcon } from 'lucide-react'
 import './kit.css'
-import { type SiteData, type SiteItem, themeVars, ensureFonts, openState, inr, normalizeConfig } from './types'
+import { type SiteData, type SiteItem, themeVars, ensureFonts, openState, orderHours, inr, normalizeConfig } from './types'
 import { useCart, cartTotals, linePrice } from './cart'
 import { Instagram, Facebook, Youtube, WhatsApp } from './icons'
 import { Ctx, useSite as useSiteCtx, PageLink, PAGE_LABEL, telHref, waHref, type PageId, type SiteCtx, type CatInfo } from './ctx'
@@ -93,6 +93,7 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
   )
 
   const canOrder = data.ordering.available
+  const orderOpen = openState(orderHours(c))
   const gallery = c.gallery.filter(Boolean)
   const firstImg = data.menu.find((m) => m.image)?.image || ''
   const heroImg = c.home.hero.image || c.cover || gallery[0] || firstImg
@@ -162,7 +163,7 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
         </AnimatePresence>
 
         <ItemSheet item={item} onClose={() => setItem(null)} preview={preview} />
-        <Checkout open={cartOpen} onClose={() => setCartOpen(false)} data={data} preview={preview} hoursOpen={ctx.hours.open} hoursLabel={ctx.hours.label} onPlaced={(o) => {
+        <Checkout open={cartOpen} onClose={() => setCartOpen(false)} data={data} preview={preview} hoursOpen={orderOpen.open} hoursLabel={orderOpen.label} onPlaced={(o) => {
           setCartOpen(false)
           if (!preview) location.hash = `#/order/${o.id}?t=${o.token}`
         }} />

@@ -7,6 +7,7 @@ import { api, ApiError } from '@/lib/api'
 import { cloudOutletId } from '@/lib/cloud'
 import { Page, Button, Badge, Segmented, Toggle, Field, Empty, StatCard, Modal, inputCls } from '@/components/ui'
 import { inr, cn, ago } from '@/lib/format'
+import { WebOrderingSwitch } from '@/components/WebOrderingSwitch'
 
 // Online ordering platforms: connect Swiggy, Zomato and others, then accept and track their orders.
 // Orders arrive at a private webhook URL and drop into the POS with KOTs, like any other order.
@@ -25,14 +26,17 @@ const LOOK: Record<string, { bg: string; letter: string; how: string }> = {
   custom: { bg: 'bg-ink-700', letter: '+', how: 'Any other app that can send a webhook.' }
 }
 const STATUS: Record<string, { label: string; tone: 'amber' | 'blue' | 'green' | 'violet' | 'gray' }> = {
-  new: { label: 'New', tone: 'amber' }, accepted: { label: 'Accepted', tone: 'blue' }, ready: { label: 'Food ready', tone: 'violet' },
-  dispatched: { label: 'Picked up', tone: 'green' }, delivered: { label: 'Delivered', tone: 'green' }, rejected: { label: 'Rejected', tone: 'gray' }, cancelled: { label: 'Cancelled', tone: 'gray' }
+  new: { label: 'New', tone: 'amber' }, accepted: { label: 'Accepted', tone: 'blue' }, preparing: { label: 'Preparing', tone: 'blue' }, ready: { label: 'Food ready', tone: 'violet' },
+  dispatched: { label: 'Out for delivery', tone: 'green' }, delivered: { label: 'Delivered', tone: 'green' }, rejected: { label: 'Rejected', tone: 'gray' }, cancelled: { label: 'Cancelled', tone: 'gray' }
 }
 const NEXT: Record<string, { to: string; label: string; icon: typeof Check }[]> = {
   new: [{ to: 'accepted', label: 'Accept', icon: Check }, { to: 'rejected', label: 'Reject', icon: XCircle }],
   accepted: [{ to: 'ready', label: 'Food ready', icon: ChefHat }],
-  ready: [{ to: 'dispatched', label: 'Picked up', icon: PackageCheck }]
+  preparing: [{ to: 'ready', label: 'Food ready', icon: ChefHat }],
+  ready: [{ to: 'dispatched', label: 'Out for delivery', icon: Bike }, { to: 'delivered', label: 'Picked up', icon: PackageCheck }],
+  dispatched: [{ to: 'delivered', label: 'Delivered', icon: Check }]
 }
+const LIVE = ['new', 'accepted', 'preparing', 'ready', 'dispatched']
 
 const sample = `POST <webhook URL>
 {
@@ -152,10 +156,16 @@ export default function Channels() {
     if (d && !d.links.length) setTab('setup')
   }, [!!d]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const move = (o: COrder, to: string) =>
-    api<{ pushed?: boolean }>('POST', `/api/me/channels/orders/${o.id}/status`, { token: account!.token, body: { status: to } })
+  const move = (o: COrder, to: string) => {
+    // A new order still waiting in the Accept / Reject popup: decide it there, so the KOT goes out too.
+    const pos = usePos.getState()
+    const wait = pos.incoming.find((x) => x.status === 'pending' && x.e.type === 'online' && x.e.channelOrderId === o.id)
+    if (wait && to === 'accepted') return void (pos.acceptIncoming(wait.id), toast({ title: `Accepted: #${o.ext_id}`, body: 'KOT sent to the kitchen', tone: 'success' }), setTimeout(load, 1500))
+    if (wait && to === 'rejected') return void (pos.rejectIncoming(wait.id, ''), toast({ title: `Rejected: #${o.ext_id}`, tone: 'info' }), setTimeout(load, 1500))
+    return api<{ pushed?: boolean }>('POST', `/api/me/channels/orders/${o.id}/status`, { token: account!.token, body: { status: to } })
       .then((r) => (toast({ title: `${STATUS[to]?.label ?? to}: #${o.ext_id}`, body: r.pushed ? 'Updated on the platform too' : undefined, tone: 'success' }), load()))
       .catch((e) => toast({ title: 'Could not update', body: e.message, tone: 'warn' }))
+  }
 
   if (!account || !outletId)
     return (
@@ -164,8 +174,8 @@ export default function Channels() {
       </Page>
     )
 
-  const live = d?.orders.filter((o) => ['new', 'accepted', 'ready'].includes(o.status)) ?? []
-  const past = d?.orders.filter((o) => !['new', 'accepted', 'ready'].includes(o.status)) ?? []
+  const live = d?.orders.filter((o) => LIVE.includes(o.status)) ?? []
+  const past = d?.orders.filter((o) => !LIVE.includes(o.status)) ?? []
   const today = (id: string) => d?.today.find((t) => t.platform === id)
   const total = d?.today.reduce((a, t) => a + t.amount, 0) ?? 0
 
@@ -185,6 +195,7 @@ export default function Channels() {
 
       {tab === 'orders' && d && (
         <div className="space-y-4">
+          <WebOrderingSwitch compact onChange={load} />
           {!d.orders.length && <div className="card"><Empty icon={<Bike size={26} />} title="No online orders yet" body={d.links.length ? 'Orders from your connected apps show here and print a KOT by themselves. Send a test order from the Apps tab.' : 'Connect Swiggy, Zomato or another app first.'} action={<Button tone="primary" onClick={() => setTab('setup')}>Connect apps</Button>} /></div>}
           {live.length > 0 && (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

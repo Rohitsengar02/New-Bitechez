@@ -21,7 +21,7 @@ const SPECS: Spec[] = [
   {
     name: 'pos',
     store: usePos as unknown as Store,
-    lists: [{ key: 'menu' }, { key: 'categories' }, { key: 'floors' }, { key: 'tables' }, { key: 'orders' }, { key: 'kots' }, { key: 'customers' }, { key: 'requests' }, { key: 'printers' }, { key: 'shifts' }, { key: 'held' }, { key: 'audit', id: (x) => String(x.hash) }],
+    lists: [{ key: 'menu' }, { key: 'categories' }, { key: 'floors' }, { key: 'tables' }, { key: 'orders' }, { key: 'kots' }, { key: 'customers' }, { key: 'requests' }, { key: 'printers' }, { key: 'shifts' }, { key: 'held' }, { key: 'incoming' }, { key: 'audit', id: (x) => String(x.hash) }],
     singles: [{ coll: 'meta', keys: ['nextNo', 'nextKot', 'billSeq', 'favourites'], max: ['nextNo', 'nextKot', 'billSeq'] }]
   },
   {

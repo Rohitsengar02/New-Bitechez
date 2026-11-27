@@ -11,8 +11,9 @@ import { pickGateway, createCheckout, settleBill, mask } from '../lib/gateways.j
 import {
   SiteConfig, readConfig, defaultConfig, siteRow, siteBundle, siteForHost, siteBySlug, siteUrl, slugify, SlugZ, RESERVED, normDomain, dnsRecords, verifyDomain,
   tlsAllowed, placeSearch, placeReviews, googleKey, sitesSettings, saveSitesSettings, encryptKey, serverIps, cnameTarget, mainDomain, bustHosts, bustSite, publicMenu,
-  outletSettings, siteOutlet, isAppHost, type SiteRow, type HostSite
+  outletSettings, siteOutlet, isAppHost, orderingState, orderHours, type SiteRow, type HostSite
 } from '../lib/sites.js'
+import { publishLive, onLive, trackStream } from '../lib/live.js'
 
 // Restaurant websites. Owners design them in More tools › Website; guests see them at <slug>.bitechez.com
 // or the restaurant's own domain, and order there with online payment only.
@@ -62,27 +63,6 @@ async function siteOfRequest(req: FastifyRequest): Promise<HostSite> {
 
 // ------------------------------------------------------------------ prices, hours and order totals
 
-/** Minutes since midnight and weekday (Monday = 0) in India. */
-function istNow() {
-  const d = new Date(Date.now() + 5.5 * 3600_000)
-  return { day: (d.getUTCDay() + 6) % 7, mins: d.getUTCHours() * 60 + d.getUTCMinutes() }
-}
-const toMins = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5))
-/** Open right now by the hours the owner set (a closing time before opening time runs past midnight). */
-export function openNow(hours: SiteConfig['hours']) {
-  if (!hours) return true
-  const { day, mins } = istNow()
-  const inDay = (i: number, m: number, overnightPart: boolean) => {
-    const h = hours[i]
-    if (h.closed) return false
-    const o = toMins(h.open), c = toMins(h.close)
-    if (o === c) return !overnightPart
-    if (c > o) return !overnightPart && m >= o && m < c
-    return overnightPart ? m < c : m >= o
-  }
-  return inDay(day, mins, false) || inDay((day + 6) % 7, mins, true)
-}
-
 const ItemZ = z.object({ id: z.string().min(1).max(80), variant: z.string().max(80).optional(), addOns: z.array(z.string().max(80)).max(20).default([]), qty: z.number().int().min(1).max(50), note: z.string().max(140).optional() })
 type CartItem = z.infer<typeof ItemZ>
 
@@ -118,14 +98,16 @@ export async function finalizeWebOrder(payId: string) {
   )
   if (!o) return
   const pay = await one<{ provider: string; gateway_payment_id: string | null }>('SELECT provider, gateway_payment_id FROM bill_payments WHERE id = $1', [payId])
+  const site = await siteRow(o.restaurant_id)
+  const autoAccept = site ? readConfig(site.config).ordering.autoAccept : false
   const lines = o.items.map((l) => ({ name: l.variant ? `${l.name} (${l.variant})` : l.name, qty: l.qty, price: l.unit, itemId: l.itemId, variant: l.variant, note: [l.addOns.length ? `+ ${l.addOns.join(', ')}` : '', l.note ?? ''].filter(Boolean).join(' · ') || undefined }))
   if (o.delivery_fee > 0) lines.push({ name: 'Delivery charge', qty: 1, price: o.delivery_fee, itemId: 'delivery_fee', variant: undefined, note: undefined })
   const address = o.mode === 'delivery' ? [o.customer.address, o.customer.landmark].filter(Boolean).join(', ') : 'Pickup at the restaurant'
   await tx(async (c) => {
     const row = await one<{ id: string }>(
-      `INSERT INTO channel_orders (outlet_id, restaurant_id, platform, ext_id, status, customer, items, total, raw) VALUES ($1,$2,'website',$3,'new',$4,$5,$6,$7)
+      `INSERT INTO channel_orders (outlet_id, restaurant_id, platform, ext_id, status, customer, items, total, raw) VALUES ($1,$2,'website',$3,$8,$4,$5,$6,$7)
        ON CONFLICT (outlet_id, platform, ext_id) DO NOTHING RETURNING id`,
-      [o.outlet_id, o.restaurant_id, o.code, JSON.stringify({ name: o.customer.name, phone: o.customer.phone, address }), JSON.stringify(lines.map((l) => ({ name: l.name, qty: l.qty, price: l.price, itemId: l.itemId, note: l.note }))), o.total, JSON.stringify({ siteOrderId: o.id, mode: o.mode })],
+      [o.outlet_id, o.restaurant_id, o.code, JSON.stringify({ name: o.customer.name, phone: o.customer.phone, address }), JSON.stringify(lines.map((l) => ({ name: l.name, qty: l.qty, price: l.price, itemId: l.itemId, note: l.note }))), o.total, JSON.stringify({ siteOrderId: o.id, mode: o.mode }), autoAccept ? 'accepted' : 'new'],
       c
     )
     if (!row) return
@@ -134,10 +116,17 @@ export async function finalizeWebOrder(payId: string) {
     const ev = {
       type: 'online', ref: `web_${o.id.replace(/-/g, '').slice(0, 24)}`, channelOrderId: row.id, platform: 'website', platformName: 'Website', channel: o.mode === 'pickup' ? 'Takeaway' : 'Delivery', extId: o.code,
       name: o.customer.name, phone: o.customer.phone, address, note: [o.mode === 'pickup' ? 'PICKUP' : 'DELIVERY', o.note].filter(Boolean).join(' · '), payment: 'Paid online', total: o.total,
-      paid: { amount: o.total, provider: pay?.provider ?? '', paymentId: pay?.gateway_payment_id ?? null }, mode: o.mode, lines, at: Date.now()
+      paid: { amount: o.total, provider: pay?.provider ?? '', paymentId: pay?.gateway_payment_id ?? null }, mode: o.mode, lines, autoAccepted: autoAccept, at: Date.now()
     }
     await c.query(`INSERT INTO sync_docs (outlet_id, store, coll, doc_id, data, device) VALUES ($1,'qr','inbox',$2,$3,'website') ON CONFLICT DO NOTHING`, [o.outlet_id, ev.ref, JSON.stringify(ev)])
   })
+  await publishLive(`siteorder:${o.id}`)
+}
+
+/** The POS moved an online order along: tell a website guest who is watching it. */
+export async function siteOrderChanged(channelOrderId: string) {
+  const s = await one<{ id: string }>('SELECT id FROM site_orders WHERE channel_order_id = $1', [channelOrderId])
+  if (s) await publishLive(`siteorder:${s.id}`)
 }
 
 /** Payments nobody came back to confirm: ask the gateway, so a paid order never gets lost. */
@@ -200,6 +189,10 @@ export default async function siteRoutes(app: FastifyInstance) {
     const s = await ensureSite(user.restaurantId)
     if (b.outletId && !(await one('SELECT 1 FROM outlets WHERE id = $1 AND restaurant_id = $2', [b.outletId, user.restaurantId]))) throw notFound('Outlet not found')
     if (b.published && s.blocked) throw forbidden(s.blocked_reason || 'This website has been switched off by BiteChez. Contact support.', 'site_blocked')
+    // The on/off switch and pause are changed live (PUT /api/me/site/ordering), so an older draft never undoes them.
+    const stored = readConfig(s.config)
+    b.config.ordering.enabled = stored.ordering.enabled
+    b.config.ordering.pausedUntil = stored.ordering.pausedUntil
     await q('UPDATE restaurant_sites SET config = $2, published = COALESCE($3, published), outlet_id = COALESCE($4, outlet_id), updated_at = now() WHERE restaurant_id = $1', [user.restaurantId, JSON.stringify(b.config), b.published ?? null, b.outletId ?? null])
     if (b.published !== undefined && b.published !== s.published) await audit(null, { actorType: 'user', actorId: user.id, actorName: user.name, restaurantId: user.restaurantId, action: b.published ? 'site.publish' : 'site.unpublish', target: s.slug, ip: req.ip })
     await bustSite(user.restaurantId, b.outletId ?? s.outlet_id)
@@ -352,7 +345,9 @@ export default async function siteRoutes(app: FastifyInstance) {
     const gate = await restaurantGate(hs.restaurantId)
     const outlet = await siteOutlet(hs.restaurantId, s.outlet_id)
     if (!gate || !accessState(gate).ok || !outlet || outlet.status !== 'active' || !cfg.ordering.enabled) throw forbidden('This restaurant is not taking online orders right now.', 'closed')
-    if (!openNow(cfg.hours)) throw forbidden('The restaurant is closed right now. Please order during opening hours.', 'closed_hours')
+    const st = orderingState(cfg)
+    if (st.reason === 'paused') throw forbidden(`Online orders are paused for a short while. Please try again after ${new Date(st.pausedUntil).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}.`, 'paused')
+    if (st.reason === 'closed_hours') throw forbidden('We are not taking online orders right now. Please order during our ordering hours.', 'closed_hours')
     if ((b.mode === 'delivery' && !cfg.ordering.delivery) || (b.mode === 'pickup' && !cfg.ordering.pickup)) throw bad(b.mode === 'delivery' ? 'Delivery is not available. Choose pickup.' : 'Pickup is not available. Choose delivery.')
     const phone = normMobile(b.customer.phone)
     if (!phone) throw bad('Enter a 10-digit mobile number', 'invalid_phone')
@@ -398,6 +393,16 @@ export default async function siteRoutes(app: FastifyInstance) {
     return { status: r.status, amount: r.amount }
   })
 
+  type FoundOrder = Awaited<ReturnType<typeof findOrder>>
+  const trackView = async (o: FoundOrder) => {
+    const fresh = await one<{ status: string; paid_at: Date | null; channel_order_id: string | null }>('SELECT status, paid_at, channel_order_id FROM site_orders WHERE id = $1', [o.id])
+    const ch = fresh?.channel_order_id ? await one<{ status: string; updated_at: Date }>('SELECT status, updated_at FROM channel_orders WHERE id = $1', [fresh.channel_order_id]) : null
+    return {
+      id: o.id, code: o.code, mode: o.mode, name: o.customer.name, items: o.items, subtotal: o.subtotal, deliveryFee: o.delivery_fee, gst: Number(o.gst), total: o.total,
+      payment: fresh?.status ?? o.status, kitchen: ch?.status ?? null, updatedAt: ch?.updated_at ?? fresh?.paid_at ?? o.created_at, createdAt: o.created_at
+    }
+  }
+
   app.get('/api/site/order/:id', async (req) => {
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params)
     const { t } = parse(z.object({ t: z.string().min(10).max(60) }), req.query)
@@ -407,12 +412,80 @@ export default async function siteRoutes(app: FastifyInstance) {
     if (o.status === 'awaiting_payment' && o.bill_payment_id && (await allow(`sitetrack:settle:${id}`, 1, 20))) {
       await settleBill(o.bill_payment_id).catch(() => {})
     }
-    const fresh = await one<{ status: string; paid_at: Date | null; channel_order_id: string | null }>('SELECT status, paid_at, channel_order_id FROM site_orders WHERE id = $1', [id])
-    const ch = fresh?.channel_order_id ? await one<{ status: string; updated_at: Date }>('SELECT status, updated_at FROM channel_orders WHERE id = $1', [fresh.channel_order_id]) : null
-    return {
-      id: o.id, code: o.code, mode: o.mode, name: o.customer.name, items: o.items, subtotal: o.subtotal, deliveryFee: o.delivery_fee, gst: Number(o.gst), total: o.total,
-      payment: fresh?.status ?? o.status, kitchen: ch?.status ?? null, updatedAt: ch?.updated_at ?? fresh?.paid_at ?? o.created_at, createdAt: o.created_at
+    return trackView(o)
+  })
+
+  /** The same as above, pushed to the guest's browser the moment the restaurant changes it (Server-Sent Events). */
+  app.get('/api/site/order/:id/live', async (req, reply) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params)
+    const { t } = parse(z.object({ t: z.string().min(10).max(60) }), req.query)
+    if (!(await allow(`sitelive:ip:${req.ip}`, 60, 600))) throw tooMany()
+    const o = await findOrder(id, t)
+    reply.hijack()
+    const res = reply.raw
+    res.writeHead(200, { ...(reply.getHeaders() as Record<string, string>), 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
+    let closed = false
+    let last = ''
+    const send = async () => {
+      if (closed) return
+      try {
+        const v = await trackView(o)
+        const json = JSON.stringify(v)
+        if (json === last || closed) return
+        last = json
+        res.write(`event: order\ndata: ${json}\n\n`)
+      } catch {
+        /* next change tries again */
+      }
     }
+    res.write('retry: 3000\n\n')
+    await send()
+    const off = onLive(`siteorder:${id}`, () => void send())
+    // A comment line every 25 s keeps proxies from closing a quiet connection; a slow check covers missed events.
+    const beat = setInterval(() => (closed ? undefined : (res.write(': ping\n\n'), void send())), 25_000)
+    // Browsers reconnect by themselves; closing after a while frees connections from tabs left open.
+    const stop = setTimeout(() => res.end(), 30 * 60_000)
+    const forget = trackStream(() => res.end())
+    const done = () => {
+      if (closed) return
+      closed = true
+      off()
+      forget()
+      clearInterval(beat)
+      clearTimeout(stop)
+    }
+    req.raw.on('close', done)
+    res.on('close', done)
+  })
+
+  // ---------------------------------------------------------------- owner: switch website ordering on or off, or pause it
+  const orderingView = async (restaurantId: string) => {
+    const s = await ensureSite(restaurantId)
+    const cfg = readConfig(s.config)
+    const st = orderingState(cfg)
+    const gw = await one('SELECT 1 FROM restaurant_gateways WHERE restaurant_id = $1 AND active LIMIT 1', [restaurantId])
+    return {
+      published: s.published && !s.blocked, url: siteUrl(s.slug), enabled: cfg.ordering.enabled, pausedUntil: st.pausedUntil, taking: st.taking && !!gw, reason: !gw ? 'no_gateway' : st.reason,
+      autoAccept: cfg.ordering.autoAccept, customHours: cfg.ordering.customHours, hours: orderHours(cfg) ?? null
+    }
+  }
+  app.get('/api/me/site/ordering', async (req) => {
+    const user = await requireUser(req)
+    return orderingView(user.restaurantId)
+  })
+  app.put('/api/me/site/ordering', async (req) => {
+    const user = await ownerOrManager(req)
+    const b = parse(z.object({ enabled: z.boolean().optional(), pauseMins: z.number().int().min(0).max(24 * 60).optional(), autoAccept: z.boolean().optional() }), req.body)
+    const s = await ensureSite(user.restaurantId)
+    const cfg = readConfig(s.config)
+    if (b.enabled !== undefined) cfg.ordering.enabled = b.enabled
+    if (b.enabled) cfg.ordering.pausedUntil = 0
+    if (b.pauseMins !== undefined) cfg.ordering.pausedUntil = b.pauseMins ? Date.now() + b.pauseMins * 60_000 : 0
+    if (b.autoAccept !== undefined) cfg.ordering.autoAccept = b.autoAccept
+    await q('UPDATE restaurant_sites SET config = $2, updated_at = now() WHERE restaurant_id = $1', [user.restaurantId, JSON.stringify(cfg)])
+    await audit(null, { actorType: 'user', actorId: user.id, actorName: user.name, restaurantId: user.restaurantId, action: 'site.ordering', target: s.slug, detail: b, ip: req.ip })
+    await bustSite(user.restaurantId, s.outlet_id)
+    return orderingView(user.restaurantId)
   })
 
   // ---------------------------------------------------------------- admin: Admin › Websites

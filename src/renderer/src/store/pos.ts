@@ -310,7 +310,7 @@ const history = seedHistory()
 
 // ---------- store ----------
 
-interface PosState {
+export interface PosState {
   screen: ScreenId
   tab?: string
   outletId: string
@@ -418,6 +418,41 @@ interface PosState {
   setStoreOnline: (v: boolean) => void
   injectOnlineOrder: (channel: Channel) => void
   receiveQr: (e: import('@/lib/qr').QrEvent) => void
+
+  // QR and online orders waiting for Accept / Reject
+  incoming: Incoming[]
+  /** Opens the bill and sends the KOTs for a QR or online order. */
+  takeOrder: (e: IncomingEvent) => { orderId: string; kots: Kot[] } | undefined
+  acceptIncoming: (id: string) => { orderId: string; kots: Kot[] } | undefined
+  rejectIncoming: (id: string, reason: string) => void
+}
+
+type QrEventT = import('@/lib/qr').QrEvent
+export type IncomingEvent = Extract<QrEventT, { type: 'order' } | { type: 'online' }>
+/** A QR or online order waiting for the team to accept or reject it. Synced, so every counter sees the same list. */
+export interface Incoming {
+  id: string
+  kind: 'qr' | 'online'
+  e: IncomingEvent
+  status: 'pending' | 'accepted' | 'rejected'
+  at: number
+  by?: string
+  reason?: string
+  decidedAt?: number
+  orderId?: string
+}
+export const incomingLabel = (x: Pick<Incoming, 'e'>) => (x.e.type === 'online' ? `${x.e.platformName} ${x.e.extId}` : `Table ${x.e.table}`)
+/** Decided orders are kept a day (guests' pages read their state), then dropped. */
+const pruneIncoming = (l: Incoming[]) => l.filter((x) => x.status === 'pending' || Date.now() - (x.decidedAt ?? x.at) < 86_400_000)
+
+/** Which orders ask first. Set from the outlet's settings (App.tsx), so this store does not import the ops store. */
+let confirmPolicy: () => { qr: boolean; web: boolean; apps: boolean } = () => ({ qr: true, web: true, apps: false })
+export const setConfirmPolicy = (fn: typeof confirmPolicy) => void (confirmPolicy = fn)
+function needsConfirm(e: IncomingEvent) {
+  const p = confirmPolicy()
+  if (e.type === 'order') return p.qr
+  if (e.autoAccepted) return false
+  return e.platform === 'website' ? p.web : p.apps
 }
 
 let toastId = 0
@@ -802,6 +837,7 @@ export const usePos = create<PosState>()(
     get().log(kind === 'in' ? 'Cash in' : 'Cash out', `₹${amount}`)
   },
 
+  incoming: [],
   setStoreOnline: (storeOnline) => set({ storeOnline }),
   injectOnlineOrder: (channel) => {
     const s = get()
@@ -850,15 +886,45 @@ export const usePos = create<PosState>()(
       get().toast({ title: `Table ${e.table}: ₹${off} ${what.toLowerCase()} discount`, body: `${e.name || 'The guest'} used ${e.points} points. It is on the bill.`, tone: 'success' })
       return
     }
+    if (e.type === 'payment') {
+      // Money confirmed by the restaurant's gateway (guest on the QR page, or another counter).
+      const o = s.orders.find((x) => x.id === e.orderId) ?? (e.table ? s.orders.find((x) => x.status === 'open' && x.tableId === e.table) : undefined)
+      const where = e.table ? `Table ${e.table}` : o ? `#${o.no}` : 'Bill'
+      get().log('Online payment', `${where} · ₹${e.amount} · ${e.provider}${e.paymentId ? ' · ' + e.paymentId : ''}`, e.source === 'qr' ? 'Guest' : 'Counter')
+      if (!o || o.status !== 'open') return
+      const due = totals(o.lines, o.discountPct).total
+      if (e.amount >= due) {
+        get().settleOrder(o.id, 'Online')
+        if (e.source === 'qr') get().toast({ title: `${where} paid online`, body: `₹${e.amount.toLocaleString('en-IN')} received from the guest's phone`, tone: 'success' })
+      } else {
+        get().toast({ title: `${where} paid ₹${e.amount} online`, body: `Bill is now ₹${due}. Collect the remaining ₹${due - e.amount} at the counter.`, tone: 'warn' })
+      }
+      return
+    }
+    if (e.type !== 'online' && e.type !== 'order') return
+    // A new QR or online order: straight to the kitchen, or first to the Accept / Reject popup (components/IncomingOrders.tsx).
+    if (s.incoming.some((x) => x.id === e.ref)) return
+    if (e.type === 'online' && s.orders.some((o) => o.online?.channelOrderId === e.channelOrderId)) return
+    if (e.type === 'order' && s.kots.some((k) => k.qrRef === e.ref)) return
+    if (!needsConfirm(e)) {
+      get().takeOrder(e)
+      return
+    }
+    set({ incoming: [...pruneIncoming(s.incoming), { id: e.ref, kind: e.type === 'online' ? 'online' : 'qr', e, status: 'pending', at: Date.now() }] })
+    get().log(e.type === 'online' ? 'Online order waiting' : 'QR order waiting', e.type === 'online' ? `${e.platformName} ${e.extId}` : `Table ${e.table}`, e.type === 'online' ? e.platformName : e.name || 'Guest')
+  },
+
+  takeOrder: (e) => {
+    const s = get()
     if (e.type === 'online') {
       // Swiggy, Zomato and other platforms: a new order with KOTs, like any delivery order.
-      if (s.orders.some((o) => o.online?.channelOrderId === e.channelOrderId)) return
+      if (s.orders.some((o) => o.online?.channelOrderId === e.channelOrderId)) return undefined
       const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '')
       const lines: Line[] = e.lines.slice(0, 100).map((q) => {
         const m = s.menu.find((x) => (q.itemId && x.id === q.itemId) || norm(x.name) === norm(q.name))
         return { key: newId('l'), itemId: m?.id ?? `ext_${norm(q.name).slice(0, 30)}`, name: m?.name ?? q.name, variant: m && q.variant ? q.variant : undefined, addOns: [], unitPrice: Math.max(0, Math.round(q.price)), qty: Math.max(1, Math.floor(q.qty)), veg: m?.veg ?? true, note: q.note?.slice(0, 120), sentQty: Math.max(1, Math.floor(q.qty)) }
       })
-      if (!lines.length) return
+      if (!lines.length) return undefined
       const channel: Channel = e.channel === 'Swiggy' || e.channel === 'Zomato' || e.channel === 'Takeaway' ? e.channel : 'Delivery'
       let nextNo = s.nextNo
       const order: Order = {
@@ -880,32 +946,17 @@ export const usePos = create<PosState>()(
       if (e.paid && e.paid.amount >= totals(lines, 0).total) get().settleOrder(order.id, 'Online')
       get().refreshSync()
       get().log('Online order', `${e.platformName} ${e.extId} · ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}`, e.platformName)
-      // The live alert in the corner announces this (components/LiveAlerts.tsx).
-      return
+      return { orderId: order.id, kots }
     }
-    if (e.type === 'payment') {
-      // Money confirmed by the restaurant's gateway (guest on the QR page, or another counter).
-      const o = s.orders.find((x) => x.id === e.orderId) ?? (e.table ? s.orders.find((x) => x.status === 'open' && x.tableId === e.table) : undefined)
-      const where = e.table ? `Table ${e.table}` : o ? `#${o.no}` : 'Bill'
-      get().log('Online payment', `${where} · ₹${e.amount} · ${e.provider}${e.paymentId ? ' · ' + e.paymentId : ''}`, e.source === 'qr' ? 'Guest' : 'Counter')
-      if (!o || o.status !== 'open') return
-      const due = totals(o.lines, o.discountPct).total
-      if (e.amount >= due) {
-        get().settleOrder(o.id, 'Online')
-        if (e.source === 'qr') get().toast({ title: `${where} paid online`, body: `₹${e.amount.toLocaleString('en-IN')} received from the guest's phone`, tone: 'success' })
-      } else {
-        get().toast({ title: `${where} paid ₹${e.amount} online`, body: `Bill is now ₹${due}. Collect the remaining ₹${due - e.amount} at the counter.`, tone: 'warn' })
-      }
-      return
-    }
-    if (s.kots.some((k) => k.qrRef === e.ref)) return // already received
+    // QR table order: added to the table's open bill, or a new one.
+    if (s.kots.some((k) => k.qrRef === e.ref)) return undefined // already received
     const lines: Line[] = e.lines.flatMap((q) => {
       const m = s.menu.find((x) => x.id === q.itemId && x.available)
       if (!m || q.qty < 1 || q.qty > 50) return []
       const v = m.variants?.find((x) => x.name === q.variant)
       return [{ key: newId('l'), itemId: m.id, name: m.name, variant: v?.name, addOns: [], unitPrice: v?.price ?? m.price, qty: Math.floor(q.qty), veg: m.veg, note: q.note?.slice(0, 120), sentQty: Math.floor(q.qty) }]
     })
-    if (!lines.length) return
+    if (!lines.length) return undefined
     let orders = s.orders
     let order = orders.find((o) => o.status === 'open' && o.tableId === e.table)
     let nextNo = s.nextNo
@@ -932,6 +983,29 @@ export const usePos = create<PosState>()(
     get().refreshSync()
     get().log('QR order', `Table ${e.table} · ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}`, e.name || 'Guest')
     // The live alert in the corner announces this (components/LiveAlerts.tsx).
+    return { orderId: order!.id, kots }
+  },
+
+  acceptIncoming: (id) => {
+    const s = get()
+    const x = s.incoming.find((i) => i.id === id)
+    if (!x || x.status !== 'pending') return undefined
+    const by = currentStaff()?.name ?? 'Counter'
+    // Marked first, so a second tap cannot send it to the kitchen twice.
+    set({ incoming: s.incoming.map((i) => (i.id === id ? { ...i, status: 'accepted' as const, by, decidedAt: Date.now() } : i)) })
+    const r = get().takeOrder(x.e)
+    if (r) set({ incoming: get().incoming.map((i) => (i.id === id ? { ...i, orderId: r.orderId } : i)) })
+    get().log('Order accepted', incomingLabel(x), by)
+    return r
+  },
+
+  rejectIncoming: (id, reason) => {
+    const s = get()
+    const x = s.incoming.find((i) => i.id === id)
+    if (!x || x.status !== 'pending') return
+    const by = currentStaff()?.name ?? 'Counter'
+    set({ incoming: s.incoming.map((i) => (i.id === id ? { ...i, status: 'rejected' as const, by, reason, decidedAt: Date.now() } : i)) })
+    get().log('Order rejected', `${incomingLabel(x)}${reason ? ' · ' + reason : ''}`, by)
   }
 }),
     {
@@ -953,7 +1027,7 @@ export const usePos = create<PosState>()(
       partialize: (s) => ({
         outletId: s.outletId, staffId: s.staffId, menu: s.menu, categories: s.categories, floors: s.floors, favourites: s.favourites, tables: s.tables, orders: s.orders, kots: s.kots,
         draft: s.draft, held: s.held, customers: s.customers, requests: s.requests, printers: s.printers, shifts: s.shifts,
-        nextNo: s.nextNo, nextKot: s.nextKot, storeOnline: s.storeOnline, terminalId: s.terminalId, billSeq: s.billSeq, audit: s.audit
+        nextNo: s.nextNo, nextKot: s.nextKot, storeOnline: s.storeOnline, terminalId: s.terminalId, billSeq: s.billSeq, audit: s.audit, incoming: s.incoming
       })
     }
   )
