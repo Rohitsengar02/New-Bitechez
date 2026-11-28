@@ -779,7 +779,7 @@ function Pricing() {
         <div className="mx-auto max-w-2xl text-center">
           <div data-rise><Eyebrow>Pricing</Eyebrow></div>
           <h2 data-rise className="serif mt-4 text-[clamp(34px,5vw,58px)] leading-[1] text-ink-900">One app, every plan. <em className="text-brand-600">Choose yours.</em></h2>
-          <p data-rise className="mt-4 text-lg text-ink-500">Every plan starts with a {trialDays}-day free trial, then is bought for {terms.months.join(', ')} months. Prices are per outlet and exclude GST.</p>
+          <p data-rise className="mt-4 text-lg text-ink-500">Every plan starts with a {trialDays}-day free trial, then is bought for {terms.months.join(', ')} months{terms.oneMonth?.enabled ? ` (or 1 month once for ₹${terms.oneMonth.price}, to try it longer)` : ''}. Prices are per outlet and exclude GST.</p>
         </div>
         <div data-rise className="mt-8 flex justify-center">
           <TermPicker value={months} onChange={setMonths} />
@@ -799,7 +799,7 @@ function Pricing() {
                   <span className="flex items-center text-5xl font-extrabold tracking-tight"><IndianRupee size={32} strokeWidth={2.6} />{price.toLocaleString('en-IN')}</span>
                   <span className={cn('mb-1.5 text-sm font-semibold', hot ? 'text-brand-100/70' : 'text-ink-400')}>{p.price ? '/month' : 'forever'}</span>
                 </div>
-                {p.price > 0 && <div className={cn('text-xs font-semibold', hot ? 'text-brand-200' : 'text-brand-600')}>Billed ₹{t.base.toLocaleString('en-IN')} for {months} months{t.save > 0 ? ` · save ₹${t.save.toLocaleString('en-IN')}` : ''}</div>}
+                {p.price > 0 && <div className={cn('text-xs font-semibold', hot ? 'text-brand-200' : 'text-brand-600')}>Billed ₹{t.base.toLocaleString('en-IN')} for {months === 1 ? '1 month, once' : `${months} months`}{t.save > 0 ? ` · save ₹${t.save.toLocaleString('en-IN')}` : ''}</div>}
                 <button onClick={() => goTo(`/register?plan=${p.id}`)} className={cn('mt-6 h-12 rounded-2xl text-sm font-bold transition', hot ? 'bg-brand-400 text-brand-900 hover:bg-brand-300' : 'bg-ink-900 text-white hover:bg-brand-700')}>
                   {p.price ? 'Start free trial' : 'Start for free'}
                 </button>

@@ -36,6 +36,8 @@ export type Account = {
   periodEnd: number | null
   outlets: CloudOutlet[]
   access: Access
+  /** The one-month pass: 1 month at a flat price, once, before the first paid plan. */
+  oneMonth?: { available: boolean; price: number }
   wa: { status: string; phone: string | null; limit: number; used: number }
   platform: { announcement: { text: string; tone: 'info' | 'warn' | 'success'; active: boolean }; supportPhone: string; supportEmail: string; payments?: boolean }
   syncedAt: number
@@ -47,6 +49,7 @@ export type Bootstrap = {
   outlets: CloudOutlet[]
   plan: PlanInfo | null
   access: Access
+  oneMonth?: Account['oneMonth']
   wa: Account['wa']
   platform: Account['platform']
 }
@@ -71,6 +74,7 @@ export function fromBootstrap(b: Bootstrap, token: string): Account {
     periodEnd: r.current_period_end,
     outlets: b.outlets,
     access: b.access,
+    oneMonth: b.oneMonth,
     wa: b.wa,
     platform: b.platform,
     syncedAt: Date.now()
@@ -194,13 +198,24 @@ export const states: [code: string, name: string][] = [
   ['09', 'Uttar Pradesh'], ['05', 'Uttarakhand'], ['19', 'West Bengal']
 ]
 
+const B36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+/** The last GSTIN character is a check digit (mod 36). Same rule as the server. */
+export function gstinCheck(v: string) {
+  let sum = 0
+  for (let i = 0; i < 14; i++) {
+    const p = B36.indexOf(v[i]) * (i % 2 ? 2 : 1)
+    sum += Math.floor(p / 36) + (p % 36)
+  }
+  return B36[(36 - (sum % 36)) % 36] === v[14]
+}
+
 export const valid = {
   name: (v: string) => v.trim().length >= 2,
   mobile: (v: string) => /^[6-9]\d{9}$/.test(v),
   email: (v: string) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v.trim()),
   password: (v: string) => v.length >= 8 && /[a-z]/i.test(v) && /\d/.test(v),
   pincode: (v: string) => /^[1-9]\d{5}$/.test(v),
-  gstin: (v: string) => /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v),
+  gstin: (v: string) => /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v) && gstinCheck(v),
   fssai: (v: string) => /^[12]\d{13}$/.test(v),
   pan: (v: string) => v === '' || /^[A-Z]{5}\d{4}[A-Z]$/.test(v),
   pin: (v: string) => /^\d{4}$/.test(v)
@@ -228,7 +243,7 @@ export function useAccountReady() {
 // Live plans, prices and trial length from the admin panel. Fetched once per page and again whenever
 // the tab comes back into view, so a price changed in the admin panel shows without a hard refresh.
 
-export type PlanTerms = { months: number[]; discounts: Record<string, number> }
+export type PlanTerms = { months: number[]; discounts: Record<string, number>; oneMonth?: { enabled: boolean; price: number } }
 type PublicConfig = { trialDays: number; signupEnabled: boolean; gstOnSubscription: number; payments?: boolean; planTerms?: PlanTerms }
 type PlansState = { list: PlanInfo[] | null; failed: boolean; config: PublicConfig | null }
 let plansState: PlansState = { list: null, failed: false, config: null }
@@ -301,6 +316,11 @@ export const yearPrice = (p: { price_monthly: number; price_yearly: number }) =>
 
 /** What a plan costs for a term, before GST and coupons. The server makes the final quote at checkout. */
 export function termPrice(p: { price_monthly: number; price_yearly: number }, months: number, terms: PlanTerms = defaultTerms) {
+  // The one-month pass costs the same for every plan.
+  if (months === 1) {
+    const base = terms.oneMonth?.price ?? 600
+    return { months, list: base, pct: 0, off: 0, base, perMonth: base, save: 0 }
+  }
   const list = Math.round((yearPrice(p) * months) / 12)
   const pct = Math.max(0, Math.min(90, Number(terms.discounts?.[String(months)] ?? 0)))
   const off = Math.round((list * pct) / 100)

@@ -8,6 +8,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 
+// Every sign-up needs its own PAN and FSSAI (one account per business).
+const biz = () => {
+  const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', r = (n) => Math.floor(Math.random() * n)
+  const pan = `${L[r(26)]}${L[r(26)]}${L[r(26)]}P${L[r(26)]}${String(r(10000)).padStart(4, '0')}${L[r(26)]}`
+  return { gstRegistered: false, pan, fssai: `1${String(Date.now()).slice(-7)}${String(r(1e6)).padStart(6, '0')}` }
+}
+
+
 const API = process.env.API ?? 'http://localhost:8080'
 const MOCK = process.env.GW_MOCK
 const skip = !MOCK && 'set GW_MOCK to run website tests'
@@ -73,7 +81,7 @@ test('restaurant websites', { skip }, async (t) => {
     const r = await call('POST', '/api/auth/register', {
       owner: { name: 'Site Owner', mobile, email: `site${rnd}@example.com` }, password: 'Secret1234', otpToken: v.body.otpToken,
       restaurant: { name: `Spice Hub ${rnd}`, type: 'Casual dining', cuisines: ['North Indian'], seats: 40, address: 'MG Road', city: 'Pune', state: 'Maharashtra', pincode: '411001' },
-      setup: { services: ['Dine-in', 'Delivery'], aggregators: [], tables: 6, outlets: 1, billPrinter: true, kotPrinter: true }, plan: 'Growth', billing: 'monthly'
+      business: biz(), setup: { services: ['Dine-in', 'Delivery'], aggregators: [], tables: 6, outlets: 1, billPrinter: true, kotPrinter: true }, plan: 'Growth', billing: 'monthly'
     })
     assert.equal(r.status, 201, JSON.stringify(r.body))
     token = r.body.token

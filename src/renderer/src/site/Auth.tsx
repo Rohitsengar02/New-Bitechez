@@ -407,6 +407,8 @@ const steps = [
 ] as const
 
 const DRAFT_KEY = 'bitechez-signup-draft'
+const monthsTxt = (m: number) => (m === 1 ? '1 month' : `${m} months`)
+
 // Drafts saved before plans were sold by length have no months: 12.
 const d0Months = (d: Draft) => (typeof d.months === 'number' ? d.months : 12)
 
@@ -437,7 +439,7 @@ export function Register() {
     return { ...blank, ...saved, password: '', pin: '', pin2: '', mobileVerified: false, ...(planParam ? { plan: planParam.toLowerCase() } : {}) }
   })
   const pickedPaid = (plans.find((p) => p.id === d.plan)?.price ?? 0) > 0
-  const months = terms.months.includes(d0Months(d)) ? d0Months(d) : (terms.months[0] ?? 12)
+  const months = terms.months.includes(d0Months(d)) || (d0Months(d) === 1 && terms.oneMonth?.enabled) ? d0Months(d) : (terms.months[0] ?? 12)
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const payOnline = useOnlinePayments()
@@ -477,13 +479,16 @@ export function Register() {
         const st = states.find(([c]) => c === v.slice(0, 2))
         if (st && !x.state) n.state = st[1]
       }
-      if (v.length >= 12 && !x.pan) n.pan = v.slice(2, 12)
+      if (v.length >= 12) n.pan = v.slice(2, 12)
       return n
     })
   }
 
   const mobileTaken = false
   const emailTaken = false
+  // A detail that already belongs to another restaurant (checked with the server when leaving the step).
+  const [taken, setTaken] = useState<{ field: 'email' | 'gstin' | 'pan' | 'fssai'; value: string; message: string } | null>(null)
+  const takenMsg = (f: 'email' | 'gstin' | 'pan' | 'fssai') => (taken && taken.field === f && d[f] === taken.value ? taken.message : '')
 
   const errors = useMemo(() => {
     const e: Record<string, string> = {}
@@ -496,6 +501,7 @@ export function Register() {
       if (!valid.name(d.name)) e.name = 'Enter your full name.'
       if (!valid.email(d.email)) e.email = 'Enter a valid email address.'
       else if (emailTaken) e.email = 'This email already has an account.'
+      else if (takenMsg('email')) e.email = takenMsg('email')
       if (!valid.password(d.password)) e.password = 'Use at least 8 characters with a letter and a number.'
     }
     if (step === 2) {
@@ -508,7 +514,9 @@ export function Register() {
     }
     if (step === 3) {
       if (d.gstRegistered) {
-        if (!valid.gstin(d.gstin)) e.gstin = 'GSTIN has 15 characters, like 07ABCDE1234F1Z5.'
+        if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(d.gstin)) e.gstin = 'GSTIN has 15 characters, like 07ABCDE1234F1Z5.'
+        else if (!valid.gstin(d.gstin)) e.gstin = 'This GSTIN is not valid (the last character does not match). Check it against your GST certificate.'
+        else if (takenMsg('gstin')) e.gstin = takenMsg('gstin')
         else {
           const st = states.find(([c]) => c === d.gstin.slice(0, 2))
           if (d.state && st && st[1] !== d.state) e.gstin = `This GSTIN is for ${st[1]}, but the restaurant is in ${d.state}.`
@@ -516,7 +524,10 @@ export function Register() {
         if (!valid.name(d.legalName)) e.legalName = 'Enter the legal business name on your GST certificate.'
       }
       if (!valid.fssai(d.fssai)) e.fssai = 'FSSAI licence or registration number has 14 digits.'
-      if (!valid.pan(d.pan)) e.pan = 'PAN looks like ABCDE1234F.'
+      else if (takenMsg('fssai')) e.fssai = takenMsg('fssai')
+      if (!d.pan || !valid.pan(d.pan)) e.pan = 'Enter your PAN, like ABCDE1234F.'
+      else if (d.gstRegistered && valid.gstin(d.gstin) && d.gstin.slice(2, 12) !== d.pan) e.pan = 'This PAN does not match the PAN inside your GSTIN.'
+      else if (takenMsg('pan')) e.pan = takenMsg('pan')
     }
     if (step === 4) {
       if (d.services.length === 0) e.services = 'Pick at least one way you serve.'
@@ -529,7 +540,7 @@ export function Register() {
       if (!d.terms) e.terms = 'Please accept the terms to create your account.'
     }
     return e
-  }, [d, step, mobileTaken, emailTaken, otpOff])
+  }, [d, step, mobileTaken, emailTaken, otpOff, taken])
 
   const ok = Object.keys(errors).length === 0
   const err = (k: string) => touched && errors[k]
@@ -537,6 +548,19 @@ export function Register() {
   const next = async () => {
     setTouched(true)
     if (!ok) return
+    // One account per owner: the email, GSTIN, PAN and FSSAI can't already belong to another restaurant.
+    if (step === 1 || step === 3) {
+      try {
+        const body = step === 1 ? { email: d.email.trim().toLowerCase() } : { gstin: d.gstRegistered ? d.gstin : undefined, pan: d.pan, fssai: d.fssai }
+        const r = await api<{ ok: boolean; field?: 'email' | 'gstin' | 'pan' | 'fssai'; message?: string }>('POST', '/api/auth/check', { body })
+        if (!r.ok && r.field) {
+          setTaken({ field: r.field, value: d[r.field], message: r.message ?? 'This already has an account.' })
+          return
+        }
+      } catch {
+        /* no connection: the server checks again when the account is created */
+      }
+    }
     setTouched(false)
     if (step < steps.length - 1) {
       setDir(1)
@@ -583,6 +607,9 @@ export function Register() {
         setOtpToken('')
         setDir(-1)
         setStep(e.code === 'email_taken' ? 1 : 0)
+      } else if (e instanceof ApiError && ['gstin_taken', 'pan_taken', 'fssai_taken', 'bad_gstin', 'bad_pan', 'pan_mismatch', 'bad_fssai'].includes(e.code)) {
+        setDir(-1)
+        setStep(3)
       }
       setServerErr(errMsg(e))
     } finally {
@@ -702,7 +729,7 @@ export function Register() {
 
             {step === 3 && (
               <section className="space-y-4">
-                <Heading title="GST and food licence" body="Needed for tax invoices. We check the format as you type." />
+                <Heading title="GST and food licence" body="Needed for tax invoices. Each GSTIN, PAN and FSSAI number can have one BiteChez account, so every restaurant gets one free trial." />
                 <div className="grid grid-cols-2 gap-2">
                   {[true, false].map((v) => (
                     <button key={String(v)} type="button" onClick={() => set('gstRegistered', v)} className={cn('rounded-xl p-3.5 text-left ring-1 transition', d.gstRegistered === v ? 'bg-brand-50 ring-brand-300' : 'bg-white ring-ink-200 hover:ring-ink-300')}>
@@ -735,7 +762,7 @@ export function Register() {
                   )}
                 </AnimatePresence>
                 <Field label="FSSAI licence number" error={err('fssai')} hint="14 digits. Printed on every bill by law."><input value={d.fssai} onChange={(e) => set('fssai', e.target.value.replace(/\D/g, '').slice(0, 14))} inputMode="numeric" placeholder="13324999000123" className={cn(inputBase, 'font-mono tracking-wider')} /></Field>
-                <Field label="PAN" optional error={err('pan')} hint={d.gstRegistered ? 'Filled from your GSTIN.' : undefined}><input value={d.pan} onChange={(e) => set('pan', e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 10))} placeholder="ABCDE1234F" className={cn(inputBase, 'font-mono tracking-wider')} /></Field>
+                <Field label="PAN" error={err('pan')} hint={d.gstRegistered ? 'Filled from your GSTIN.' : undefined}><input value={d.pan} onChange={(e) => set('pan', e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 10))} placeholder="ABCDE1234F" className={cn(inputBase, 'font-mono tracking-wider')} /></Field>
                 <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-ink-50 p-3.5 ring-1 ring-ink-100">
                   <span><span className="block text-sm font-bold">Menu prices include GST</span><span className="text-xs text-ink-500">Turn on if your menu shows the final price.</span></span>
                   <Switch on={d.pricesIncludeTax} onChange={(v) => set('pricesIncludeTax', v)} />
@@ -811,7 +838,7 @@ export function Register() {
                 {payOnline && pickedPaid && (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {([
-                      [true, `Pay now for ${months} months`, `Your ${months} paid months start after the ${trialDays} free days, so you lose nothing.`],
+                      [true, `Pay now for ${monthsTxt(months)}`, `Your ${months === 1 ? 'paid month starts' : `${months} paid months start`} after the ${trialDays} free days, so you lose nothing.`],
                       [false, `Start ${trialDays} days free`, 'Then buy 12 months or more from More tools › Subscription.']
                     ] as const).map(([v, t, b]) => (
                       <button key={t} type="button" onClick={() => setPayNow(v)} className={cn('rounded-2xl p-3.5 text-left ring-1 transition', payNow === v ? 'bg-brand-50 ring-2 ring-brand-400' : 'bg-white ring-ink-200 hover:ring-ink-300')}>
@@ -840,7 +867,7 @@ export function Register() {
                       ['GSTIN', d.gstRegistered ? d.gstin : 'Not registered'],
                       ['FSSAI', d.fssai],
                       ['Serving', [...d.services, ...d.aggregators].join(', ')],
-                      ['Plan', (() => { const p = plans.find((x) => x.id === d.plan); return p ? `${p.name}${p.price ? ` · ${trialDays} days free, then ${months} months` : ''}` : d.plan })()]
+                      ['Plan', (() => { const p = plans.find((x) => x.id === d.plan); return p ? `${p.name}${p.price ? ` · ${trialDays} days free, then ${monthsTxt(months)}` : ''}` : d.plan })()]
                     ].map(([k, v]) => (
                       <div key={k} className="contents"><dt className="text-ink-500">{k}</dt><dd className="truncate font-semibold">{v}</dd></div>
                     ))}
@@ -1048,10 +1075,10 @@ function Welcome({ account: first, paid: paid0, payErr }: { account: Account; pa
                 <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }} className="mt-4 rounded-2xl bg-saffron-50 p-3 text-left text-sm ring-1 ring-saffron-100 sm:p-3.5">
                   <div className="flex items-start gap-2.5">
                     <CreditCard size={18} className="mt-0.5 shrink-0 text-saffron-600" />
-                    <span className="flex-1 font-semibold text-ink-700">Pay for {account.plan.name} ({months} months) now and keep your {Math.max(0, Math.ceil(((account.trialEnds ?? Date.now()) - Date.now()) / 86400_000))} trial days.</span>
+                    <span className="flex-1 font-semibold text-ink-700">Pay for {account.plan.name} ({monthsTxt(months)}) now and keep your {Math.max(0, Math.ceil(((account.trialEnds ?? Date.now()) - Date.now()) / 86400_000))} trial days.</span>
                   </div>
                   <TermPicker value={months} onChange={setMonths} compact className="mt-3" />
-                  <button onClick={pay} disabled={busy} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ink-900 text-sm font-bold text-white transition hover:bg-ink-800 disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />}{busy ? 'Opening payment…' : `Pay now for ${months} months`}</button>
+                  <button onClick={pay} disabled={busy} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ink-900 text-sm font-bold text-white transition hover:bg-ink-800 disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />}{busy ? 'Opening payment…' : `Pay now for ${monthsTxt(months)}`}</button>
                   {err && <div className="mt-2 text-xs text-ink-600">{err}</div>}
                 </motion.div>
               )}

@@ -9,6 +9,7 @@ import { createSession, endSession, endAllSessions, requireUser, tokenOf } from 
 import { settings, planById, audit } from '../lib/platform.js'
 import { getWa, enqueueWa, PLATFORM } from '../lib/wa.js'
 import { bootstrap } from './me.js'
+import { findTaken, wasDeleted, normGstin, normPan, normFssai, gstinOk, panOk, fssaiOk } from '../lib/identity.js'
 import { assertCanSignIn, assertNotLocked, failedLogin, okLogin, loginEvent } from './control.js'
 
 const Purpose = z.enum(['signup', 'login', 'reset'])
@@ -112,6 +113,14 @@ export default async function authRoutes(app: FastifyInstance) {
     return { otpToken: await verifyOtp(b.purpose, mobile, b.code) }
   })
 
+  /** Tells sign-up early when a detail already has an account, so the owner can fix it on that step. */
+  app.post('/api/auth/check', async (req) => {
+    if (!(await allow(`regchk:ip:${req.ip}`, 60, 3600))) throw tooMany()
+    const b = parse(z.object({ email: z.string().trim().toLowerCase().email().max(160).optional(), gstin: z.string().max(20).optional(), pan: z.string().max(12).optional(), fssai: z.string().max(20).optional() }), req.body)
+    const t = await findTaken(b)
+    return t ? { ok: false, field: t.field, code: t.code, message: t.message } : { ok: true }
+  })
+
   /** Whether sign-up can verify mobiles right now (the BiteChez WhatsApp number is linked). */
   app.get('/api/auth/otp/available', async () => ({ available: (await getWa(PLATFORM))?.status === 'ready' || config.otpDevEcho }))
 
@@ -122,6 +131,17 @@ export default async function authRoutes(app: FastifyInstance) {
     const b = parse(RegisterBody, req.body)
     const mobile = normMobile(b.owner.mobile)
     if (!mobile) throw bad('Enter a valid 10-digit mobile number', 'bad_mobile')
+    // Business details: real formats (GSTIN check digit, PAN shape, FSSAI 14 digits) and never used by another restaurant.
+    const gstin = b.business.gstRegistered ? normGstin(b.business.gstin) : ''
+    const pan = normPan(b.business.pan) || (gstin ? gstin.slice(2, 12) : '')
+    const fssai = normFssai(b.business.fssai)
+    if (b.business.gstRegistered && !gstinOk(gstin)) throw bad('This GSTIN is not valid. Check it against your GST certificate.', 'bad_gstin')
+    if (!panOk(pan)) throw bad('Enter a valid PAN, like ABCDE1234F.', 'bad_pan')
+    if (gstin && gstin.slice(2, 12) !== pan) throw bad('The PAN does not match the PAN inside your GSTIN.', 'pan_mismatch')
+    if (!fssaiOk(fssai)) throw bad('Enter your 14-digit FSSAI licence or registration number.', 'bad_fssai')
+    const ids = { mobile, email: b.owner.email, gstin, pan, fssai }
+    const taken = await findTaken(ids)
+    if (taken) throw conflict(taken.message, taken.code)
     const verified = await useOtpToken(b.otpToken, 'signup')
     if (verified && verified !== mobile) throw bad('The verified number does not match', 'otp_token_mismatch')
     const otpReady = (await getWa(PLATFORM))?.status === 'ready'
@@ -132,13 +152,17 @@ export default async function authRoutes(app: FastifyInstance) {
     const passwordHash = await hashPassword(b.password)
 
     const out = await tx(async (c) => {
-      if (await one('SELECT 1 FROM users WHERE mobile = $1', [mobile], c)) throw conflict('An account with this mobile number already exists. Log in instead.', 'mobile_taken')
-      if (await one('SELECT 1 FROM users WHERE lower(email) = $1', [b.owner.email], c)) throw conflict('An account with this email already exists. Log in instead.', 'email_taken')
+      // Checked again inside the transaction, under a lock, so two sign-ups at once can't both get through.
+      await q("SELECT pg_advisory_xact_lock(hashtext('bitechez-signup'))", [], c)
+      const again = await findTaken(ids, c)
+      if (again) throw conflict(again.message, again.code)
+      // Details of a deleted account: the account opens, but with no free trial and no one-month pass.
+      const repeat = await wasDeleted(ids, c)
       const r = await one<{ id: string }>(
-        `INSERT INTO restaurants (name, type, cuisines, seats, address, city, state, pincode, business, setup, status, plan_id, billing_cycle, trial_ends_at, marketing)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'trial',$11,$12, now() + ($13 || ' days')::interval, $14) RETURNING id`,
+        `INSERT INTO restaurants (name, type, cuisines, seats, address, city, state, pincode, business, setup, status, plan_id, billing_cycle, trial_ends_at, marketing, repeat_signup)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'trial',$11,$12, now() + ($13 || ' days')::interval, $14, $15) RETURNING id`,
         [b.restaurant.name, b.restaurant.type, b.restaurant.cuisines, b.restaurant.seats, b.restaurant.address, b.restaurant.city, b.restaurant.state, b.restaurant.pincode,
-          JSON.stringify(b.business), JSON.stringify({ ...b.setup, outlets: outletCount }), plan.id, 'yearly', String(s.trialDays), b.marketing],
+          JSON.stringify({ ...b.business, gstin, pan, fssai }), JSON.stringify({ ...b.setup, outlets: outletCount }), plan.id, 'yearly', repeat ? '-1' : String(s.trialDays), b.marketing, repeat],
         c
       )
       for (let i = 0; i < outletCount; i++)
@@ -148,7 +172,7 @@ export default async function authRoutes(app: FastifyInstance) {
         [r!.id, b.owner.name, b.owner.email, mobile, passwordHash, !!verified],
         c
       )
-      await audit(c, { actorType: 'user', actorId: u!.id, actorName: b.owner.name, restaurantId: r!.id, action: 'restaurant.signup', target: b.restaurant.name, detail: { plan: plan.id, outlets: outletCount }, ip: req.ip })
+      await audit(c, { actorType: 'user', actorId: u!.id, actorName: b.owner.name, restaurantId: r!.id, action: 'restaurant.signup', target: b.restaurant.name, detail: { plan: plan.id, outlets: outletCount, repeat }, ip: req.ip })
       return { userId: u!.id }
     })
     const sess = await createSession('user', out.userId, req)

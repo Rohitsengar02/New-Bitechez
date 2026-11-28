@@ -23,7 +23,7 @@ export async function activatePayment(c: pg.PoolClient, paymentId: string, extra
   const ends = [r!.current_period_end, r!.status === 'trial' ? r!.trial_ends_at : null].filter(Boolean).map((d) => new Date(d).getTime())
   const from = new Date(Math.max(Date.now(), ...ends))
   const to = new Date(from)
-  // Each payment buys whole months: 12, 24, 36 or 48 (older payments: one month or one year).
+  // Each payment buys whole months: 12, 24, 36 or 48, or the one-month pass (older payments: one month or one year).
   to.setMonth(to.getMonth() + (p.months ?? (p.cycle === 'yearly' ? 12 : 1)))
   // A "free days" coupon adds its days on top of the paid period.
   if (p.coupon) {
@@ -119,7 +119,7 @@ export default async function billingRoutes(app: FastifyInstance) {
     const plan = await planById(b.planId)
     if (!plan || plan.archived) throw bad('That plan is not available')
     // Plans are bought for 12 months or more; the server decides the price, never the app.
-    const { months } = await termFor(b.months, b.cycle)
+    const { months } = await termFor(b.months, b.cycle, user.restaurantId)
     // Custom price and coupons come from the subscription settings an admin set for this restaurant.
     const price = await quoteFor(user.restaurantId, plan, months, b.coupon || null)
     if (price.total <= 0) throw bad('This plan is free. No payment needed.')
@@ -136,7 +136,7 @@ export default async function billingRoutes(app: FastifyInstance) {
       order_currency: 'INR',
       customer_details: { customer_id: `u_${user.id.replace(/-/g, '')}`, customer_name: user.name, customer_email: user.email || undefined, customer_phone: user.mobile },
       order_meta: { notify_url: `${config.publicUrl}/api/billing/webhook` },
-      order_note: `${plan.name} plan, ${months} months`,
+      order_note: `${plan.name} plan, ${months} month${months === 1 ? '' : 's'}`,
       order_tags: { restaurant: user.restaurantId, plan: plan.id, months: String(months) }
     })
     await q('UPDATE payments SET gateway_order_id = $2 WHERE id = $1', [p!.id, order.order_id])

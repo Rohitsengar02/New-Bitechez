@@ -35,13 +35,31 @@ export type Settings = {
 export const settings = () => cached<Settings>(keys.settings, 300, async () => Object.fromEntries((await q<{ key: string; value: unknown }>('SELECT key, value FROM platform_settings')).map((r) => [r.key, r.value])) as Settings)
 export const bustSettings = () => bust(keys.settings)
 
-/** Months a plan can be bought for (12 minimum) and an optional extra discount in % per term. */
-export type PlanTerms = { months: number[]; discounts: Record<string, number> }
-export const defaultTerms: PlanTerms = { months: [12, 24, 36, 48], discounts: { '12': 0, '24': 0, '36': 0, '48': 0 } }
+/**
+ * Months a plan can be bought for (12 minimum), an optional extra discount in % per term, and the one-month pass:
+ * 1 month at a flat price, once per restaurant, before its first paid plan.
+ */
+export type OneMonth = { enabled: boolean; price: number }
+export type PlanTerms = { months: number[]; discounts: Record<string, number>; oneMonth: OneMonth }
+export const defaultTerms: PlanTerms = { months: [12, 24, 36, 48], discounts: { '12': 0, '24': 0, '36': 0, '48': 0 }, oneMonth: { enabled: true, price: 600 } }
 export const planTerms = async (): Promise<PlanTerms> => {
-  const t = (await settings()).planTerms
+  const t = (await settings()).planTerms as Partial<PlanTerms> | undefined
   const months = (t?.months ?? defaultTerms.months).filter((m) => Number.isInteger(m) && m >= 12 && m <= 120).sort((a, b) => a - b)
-  return { months: months.length ? months : defaultTerms.months, discounts: { ...defaultTerms.discounts, ...(t?.discounts ?? {}) } }
+  const om = t?.oneMonth
+  const oneMonth = om ? { enabled: !!om.enabled, price: Math.max(0, Math.round(Number(om.price) || 0)) } : { enabled: false, price: defaultTerms.oneMonth.price }
+  return { months: months.length ? months : defaultTerms.months, discounts: { ...defaultTerms.discounts, ...(t?.discounts ?? {}) }, oneMonth }
+}
+
+/** Whether this restaurant can still buy the one-month pass: switched on, never paid before, not a repeat sign-up. */
+export async function oneMonthOffer(restaurantId: string, c?: Q): Promise<{ available: boolean; price: number }> {
+  const { oneMonth } = await planTerms()
+  if (!oneMonth.enabled || oneMonth.price <= 0) return { available: false, price: oneMonth.price }
+  const r = await one<{ ok: boolean }>(
+    "SELECT NOT repeat_signup AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.restaurant_id = r.id AND p.status IN ('paid','refunded')) AS ok FROM restaurants r WHERE r.id = $1",
+    [restaurantId],
+    c
+  )
+  return { available: !!r?.ok, price: oneMonth.price }
 }
 
 /** Refuses a cloud feature the restaurant's plan does not include (the POS hides it too). */

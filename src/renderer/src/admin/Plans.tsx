@@ -162,7 +162,8 @@ function PlanEditor({ plan, isNew, onClose, onSaved }: { plan: Plan; isNew: bool
   )
 }
 
-type Terms = { months: number[]; discounts: Record<string, number> }
+type Terms = { months: number[]; discounts: Record<string, number>; oneMonth: { enabled: boolean; price: number } }
+const NO_ONE_MONTH = { enabled: false, price: 600 }
 const ALL_TERMS = [12, 24, 36, 48, 60]
 
 /** Plan lengths on sale everywhere (12 months minimum) and an optional extra discount for each. */
@@ -171,10 +172,10 @@ function TermsCard() {
   const owner = can('owner')
   const [t, setT] = useState<Terms | null>(null)
   useEffect(() => {
-    if (data) setT(data.planTerms?.months?.length ? { months: data.planTerms.months, discounts: data.planTerms.discounts ?? {} } : { months: [12, 24, 36, 48], discounts: {} })
+    if (data) setT(data.planTerms?.months?.length ? { months: data.planTerms.months, discounts: data.planTerms.discounts ?? {}, oneMonth: data.planTerms.oneMonth ?? NO_ONE_MONTH } : { months: [12, 24, 36, 48], discounts: {}, oneMonth: NO_ONE_MONTH })
   }, [data])
   if (!t) return null
-  const save = () => act(() => aapi('PUT', '/settings', { planTerms: { months: [...t.months].sort((a, b) => a - b), discounts: Object.fromEntries(t.months.map((m) => [String(m), t.discounts[String(m)] ?? 0])) } }), 'Plan lengths saved').then((ok) => { if (ok) void reload() })
+  const save = () => act(() => aapi('PUT', '/settings', { planTerms: { months: [...t.months].sort((a, b) => a - b), discounts: Object.fromEntries(t.months.map((m) => [String(m), t.discounts[String(m)] ?? 0])), oneMonth: t.oneMonth } }), 'Plan lengths saved').then((ok) => { if (ok) void reload() })
   return (
     <div className="card mb-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -201,6 +202,18 @@ function TermsCard() {
             </div>
           )
         })}
+      </div>
+      <div className={cn('mt-3 flex flex-wrap items-center gap-3 rounded-xl p-3 ring-1', t.oneMonth.enabled ? 'bg-saffron-50/70 ring-saffron-200' : 'ring-ink-100')}>
+        <div className="mr-auto min-w-[14rem] flex-1">
+          <div className="text-sm font-bold">One-month plan</div>
+          <div className="text-xs text-ink-500">Lets a restaurant buy 1 month once, before its first 12-month plan, like a paid extended trial. Same price for every plan, plus GST. Once used (or after any paid plan) it is hidden and only the lengths above are offered.</div>
+        </div>
+        <div className="flex items-center gap-1.5 text-xs text-ink-500">
+          ₹
+          <input disabled={!t.oneMonth.enabled || !owner} inputMode="numeric" value={t.oneMonth.price} onChange={(e) => setT({ ...t, oneMonth: { ...t.oneMonth, price: Math.min(1_000_000, Number(e.target.value.replace(/\D/g, '')) || 0) } })} className={cn(inputCls, 'h-8 w-20 px-2 text-center')} />
+          for 1 month
+        </div>
+        <Toggle on={t.oneMonth.enabled} onChange={(v) => owner && setT({ ...t, oneMonth: { ...t.oneMonth, enabled: v } })} label="One-month plan" />
       </div>
     </div>
   )
