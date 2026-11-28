@@ -4,7 +4,7 @@ import { Crown, Check, IndianRupee, Loader2, CalendarClock, MessageCircle, Users
 import { useAccount, usePlans, useTrialDays, usePlanTerms, termPrice, yearPrice, errMsg, type PlanInfo } from '@/store/account'
 import { TermPicker, PlanFeatures, termLabel, useOneMonth } from '@/components/PlanTerms'
 import { useDirectory } from '@/store/directory'
-import { payForPlan } from '@/components/Cloud'
+import { payForPlan, PAY_CANCELLED_MSG } from '@/components/Cloud'
 import { api } from '@/lib/api'
 import { Page, Badge, Button, Modal } from '@/components/ui'
 import { cn, inr } from '@/lib/format'
@@ -92,7 +92,7 @@ export default function Subscription() {
       if (await payForPlan(p.id, months)) {
         setOk(`${p.name} is active for ${termLabel(months)}. Thank you!`)
         loadPayments()
-      }
+      } else setErr(PAY_CANCELLED_MSG)
     } catch (e) {
       setErr(errMsg(e))
     } finally {

@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeft, ArrowRight, Check, Eye, EyeOff, Phone, Mail, User, Lock, Store, MapPin, FileCheck2, Settings2, Crown, KeyRound, ShieldCheck,
-  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn, CreditCard, BadgeCheck, Smartphone, Loader2
+  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn, CreditCard, X, BadgeCheck, Smartphone, Loader2
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
-import { payForPlan } from '@/components/Cloud'
+import { payForPlan, checkoutPlan, PaymentPending } from '@/components/Cloud'
 import { TermPicker, PlanFeatures, StartChoice, useOneMonth } from '@/components/PlanTerms'
 import { useAccount, usePlans, usePlansFailed, useTrialDays, useOnlinePayments, usePlanTerms, termPrice, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
 import { api, ApiError, needsServerAddress, setServerAddress, apiBase } from '@/lib/api'
@@ -407,6 +407,28 @@ const steps = [
 ] as const
 
 const DRAFT_KEY = 'bitechez-signup-draft'
+// Account created but its plan payment not finished yet (cancelled, failed, or the page reloaded mid-checkout).
+const PENDING_KEY = 'bitechez-signup-pending'
+const SIGNUP_CANCELLED = 'The payment was cancelled or did not go through, and no money was taken.'
+const PLAN_STEP = steps.findIndex((s) => s.id === 'plan')
+type AuthOk = Parameters<ReturnType<typeof useAccount.getState>['signedIn']>[0]
+type Made = { r: AuthOk; pin: string }
+const readMade = (): Made | null => {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null') as Made | null
+    return m?.r?.token ? m : null
+  } catch {
+    return null
+  }
+}
+const keepMade = (m: Made | null) => {
+  try {
+    if (m) sessionStorage.setItem(PENDING_KEY, JSON.stringify(m))
+    else sessionStorage.removeItem(PENDING_KEY)
+  } catch {
+    /* private mode */
+  }
+}
 const monthsTxt = (m: number) => (m === 1 ? '1 month' : `${m} months`)
 
 // Drafts saved before plans were sold by length have no months: 12.
@@ -426,7 +448,11 @@ export function Register() {
   useEffect(() => {
     api<{ available: boolean }>('GET', '/api/auth/otp/available').then((r) => setOtpOff(!r.available)).catch(() => {})
   }, [])
-  const [step, setStep] = useState(0)
+  // Set once the account exists on the server but the payment for the picked plan was not completed.
+  // The app is not signed in yet, so a cancelled payment never lands the owner on the dashboard.
+  const [made, setMade] = useState<Made | null>(readMade)
+  const [payNote, setPayNote] = useState('')
+  const [step, setStep] = useState(() => (made ? PLAN_STEP : 0))
   const [dir, setDir] = useState(1)
   const [d, setD] = useState<Draft>(() => {
     const planParam = new URLSearchParams(location.hash.split('?')[1] ?? '').get('plan') as Plan | null
@@ -578,6 +604,8 @@ export function Register() {
       }
     }
     setTouched(false)
+    // The account already exists (an earlier payment was cancelled): finish right here on the plan step.
+    if (made && step === PLAN_STEP) return finish(made)
     if (step < steps.length - 1) {
       setDir(1)
       setStep(step + 1)
@@ -585,8 +613,9 @@ export function Register() {
     }
     setBusy(true)
     setServerErr('')
+    let r: AuthOk
     try {
-      const r = await api('POST', '/api/auth/register', {
+      r = await api<AuthOk>('POST', '/api/auth/register', {
         body: {
           owner: { name: d.name.trim(), mobile: d.mobile, email: d.email.trim().toLowerCase() },
           password: d.password,
@@ -600,22 +629,6 @@ export function Register() {
         },
         timeoutMs: 30_000
       })
-      await useAccount.getState().signedIn(r, { ownerPin: d.pin })
-      try {
-        sessionStorage.removeItem(DRAFT_KEY)
-      } catch {
-        /* ignore */
-      }
-      // Paid plan picked with "Pay now": open BiteChez's Cashfree checkout right away. The account already works on the trial if they close it.
-      if (payOnline && pickedPaid && payNow) {
-        try {
-          setPaid((await payForPlan(d.plan, months)) ? 'paid' : 'skipped')
-        } catch (e) {
-          setPaid('skipped')
-          setPayErr(errMsg(e))
-        }
-      }
-      setCreated(useAccount.getState().account)
     } catch (e) {
       // Send them back to the step with the problem.
       if (e instanceof ApiError && ['mobile_taken', 'email_taken', 'mobile_unverified', 'otp_token_expired', 'bad_mobile'].includes(e.code)) {
@@ -628,10 +641,81 @@ export function Register() {
         setStep(3)
       }
       setServerErr(errMsg(e))
+      setBusy(false)
+      return
+    }
+    await finish({ r, pin: d.pin })
+  }
+
+  /** Signs the new account into the app and shows the welcome card. */
+  const enter = async (m: Made, how: { paid?: boolean; payErr?: string } = {}) => {
+    await useAccount.getState().signedIn(m.r, { ownerPin: m.pin })
+    if (how.paid) await useAccount.getState().refresh().catch(() => {})
+    keepMade(null)
+    try {
+      sessionStorage.removeItem(DRAFT_KEY)
+    } catch {
+      /* ignore */
+    }
+    setPaid(how.paid ? 'paid' : how.payErr ? 'skipped' : null)
+    setPayErr(how.payErr ?? '')
+    setCreated(useAccount.getState().account)
+  }
+
+  /** After the account exists: pay for the picked plan (if they chose to pay now), then enter the app.
+   *  A cancelled or failed payment keeps them on the plan step to try again; nothing is turned on. */
+  const finish = async (m: Made) => {
+    setBusy(true)
+    setServerErr('')
+    setPayNote('')
+    try {
+      if (payOnline && pickedPaid && payNow) {
+        // Remember the new account first, so a reload during the checkout comes back here, not to step 1.
+        keepMade(m)
+        setMade(m)
+        let res: 'paid' | 'cancelled'
+        try {
+          res = await checkoutPlan(m.r.token, d.plan, months)
+        } catch (e) {
+          // The bank took the money but has not confirmed yet: the plan turns on by itself, so let them in.
+          if (e instanceof PaymentPending) return await enter(m, { payErr: e.message })
+          throw e
+        }
+        if (res !== 'paid') {
+          setDir(-1)
+          setTouched(false)
+          setStep(PLAN_STEP)
+          setPayNote(SIGNUP_CANCELLED)
+          return
+        }
+        return await enter(m, { paid: true })
+      }
+      await enter(m)
+    } catch (e) {
+      setStep(PLAN_STEP)
+      setServerErr(errMsg(e))
     } finally {
       setBusy(false)
     }
   }
+
+  // Came back to the page with an account whose payment was not finished (reload or a redirect during checkout).
+  useEffect(() => {
+    if (!made) return
+    let live = true
+    api<{ payments: { status: string }[] }>('GET', '/api/billing', { token: made.r.token })
+      .then((b) => {
+        if (!live) return
+        if (b.payments.some((p) => p.status === 'paid')) return enter(made, { paid: true })
+        setPayNote((n) => n || SIGNUP_CANCELLED)
+      })
+      .catch(() => live && setPayNote((n) => n || SIGNUP_CANCELLED))
+    return () => {
+      live = false
+    }
+    // Only on first load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const back = () => (setDir(-1), setTouched(false), setStep(Math.max(0, step - 1)))
 
   if (created) return <Welcome account={created} paid={paid} payErr={payErr} />
@@ -818,6 +902,18 @@ export function Register() {
 
             {step === 5 && (
               <section className="space-y-4">
+                <AnimatePresence initial={false}>
+                  {made && payNote && (
+                    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} role="alert" className="flex items-start gap-3 rounded-2xl bg-saffron-50 p-4 ring-1 ring-saffron-400/50">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-saffron-100 text-saffron-600"><CreditCard size={18} /></span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-extrabold text-ink-900">Payment not completed</div>
+                        <div className="mt-0.5 text-sm text-ink-600">{payNote} Your restaurant is saved: pick a plan and pay again{payOnline ? `, or start with ${trialDays} days free` : ''}.</div>
+                      </div>
+                      <button type="button" aria-label="Dismiss" onClick={() => setPayNote('')} className="-m-1 rounded-lg p-1 text-ink-400 transition hover:bg-saffron-100 hover:text-ink-700"><X size={16} /></button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 <Heading title="Pick a plan" body={payOnline ? `Start with ${trialDays} days free, then plans are bought for ${terms.months.join(', ')} months. Pay securely with Cashfree (UPI, cards, netbanking).` : `Start with ${trialDays} days free, then plans are bought for ${terms.months.join(', ')} months.`} />
                 {showStart && (
                   <div>
@@ -919,11 +1015,11 @@ export function Register() {
 
         <AnimatePresence>{serverErr && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mt-5 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-600">{serverErr}</motion.div>}</AnimatePresence>
         <div className="mt-7 flex gap-3">
-          {step > 0 && (
+          {step > 0 && !made && (
             <button type="button" onClick={back} className="inline-flex h-12 items-center gap-1.5 rounded-xl px-5 text-[15px] font-bold text-ink-700 ring-1 ring-ink-200 transition hover:bg-ink-50"><ArrowLeft size={18} /> Back</button>
           )}
           <div className="flex-1">
-            <Primary onClick={next} loading={busy}>{step === steps.length - 1 ? payOnline && pickedPaid && payNow ? <><CreditCard size={18} /> Create & pay</> : <><Sparkles size={18} /> Create my restaurant</> : <>Continue <ArrowRight size={18} /></>}</Primary>
+            <Primary onClick={next} loading={busy}>{made && step === PLAN_STEP ? payOnline && pickedPaid && payNow ? <><CreditCard size={18} /> {payNote ? 'Try payment again' : 'Pay now'}</> : <><Sparkles size={18} /> Start my free trial</> : step === steps.length - 1 ? payOnline && pickedPaid && payNow ? <><CreditCard size={18} /> Create & pay</> : <><Sparkles size={18} /> Create my restaurant</> : <>Continue <ArrowRight size={18} /></>}</Primary>
           </div>
         </div>
         {step === 0 && (
