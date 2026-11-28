@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { q, one, tx } from '../db.js'
 import { parse, forbidden, notFound, bad } from '../lib/http.js'
 import { requireUser } from '../lib/auth.js'
-import { assertRestaurantActive } from '../lib/platform.js'
+import { assertRestaurantActive, restaurantGate, accessState } from '../lib/platform.js'
 import { recordBills } from './loyalty.js'
 import { onSync, bustOutlet } from '../lib/flows.js'
 import { allow } from '../redis.js'
@@ -87,6 +87,9 @@ export default async function syncRoutes(app: FastifyInstance) {
       'SELECT store, coll, doc_id AS id, data, deleted, rev, device FROM sync_docs WHERE outlet_id = $1 AND rev > $2 ORDER BY rev LIMIT $3',
       [outletId, since, limit]
     )
-    return { docs, rev: docs.length ? docs[docs.length - 1].rev : since, more: docs.length === limit }
+    // The access state rides along, so counters lock (or unlock) within one sync cycle when an admin changes the plan.
+    const gate = await restaurantGate(user.restaurantId)
+    const access = gate ? accessState(gate) : { ok: false, code: 'no_restaurant' }
+    return { docs, rev: docs.length ? docs[docs.length - 1].rev : since, more: docs.length === limit, access: { ok: access.ok, code: access.code ?? null } }
   })
 }

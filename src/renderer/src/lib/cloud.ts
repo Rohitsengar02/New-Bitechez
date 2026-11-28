@@ -187,8 +187,11 @@ type Doc = { store: string; coll: string; id: string; data: any; deleted: boolea
 async function pull() {
   if (!token || !outletId) return
   for (let guard = 0; guard < 50; guard++) {
-    const r = await api<{ docs: Doc[]; rev: number; more: boolean }>('GET', `/api/sync/${outletId}/pull?since=${meta.rev}&limit=1000`, { token, timeoutMs: 30_000 })
+    const r = await api<{ docs: Doc[]; rev: number; more: boolean; access?: { ok: boolean; code: string | null } }>('GET', `/api/sync/${outletId}/pull?since=${meta.rev}&limit=1000`, { token, timeoutMs: 30_000 })
     if (r.docs.length) applyDocs(r.docs)
+    // An admin ended the trial, suspended or renewed the restaurant: reload the account so the lock screen follows at once.
+    const acc = useAccount.getState().account
+    if (r.access && acc && (r.access.ok !== acc.access.ok || (r.access.code ?? null) !== (acc.access.code ?? null))) void useAccount.getState().refresh()
     meta.rev = r.rev
     saveMeta()
     if (!r.more) break

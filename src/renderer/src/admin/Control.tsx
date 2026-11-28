@@ -3,7 +3,8 @@ import { motion } from 'motion/react'
 import {
   Rocket, UploadCloud, Pause, Play, Undo2, Trash2, Pencil, Plus, Loader2, CheckCircle2, AlertTriangle, MonitorDown, Wrench, Clock, Send, ShieldAlert, LogOut, Lock, Unlock,
   Ban, KeyRound, RefreshCw, Siren, Megaphone, Globe2, Monitor, Smartphone, QrCode, IndianRupee, TrendingUp, TrendingDown, Users, Ticket, PauseCircle, Gift, FileText,
-  CalendarPlus, BellRing, HardDrive, Share2, Sparkles, Check, X, Search
+  CalendarPlus, BellRing, HardDrive, Share2, Sparkles, Check, X, Search,
+  TimerOff
 } from 'lucide-react'
 import { Button, Modal, Field, inputCls, Badge, StatCard, Toggle, Segmented } from '@/components/ui'
 import { cn } from '@/lib/format'
@@ -626,7 +627,7 @@ type SubsRes = {
 }
 type Coupon = { code: string; kind: 'percent' | 'flat' | 'days'; value: number; plans: string[]; max_uses: number | null; used: number; expires_at: string | null; active: boolean; note: string; created_at: string }
 const evLabel: Record<string, string> = {
-  paid: 'Paid', 'extend-trial': 'Trial extended', extend: 'Extended', 'custom-price': 'Custom price', promo: 'Promotional access', 'end-promo': 'Promotion ended', pause: 'Paused', resume: 'Resumed',
+  paid: 'Paid', 'extend-trial': 'Trial extended', 'end-trial': 'Trial ended by admin', extend: 'Extended', 'custom-price': 'Custom price', promo: 'Promotional access', 'end-promo': 'Promotion ended', pause: 'Paused', resume: 'Resumed',
   'auto-renew': 'Auto-renew', coupon: 'Coupon', addon: 'Add-on', remind: 'Reminder sent', reminder: 'Reminder sent', auto_suspend: 'Suspended after grace', cancel: 'Cancelled'
 }
 const evText = (e: { kind: string; detail: Record<string, unknown> }) => {
@@ -780,7 +781,7 @@ type RSub = {
 export function SubscriptionPanel({ id, onChanged }: { id: string; onChanged?: () => void }) {
   const { data, reload } = useQuery<RSub>(`/restaurants/${id}/subscription`)
   const plans = usePlansList()
-  const [form, setForm] = useState<'' | 'extend' | 'extend-trial' | 'custom-price' | 'promo' | 'coupon' | 'pause'>('')
+  const [form, setForm] = useState<'' | 'end-trial' | 'extend' | 'extend-trial' | 'custom-price' | 'promo' | 'coupon' | 'pause'>('')
   const [v, setV] = useState({ days: 7, note: '', price: '', planId: '', until: '', code: '', reason: '' })
   if (!data) return <div className="card mt-4 p-4"><Loading /></div>
   const r = data.restaurant
@@ -805,6 +806,7 @@ export function SubscriptionPanel({ id, onChanged }: { id: string; onChanged?: (
       {mgr && (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setForm(form === 'extend-trial' ? '' : 'extend-trial')}><Clock size={14} /> Extend trial</Button>
+          {r.status === 'trial' && <Button size="sm" tone="danger" onClick={() => setForm(form === 'end-trial' ? '' : 'end-trial')}><TimerOff size={14} /> End trial now</Button>}
           <Button size="sm" onClick={() => setForm(form === 'extend' ? '' : 'extend')}><CalendarPlus size={14} /> Add days</Button>
           <Button size="sm" onClick={() => setForm(form === 'custom-price' ? '' : 'custom-price')}><IndianRupee size={14} /> Custom price</Button>
           {promoLive ? <Button size="sm" onClick={() => void send({ action: 'end-promo' }, 'Promotion ended')}><Gift size={14} /> End promotion</Button> : <Button size="sm" onClick={() => setForm(form === 'promo' ? '' : 'promo')}><Gift size={14} /> Promotional access</Button>}
@@ -820,6 +822,7 @@ export function SubscriptionPanel({ id, onChanged }: { id: string; onChanged?: (
       {form && (
         <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 flex flex-wrap items-end gap-2 rounded-2xl bg-ink-50 p-3">
           {(form === 'extend' || form === 'extend-trial') && <><Field label="Days"><input type="number" min={1} value={v.days} onChange={(e) => setV({ ...v, days: Number(e.target.value) })} className={cn(inputCls, 'w-24')} /></Field>{form === 'extend' && <Field label="Note"><input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="Goodwill, outage credit…" className={inputCls} /></Field>}<Button tone="primary" onClick={() => void send(form === 'extend' ? { action: 'extend', days: v.days, note: v.note } : { action: 'extend-trial', days: v.days }, `${v.days} days added`)}>Apply</Button></>}
+          {form === 'end-trial' && <><div className="mr-auto max-w-md text-sm text-ink-600">End <b>{r.name}</b>'s free trial now? Every counter locks within seconds and the owner is asked to choose a plan. You can give days back with Extend trial.</div><Button tone="danger" onClick={() => void send({ action: 'end-trial' }, 'Trial ended. Their counters lock now.')}>End trial now</Button></>}
           {form === 'custom-price' && <><Field label="Price a month (₹), blank for list price"><input type="number" min={0} value={v.price} onChange={(e) => setV({ ...v, price: e.target.value })} className={cn(inputCls, 'w-48')} /></Field><Button tone="primary" onClick={() => void send({ action: 'custom-price', price: v.price === '' ? null : Number(v.price) }, 'Price saved')}>Save</Button></>}
           {form === 'promo' && <><Field label="Plan"><select value={v.planId} onChange={(e) => setV({ ...v, planId: e.target.value })} className={inputCls}><option value="">Pick</option>{plans.filter((p) => !p.archived).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Field label="Free until"><input type="date" value={v.until} onChange={(e) => setV({ ...v, until: e.target.value })} className={inputCls} /></Field><Button tone="primary" disabled={!v.planId || !v.until} onClick={() => void send({ action: 'promo', planId: v.planId, until: new Date(`${v.until}T23:59:00`).toISOString() }, 'Promotional access on')}>Give access</Button></>}
           {form === 'coupon' && <><Field label="Coupon for the next payment (blank removes)"><input value={v.code} onChange={(e) => setV({ ...v, code: e.target.value.toUpperCase() })} className={cn(inputCls, 'font-mono')} /></Field><Button tone="primary" onClick={() => void send({ action: 'coupon', code: v.code || null }, v.code ? 'Coupon attached' : 'Coupon removed')}>Save</Button></>}

@@ -158,6 +158,7 @@ export async function subscriptionJobs() {
 
 const Action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('extend-trial'), days: z.number().int().min(1).max(365) }),
+  z.object({ action: z.literal('end-trial') }),
   z.object({ action: z.literal('extend'), days: z.number().int().min(1).max(3650), note: z.string().max(200).default('') }),
   z.object({ action: z.literal('custom-price'), price: z.number().int().min(0).max(10_000_000).nullable() }),
   z.object({ action: z.literal('promo'), planId: z.string().max(40), until: z.string().datetime(), note: z.string().max(200).default('') }),
@@ -235,6 +236,13 @@ export default async function subsRoutes(app: FastifyInstance) {
       case 'extend-trial': {
         await q("UPDATE restaurants SET trial_ends_at = GREATEST(COALESCE(trial_ends_at, now()), now()) + ($2 || ' days')::interval, status = CASE WHEN status IN ('past_due') THEN 'trial' ELSE status END, updated_at = now() WHERE id = $1", [id, String(b.days)])
         detail = { days: b.days }
+        break
+      }
+      case 'end-trial': {
+        // Ends the free trial now. Every counter locks within seconds and asks the owner to choose a plan.
+        if (r.status !== 'trial') throw bad('This restaurant is not on a free trial')
+        await q("UPDATE restaurants SET trial_ends_at = now() - interval '1 second', updated_at = now() WHERE id = $1", [id])
+        detail = { was: r.trial_ends_at }
         break
       }
       case 'extend': {
