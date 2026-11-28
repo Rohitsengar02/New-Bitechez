@@ -8,7 +8,13 @@ import { SectionTitle, Segmented, Badge, VegDot, Button, AnimatedNumber } from '
 import { CalmCard } from '@/components/CalmCard'
 import { staff } from '@/data/seed'
 import { useOps } from '@/store/ops'
-import { inr, compactInr, clock, cn } from '@/lib/format'
+import { inr as inrRaw, compactInr as compactRaw, clock, cn } from '@/lib/format'
+import { useShow } from '@/lib/access'
+
+// Team members whose "Sales figures" button is hidden see dots instead of rupee amounts.
+let hideMoney = false
+const inr: typeof inrRaw = (...a) => (hideMoney ? '₹ ••••' : inrRaw(...a))
+const compactInr: typeof compactRaw = (...a) => (hideMoney ? '•••' : compactRaw(...a))
 
 const channelColors: Record<Channel, string> = {
   'Dine In': '#0fb866',
@@ -83,6 +89,7 @@ function MiniStat({ label, value, format, icon, tone, delta, sub, spark, index }
 
 export default function Dashboard() {
   const { orders, kots, menu, go, staffId } = usePos()
+  hideMoney = !useShow('dash.sales')
   const [range, setRange] = useState<'today' | 'week'>('today')
   const [salesView, setSalesView] = useState<'total' | 'hour'>('total')
   const [itemsTab, setItemsTab] = useState<'top' | 'low'>('top')

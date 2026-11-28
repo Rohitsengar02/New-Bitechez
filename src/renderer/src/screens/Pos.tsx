@@ -15,6 +15,8 @@ import { tableState } from '@/store/pos'
 import { useOps } from '@/store/ops'
 import { useOnlineGateway, payOrderOnline, providerName } from '@/lib/onlinePay'
 import { errMsg } from '@/lib/api'
+import { showNow, useShow, Show } from '@/lib/access'
+import { isGstin, stateOf } from '@/lib/gst'
 
 type Cat = CategoryId | 'all' | 'fav'
 
@@ -214,7 +216,7 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   useEffect(() => {
-    if (open) (setDone(null), setTendered(''), setMode(gw ? 'Online' : 'UPI'), setHeld(null), setErr(''), setBusy(false))
+    if (open) (setDone(null), setTendered(''), setMode(([...(gw ? ['Online'] : []), 'UPI', 'Cash', 'Card'] as PayMode[]).find((m) => showNow(({ Online: 'pos.online', UPI: 'pos.upi', Cash: 'pos.cash', Card: 'pos.card' } as const)[m])) ?? 'Cash'), setHeld(null), setErr(''), setBusy(false))
   }, [open])
   const due = held ? totals(held.lines, held.discountPct).total : total
   const change = Number(tendered || 0) - due
@@ -243,7 +245,8 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
       setBusy(false)
     }
   }
-  const modeList = ([...(gw ? [['Online', Globe]] : []), ['UPI', Smartphone], ['Cash', Banknote], ['Card', CreditCard]] as [PayMode, typeof Globe][])
+  const modeKey: Record<PayMode, string> = { Online: 'pos.online', UPI: 'pos.upi', Cash: 'pos.cash', Card: 'pos.card' }
+  const modeList = ([...(gw ? [['Online', Globe]] : []), ['UPI', Smartphone], ['Cash', Banknote], ['Card', CreditCard]] as [PayMode, typeof Globe][]).filter(([m]) => showNow(modeKey[m]))
   return (
     <Modal open={open} onClose={() => !busy && onClose()} title={done ? 'Payment received' : 'Collect payment'} wide={!!done}>
       <AnimatePresence mode="wait">
@@ -268,7 +271,7 @@ function PayModal({ open, onClose, total }: { open: boolean; onClose: () => void
               <div className="text-xs text-ink-300">Amount due</div>
               <div className="text-3xl font-extrabold tabular">{inr(due)}</div>
             </div>
-            <div className={cn('mb-4 grid gap-2', modeList.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
+            <div className={cn('mb-4 grid gap-2', modeList.length === 4 ? 'grid-cols-4' : modeList.length === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
               {modeList.map(([m, Icon]) => (
                 <button key={m} disabled={busy} onClick={() => (setMode(m), setErr(''))} className={cn('relative flex flex-col items-center gap-1.5 rounded-2xl p-3 ring-1 transition', mode === m ? 'text-brand-700 ring-2 ring-brand-400' : 'text-ink-600 ring-ink-200 hover:ring-ink-300')}>
                   {mode === m && <motion.span layoutId="pay-mode" transition={spring} className="absolute inset-0 rounded-2xl bg-brand-50" />}
@@ -383,6 +386,9 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
   const allLines = [...(existing?.lines ?? []), ...draft.lines]
   const t = totals(allLines, draft.discountPct)
   const nothing = !draft.lines.length && !existing
+  const canKot = useShow('pos.kot')
+  const canPay = useShow('pos.pay')
+  const canClear = useShow('pos.clear')
   const printPreBill = () =>
     usePos.getState().print({
       kind: 'bill',
@@ -401,8 +407,8 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (usePos.getState().screen !== 'pos' || usePos.getState().locked) return
-      if (e.key === 'F10' && !nothing) (e.preventDefault(), setPay(true))
-      if (e.key === 'F9' && draft.lines.length) (e.preventDefault(), placeOrder())
+      if (e.key === 'F10' && !nothing && showNow('pos.pay')) (e.preventDefault(), setPay(true))
+      if (e.key === 'F9' && draft.lines.length && showNow('pos.kot')) (e.preventDefault(), placeOrder())
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
@@ -416,7 +422,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
           <div className="font-bold">Current order</div>
           <div className="truncate text-xs text-ink-400">{draft.channel}{draft.tableId && ` · Table ${draft.tableId}`} · {draft.guests} guests{(draft.customer || existing?.customer) && <span className="font-semibold text-brand-600"> · {draft.customer ?? existing?.customer}</span>}</div>
         </div>
-        {!nothing && (
+        {!nothing && canClear && (
           <button onClick={clearDraft} className="grid size-9 place-items-center rounded-xl text-ink-400 hover:bg-rose-50 hover:text-rose-500" title="Clear cart"><Trash2 size={17} /></button>
         )}
         {onClose && <button onClick={onClose} className="grid size-9 place-items-center rounded-xl text-ink-500 hover:bg-ink-100"><X size={18} /></button>}
@@ -479,15 +485,15 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
       </div>
 
       <div className="border-t border-ink-100 p-3">
-        <div className="mb-2 grid grid-cols-6 gap-1">
+        <div className="mb-2 grid grid-flow-col auto-cols-fr gap-1">
           {([
-            ['Note', StickyNote, () => setNoteFor('order')],
-            ['Offer', BadgePercent, () => setOffer(true)],
-            ['Split', Split, () => setSplit(true)],
-            ['Hold', PauseCircle, holdDraft],
-            ['Pre-bill', FileText, printPreBill],
-            ['Customer', UserRound, () => setCust(true)]
-          ] as const).map(([label, Icon, fn]) => (
+            ['Note', StickyNote, () => setNoteFor('order'), 'pos.note'],
+            ['Offer', BadgePercent, () => setOffer(true), 'pos.offer'],
+            ['Split', Split, () => setSplit(true), 'pos.split'],
+            ['Hold', PauseCircle, holdDraft, 'pos.hold'],
+            ['Pre-bill', FileText, printPreBill, 'pos.prebill'],
+            ['Customer', UserRound, () => setCust(true), 'pos.customer']
+          ] as const).filter((x) => showNow(x[3])).map(([label, Icon, fn]) => (
             <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing && label !== 'Customer'} onClick={fn} title={label} className={cn('flex h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ring-1 ring-ink-100 transition disabled:opacity-40', (label === 'Offer' && draft.discountPct) || (label === 'Customer' && (draft.phone || existing?.phone)) ? 'bg-saffron-50 text-saffron-600 ring-saffron-200' : 'text-ink-600 hover:bg-ink-50')}>
               <Icon size={15} />
               <span className="truncate">{label === 'Offer' && draft.discountPct ? `${draft.discountPct}% off` : label === 'Customer' && (draft.customer || existing?.customer) ? (draft.customer ?? existing?.customer)!.split(' ')[0] : label}</span>
@@ -497,16 +503,16 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-0.5 text-[11.5px] text-ink-500">
           <span>{t.count} items <AnimatedNumber value={t.subtotal} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></span>
           {t.discount > 0 && <span className="text-saffron-600">Disc <span className="font-semibold tabular">-{inr(t.discount, 2)}</span></span>}
-          <span>GST 5% <AnimatedNumber value={t.gst} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></span>
+          <span>GST <AnimatedNumber value={t.gst} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></span>
         </div>
-        <div className="mt-2 grid grid-cols-[auto_1fr] gap-2">
-          <Button tone="soft" disabled={!draft.lines.length} onClick={placeOrder} className="h-12 px-4">
+        <div className={cn('mt-2 grid gap-2', canKot && canPay ? 'grid-cols-[auto_1fr]' : 'grid-cols-1')}>
+          {canKot && <Button tone="soft" disabled={!draft.lines.length} onClick={placeOrder} className="h-12 px-4">
             <ChefHat size={17} /> KOT <kbd className="text-[10px] opacity-60">F9</kbd>
-          </Button>
-          <Button tone="primary" disabled={nothing} onClick={() => setPay(true)} className="h-12 justify-between px-4">
+          </Button>}
+          {canPay && <Button tone="primary" disabled={nothing} onClick={() => setPay(true)} className="h-12 justify-between px-4">
             <span className="flex items-center gap-2"><CreditCard size={17} /> Pay <kbd className="text-[10px] opacity-70">F10</kbd></span>
             <AnimatedNumber value={t.total} format={(n) => inr(Math.round(n))} className="text-lg font-extrabold" />
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -524,7 +530,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
       </Modal>
 
       <Modal open={cust} onClose={() => setCust(false)} title="Customer on this bill">
-        <CustomerForm name={draft.customer ?? existing?.customer ?? ''} phone={draft.phone ?? existing?.phone ?? ''} onSave={(n, p) => (usePos.getState().setCustomer(n, p), setCust(false))} />
+        <CustomerForm name={draft.customer ?? existing?.customer ?? ''} phone={draft.phone ?? existing?.phone ?? ''} buyer={draft.buyer ?? existing?.buyer} onSave={(n, p, b) => (usePos.getState().setCustomer(n, p), usePos.getState().setBuyer(b), setCust(false))} />
       </Modal>
 
       <Modal open={offer} onClose={() => setOffer(false)} title="Apply offer">
@@ -601,18 +607,36 @@ function CartCustomer({ name: n0, phone: p0 }: { name: string; phone: string }) 
   )
 }
 
-function CustomerForm({ name: n0, phone: p0, onSave }: { name: string; phone: string; onSave: (name: string, phone: string) => void }) {
+function CustomerForm({ name: n0, phone: p0, buyer: b0, onSave }: { name: string; phone: string; buyer?: { gstin: string; name: string }; onSave: (name: string, phone: string, buyer?: { gstin: string; name: string }) => void }) {
   const [name, setName] = useState(n0)
   const [phone, setPhone] = useState(p0)
-  const ok = !phone || /^[6-9]\d{9}$/.test(phone)
+  const [b2b, setB2b] = useState(!!b0)
+  const [gstin, setGstin] = useState(b0?.gstin ?? '')
+  const [legal, setLegal] = useState(b0?.name ?? '')
+  const gstOk = !b2b || (isGstin(gstin) && legal.trim().length > 1)
+  const ok = (!phone || /^[6-9]\d{9}$/.test(phone)) && gstOk
+  const own = useOps((s) => s.outlet.gstin)
+  const inter = b2b && isGstin(gstin) && stateOf(own) && stateOf(gstin) !== stateOf(own)
   return (
-    <form onSubmit={(e) => (e.preventDefault(), ok && onSave(name.trim(), phone))} className="space-y-3">
+    <form onSubmit={(e) => (e.preventDefault(), ok && onSave(name.trim(), phone, b2b ? { gstin: gstin.trim().toUpperCase(), name: legal.trim() } : undefined))} className="space-y-3">
       <p className="text-sm text-ink-500">With a mobile number the guest gets this bill on their phone and earns loyalty points and a stamp when it is paid.</p>
       <Field label="Mobile number"><input autoFocus inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(-10))} placeholder="98100 00000" className={inputCls} /></Field>
       <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Guest name" className={inputCls} /></Field>
-      {!ok && <p className="text-xs font-semibold text-rose-600">Enter a 10-digit Indian mobile number.</p>}
+      <label className="flex items-center justify-between gap-2 rounded-xl bg-ink-50 p-3 text-sm font-bold ring-1 ring-ink-100">
+        <span>Business bill (B2B)<span className="block text-[11px] font-medium text-ink-400">Prints the guest's GSTIN on the bill for their input tax credit.</span></span>
+        <input type="checkbox" checked={b2b} onChange={(e) => setB2b(e.target.checked)} className="size-5 accent-brand-500" />
+      </label>
+      {b2b && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Guest's GSTIN"><input value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 15))} placeholder="07ABCDE1234F1Z5" className={cn(inputCls, 'font-mono uppercase', gstin.length === 15 && !isGstin(gstin) && 'ring-rose-300')} /></Field>
+          <Field label="Legal / trade name"><input value={legal} onChange={(e) => setLegal(e.target.value)} placeholder="Company name" className={inputCls} /></Field>
+          {inter && <p className="text-xs font-semibold text-saffron-600 sm:col-span-2">Different state: this bill will carry IGST instead of CGST + SGST.</p>}
+        </div>
+      )}
+      {phone && !/^[6-9]\d{9}$/.test(phone) && <p className="text-xs font-semibold text-rose-600">Enter a 10-digit Indian mobile number.</p>}
+      {!gstOk && gstin.length === 15 && <p className="text-xs font-semibold text-rose-600">Check the GSTIN and enter the business name.</p>}
       <div className="flex gap-2">
-        {(n0 || p0) && <Button type="button" onClick={() => onSave('', '')}>Remove</Button>}
+        {(n0 || p0 || b0) && <Button type="button" onClick={() => onSave('', '', undefined)}>Remove</Button>}
         <Button tone="primary" type="submit" disabled={!ok} className="flex-1">Save</Button>
       </div>
     </form>
@@ -737,11 +761,11 @@ export default function Pos() {
               <button onClick={() => setDraft({ guests: draft.guests + 1 })} className="grid size-7 place-items-center rounded-lg hover:bg-ink-100"><Plus size={13} /></button>
             </div>
             <div className="ml-auto flex shrink-0 gap-2 xl:order-last xl:ml-0">
-              <Button tone="secondary" onClick={() => setHeldOpen(true)} className="relative">
+              <Show id="pos.held"><Button tone="secondary" onClick={() => setHeldOpen(true)} className="relative">
                 <PauseCircle size={16} /> <span className="hidden sm:inline">Held</span>
                 {held.length > 0 && <span className="grid size-5 place-items-center rounded-full bg-saffron-400 text-[10px] font-bold text-ink-900">{held.length}</span>}
-              </Button>
-              <Button tone="secondary" onClick={reorderLast} title="Re-order last bill"><RotateCcw size={16} /> <span className="hidden md:inline">Last bill</span></Button>
+              </Button></Show>
+              <Show id="pos.lastbill"><Button tone="secondary" onClick={reorderLast} title="Re-order last bill"><RotateCcw size={16} /> <span className="hidden md:inline">Last bill</span></Button></Show>
             </div>
           <div className="relative w-full xl:order-none xl:w-auto xl:min-w-56 xl:flex-1">
             <Search size={17} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-400" />

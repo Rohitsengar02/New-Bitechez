@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { appStorage, queueSync, chainHash, bridge, pendingSync } from '@/lib/platform'
 import { can, canSee, type Perm } from '@/lib/roles'
+import { taxCfg, rateOf } from '@/lib/taxRates'
 import {
   menu as seedMenu,
   tables as seedTables,
@@ -11,7 +12,6 @@ import {
   type Floor,
   outlets,
   staff,
-  GST_RATE,
   type MenuItem,
   type DiningTable,
   type TableStatus
@@ -74,6 +74,8 @@ export interface Line {
   veg: boolean
   note?: string
   sentQty: number
+  /** GST rate (%) saved on the line when the bill is paid. Before that the item's current rate applies. */
+  gst?: number
 }
 
 export interface Draft {
@@ -86,6 +88,7 @@ export interface Draft {
   discountPct: number
   customer?: string
   phone?: string
+  buyer?: { gstin: string; name: string }
   createdAt: number
 }
 
@@ -112,6 +115,8 @@ export interface Order {
   staff: string
   voids?: { name: string; qty: number; reason: string; by: string; at: number }[]
   cancelReason?: string
+  /** Business guest's GST details for a B2B tax invoice. */
+  buyer?: { gstin: string; name: string }
 }
 
 export interface AuditEntry {
@@ -176,11 +181,25 @@ export function lineTotal(l: Line) {
   return l.unitPrice * l.qty
 }
 
-export function totals(lines: Line[], discountPct = 0) {
+/** Splits a bill into GST rate slabs. The bill discount is shared across lines by value. */
+export function taxSlabs(lines: Line[], discountPct = 0) {
   const subtotal = lines.reduce((s, l) => s + lineTotal(l), 0)
   const discount = Math.round(subtotal * (discountPct / 100))
+  const keep = subtotal ? (subtotal - discount) / subtotal : 0
+  const slabs = new Map<number, { taxable: number; gst: number }>()
+  for (const l of lines) {
+    const r = rateOf(l)
+    const taxable = lineTotal(l) * keep
+    const e = slabs.get(r) ?? { taxable: 0, gst: 0 }
+    slabs.set(r, { taxable: e.taxable + taxable, gst: e.gst + (taxable * r) / 100 })
+  }
+  return { subtotal, discount, slabs: [...slabs].map(([rate, v]) => ({ rate, taxable: Math.round(v.taxable * 100) / 100, gst: Math.round(v.gst * 100) / 100 })).sort((a, b) => a.rate - b.rate) }
+}
+
+export function totals(lines: Line[], discountPct = 0) {
+  const { subtotal, discount, slabs } = taxSlabs(lines, discountPct)
   const taxable = subtotal - discount
-  const gst = Math.round(taxable * GST_RATE * 100) / 100
+  const gst = Math.round(slabs.reduce((a, x) => a + x.gst, 0) * 100) / 100
   const total = Math.round(taxable + gst)
   return { subtotal, discount, gst, total, count: lines.reduce((s, l) => s + l.qty, 0) }
 }
@@ -368,6 +387,8 @@ interface PosState {
   setDraft: (p: Partial<Draft>) => void
   /** Puts a guest's name and mobile on the current order, so the bill reaches them and earns points. */
   setCustomer: (name: string, phone: string) => void
+  /** GSTIN and legal name for a business (B2B) tax invoice. Empty removes it. */
+  setBuyer: (buyer?: { gstin: string; name: string }) => void
   clearDraft: () => void
   holdDraft: () => void
   resumeHeld: (id: string) => void
@@ -429,7 +450,8 @@ export const usePos = create<PosState>()(
   outletId: outlets[0].id,
   online: true,
   staffId: staff[0].id,
-  locked: false,
+  // Every app start opens on the staff lock screen (Staff › Access can turn this off).
+  locked: true,
   paletteOpen: false,
 
   menu: seedMenu,
@@ -568,6 +590,11 @@ export const usePos = create<PosState>()(
       }
       return { customers, draft: { ...s.draft, ...c }, orders: open ? s.orders.map((o) => (o.id === open.id ? { ...o, ...c } : o)) : s.orders }
     }),
+  setBuyer: (buyer) =>
+    set((s) => {
+      const open = s.draft.tableId ? s.orders.find((o) => o.status === 'open' && o.tableId === s.draft.tableId) : undefined
+      return { draft: { ...s.draft, buyer }, orders: open ? s.orders.map((o) => (o.id === open.id ? { ...o, buyer } : o)) : s.orders }
+    }),
   clearDraft: () => set((s) => ({ draft: emptyDraft(s.draft.channel) })),
   holdDraft: () => {
     const { draft } = get()
@@ -603,10 +630,10 @@ export const usePos = create<PosState>()(
         if (ex) merged[merged.indexOf(ex)] = { ...ex, qty: ex.qty + l.qty, sentQty: ex.sentQty + l.qty }
         else merged.push({ ...l, sentQty: l.qty })
       }
-      order = { ...order, lines: merged, guests: d.guests, customer: d.customer ?? order.customer, phone: d.phone ?? order.phone }
+      order = { ...order, lines: merged, guests: d.guests, customer: d.customer ?? order.customer, phone: d.phone ?? order.phone, buyer: d.buyer ?? order.buyer }
       orders = orders.map((o) => (o.id === order!.id ? order! : o))
     } else {
-      order = { id: newId('o'), no: nextNo++, channel: d.channel, tableId: d.tableId, guests: d.guests, lines: d.lines.map((l) => ({ ...l, sentQty: l.qty })), status: 'open', discountPct: d.discountPct, customer: d.customer, phone: d.phone, createdAt: Date.now(), staff: staff.find((x) => x.id === s.staffId)!.name }
+      order = { id: newId('o'), no: nextNo++, channel: d.channel, tableId: d.tableId, guests: d.guests, lines: d.lines.map((l) => ({ ...l, sentQty: l.qty })), status: 'open', discountPct: d.discountPct, customer: d.customer, phone: d.phone, buyer: d.buyer, createdAt: Date.now(), staff: staff.find((x) => x.id === s.staffId)!.name }
       orders = [...orders, order]
     }
     // split KOT per kitchen station
@@ -656,7 +683,7 @@ export const usePos = create<PosState>()(
     const billNo = `${s.terminalId}/${finYear()}/${String(s.billSeq).padStart(6, '0')}`
     set({
       billSeq: s.billSeq + 1,
-      orders: s.orders.map((x) => (x.id === orderId ? { ...x, status: 'paid', paidAt: Date.now(), payMode: mode, billNo, bill: (({ subtotal, discount, gst, total }) => ({ subtotal, discount, gst, total }))(totals(x.lines, x.discountPct)) } : x)),
+      orders: s.orders.map((x) => (x.id === orderId ? { ...x, lines: x.lines.map((l) => ({ ...l, gst: rateOf(l) })), status: 'paid', paidAt: Date.now(), payMode: mode, billNo, bill: (({ subtotal, discount, gst, total }) => ({ subtotal, discount, gst, total }))(totals(x.lines, x.discountPct)) } : x)),
       tables: o.tableId ? s.tables.map((t) => (t.id === o.tableId ? { ...t, status: 'cleaning' } : t)) : s.tables,
       kots: s.kots.map((k) => (k.orderId === orderId && k.status === 'ready' ? { ...k, status: 'served' } : k)),
       draft: s.draft.tableId === o.tableId ? emptyDraft(s.draft.channel) : s.draft
@@ -960,7 +987,15 @@ export const usePos = create<PosState>()(
 )
 
 liveCats = usePos.getState().categories
-usePos.subscribe((s) => (liveCats = s.categories))
+const syncTaxItems = (menu: MenuItem[]) => {
+  taxCfg.items.clear()
+  for (const m of menu) if (m.gstRate !== undefined || m.hsn) taxCfg.items.set(m.id, { rate: m.gstRate, hsn: m.hsn })
+}
+syncTaxItems(usePos.getState().menu)
+usePos.subscribe((s, p) => {
+  liveCats = s.categories
+  if (s.menu !== p.menu) syncTaxItems(s.menu)
+})
 
 // ---------- selectors ----------
 

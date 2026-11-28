@@ -2,7 +2,8 @@ import { Activity, Suspense, lazy, useEffect, useState, type ComponentType } fro
 import { useDirectory } from '@/store/directory'
 import { usePos, type ScreenId } from '@/store/pos'
 import { nav } from '@/components/nav'
-import { Header, NavTabs, BottomBar, CommandPalette, Toasts, PinLock } from '@/components/Shell'
+import { Header, NavTabs, BottomBar, CommandPalette, Toasts } from '@/components/Shell'
+import { PinLock, useLockGuards } from '@/components/PinLock'
 import Dashboard from '@/screens/Dashboard'
 import Pos from '@/screens/Pos'
 const Tables = lazy(() => import('@/screens/Tables'))
@@ -92,6 +93,7 @@ export default function App() {
   }, [screen])
 
   useEffect(() => usePos.getState().refreshSync(), [])
+  useLockGuards()
 
   // Signed-in restaurant: sync with the cloud. Live demo: the sample restaurant.
   useEffect(() => {

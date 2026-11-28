@@ -481,6 +481,10 @@ export interface ReceiptBill {
   qr?: string
   /** Printed in a box at the top, for copies, cancelled and refunded bills. */
   mark?: string
+  /** Tax lines (CGST/SGST per rate, or IGST). Without them one GST line at the outlet rate is printed. */
+  taxes?: { label: string; amount: number; rate: number }[]
+  /** Business guest on a B2B tax invoice. */
+  buyer?: { gstin: string; name: string }
 }
 export interface ReceiptKot { no: number | string; station: string; /** Several stations on one ticket: items listed under each station. */ groups?: { station: string; items: ReceiptKot['items'] }[]; label: string; channel: string; at: number; items: { name: string; qty: number; note?: string; price?: number }[]; note?: string; reprint?: boolean }
 
@@ -524,6 +528,10 @@ export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, fu
     d.pair(date, time)
   }
   if (t.customer && (b.customer || b.phone)) d.pair(s === 'minimal' ? 'Guest' : 'Customer', [b.customer, b.phone].filter(Boolean).join(' '))
+  if (b.buyer) {
+    d.pair('Buyer', b.buyer.name)
+    d.pair('Buyer GSTIN', b.buyer.gstin)
+  }
   if (t.staff && b.staff && s !== 'minimal') d.pair(s === 'compact' ? 'By' : 'Served by', b.staff)
   d.rule(s === 'modern' ? '.' : '-')
 
@@ -550,11 +558,14 @@ export function billDoc(b: ReceiptBill, o: ReceiptOutlet, t: ReceiptTemplate, fu
   d.pair(s === 'minimal' ? 'Subtotal' : `Subtotal (${items} item${items === 1 ? '' : 's'})`, money(b.subtotal))
   if (b.discount > 0) d.pair(b.discountLabel || 'Discount', '-' + money(b.discount))
   if (b.gst > 0) {
-    const rate = o.gstRate ?? 5
-    if (t.taxBreakup && s !== 'minimal') {
+    const rates = [...new Set((b.taxes ?? []).map((x) => x.rate))]
+    const rate = rates.length === 1 ? rates[0] : o.gstRate ?? 5
+    // A B2B bill (or one with several GST rates) always shows the full breakup.
+    if (b.taxes?.length && (b.buyer || rates.length > 1 || (t.taxBreakup && s !== 'minimal'))) for (const x of b.taxes) d.pair(x.label, money(x.amount))
+    else if (t.taxBreakup && s !== 'minimal') {
       d.pair(`CGST @${rate / 2}%`, money(b.gst / 2))
       d.pair(`SGST @${rate / 2}%`, money(b.gst / 2))
-    } else d.pair(`GST @${rate}%`, money(b.gst))
+    } else d.pair(rates.length > 1 ? 'GST' : `GST @${rate}%`, money(b.gst))
   }
   d.rule(s === 'minimal' ? '-' : '=')
   if (s === 'modern') d.center(`TOTAL  Rs ${money(b.total)}`, { bold: true, w: 2, h: 2 })
@@ -600,7 +611,10 @@ export function refundDoc(b: ReceiptBill & { reason?: string; refundAt?: number 
   }
   d.rule()
   if (b.discount > 0) d.pair(b.discountLabel || 'Discount', '-' + money(b.discount))
-  if (b.gst > 0) d.pair(`GST @${o.gstRate ?? 5}%`, money(b.gst))
+  if (b.gst > 0) {
+    if (b.taxes?.length) for (const x of b.taxes) d.pair(x.label, money(x.amount))
+    else d.pair(`GST @${o.gstRate ?? 5}%`, money(b.gst))
+  }
   d.rule('=')
   d.pair('REFUNDED', `Rs ${money(b.total)}`, { bold: true, h: 2 })
   if (b.payMode) d.pair('Paid by', b.payMode)

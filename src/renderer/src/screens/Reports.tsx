@@ -5,9 +5,11 @@ import { BarChart3, UtensilsCrossed, Receipt, Percent, Users, Building2, Downloa
 import { usePos, totals, type Order } from '@/store/pos'
 import { outlets } from '@/data/seed'
 import { Page, Segmented, StatCard, Badge, Button, SectionTitle, Avatar, Empty } from '@/components/ui'
-import { inr, compactInr, clock, cn } from '@/lib/format'
+import { inr, compactInr, cn } from '@/lib/format'
 import { useTab } from '@/lib/useTab'
 import { useAccount } from '@/store/account'
+import { GstReport } from '@/components/reports/GstReport'
+import { useShow } from '@/lib/access'
 
 type Tab = 'sales' | 'items' | 'gst' | 'discounts' | 'staff' | 'outlets'
 type Range = 'today' | 'yesterday' | 'all'
@@ -30,6 +32,8 @@ export default function Reports() {
   const { orders, menu, audit, outletId } = usePos()
   const categories = usePos((s) => s.categories)
   const demo = useAccount((s) => s.demo)
+  const gstOk = useShow('reports.gst')
+  const exportOk = useShow('reports.export')
 
   const paid = useMemo(() => {
     const t0 = new Date().setHours(0, 0, 0, 0)
@@ -66,14 +70,14 @@ export default function Reports() {
     <Page toolbar={<Segmented id="rep-tab" value={tab} onChange={setTab} options={[
         { value: 'sales', label: <><BarChart3 size={14} /> Sales</> },
         { value: 'items', label: <><UtensilsCrossed size={14} /> Items</> },
-        { value: 'gst', label: <><Receipt size={14} /> GST</> },
+        ...(gstOk ? [{ value: 'gst' as Tab, label: <><Receipt size={14} /> GST</> }] : []),
         { value: 'discounts', label: <><Percent size={14} /> Discounts & voids</> },
         { value: 'staff', label: <><Users size={14} /> Staff</> },
         { value: 'outlets', label: <><Building2 size={14} /> Outlets</> }
       ]} />}
       title="Reports"
       subtitle="Calculated on this terminal from the local database, so they work offline. Export any table to CSV for your accountant."
-      actions={<Segmented id="rep-range" value={range} onChange={setRange} options={[{ value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: 'all', label: 'All' }]} />}
+      actions={tab === 'gst' ? undefined : <Segmented id="rep-range" value={range} onChange={setRange} options={[{ value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: 'all', label: 'All' }]} />}
     >
       <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard index={0} label="Net sales" value={gross} format={(n) => inr(Math.round(n))} icon={<IndianRupee size={20} />} />
@@ -87,7 +91,7 @@ export default function Reports() {
           {tab === 'sales' && (
             <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
               <div className="card p-4">
-                <SectionTitle icon={<BarChart3 size={18} />} right={<Button size="sm" onClick={() => csv('sales-by-hour', [['Hour', 'Sales'], ...hourly.map((h) => [h.h, h.v])])}><Download size={13} /> CSV</Button>}>Sales by hour</SectionTitle>
+                <SectionTitle icon={<BarChart3 size={18} />} right={exportOk && <Button size="sm" onClick={() => csv('sales-by-hour', [['Hour', 'Sales'], ...hourly.map((h) => [h.h, h.v])])}><Download size={13} /> CSV</Button>}>Sales by hour</SectionTitle>
                 <div className="h-64"><ResponsiveContainer><BarChart data={hourly} margin={{ left: -16, top: 8 }}><CartesianGrid vertical={false} stroke="#e9edeb" strokeDasharray="4 4" /><XAxis dataKey="h" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} /><YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#8a9893' }} tickFormatter={compactInr} /><Tooltip content={<Tip />} cursor={{ fill: '#f4f6f5' }} /><Bar dataKey="v" radius={[6, 6, 6, 6]} animationDuration={700}>{hourly.map((h, i) => <Cell key={i} fill={h.v === Math.max(...hourly.map((x) => x.v)) ? '#059652' : '#6ce6a5'} />)}</Bar></BarChart></ResponsiveContainer></div>
               </div>
               <div className="space-y-4">
@@ -106,7 +110,7 @@ export default function Reports() {
           {tab === 'items' && (
             <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
               <div className="card overflow-hidden">
-                <div className="flex items-center justify-between p-4 pb-2"><SectionTitle>Items sold</SectionTitle><Button size="sm" onClick={() => csv('items', [['Item', 'Qty', 'Revenue'], ...items.map((x) => [x.item.name, x.qty, x.rev])])}><Download size={13} /> CSV</Button></div>
+                <div className="flex items-center justify-between p-4 pb-2"><SectionTitle>Items sold</SectionTitle>{exportOk && <Button size="sm" onClick={() => csv('items', [['Item', 'Qty', 'Revenue'], ...items.map((x) => [x.item.name, x.qty, x.rev])])}><Download size={13} /> CSV</Button>}</div>
                 {items.map((x, i) => (
                   <div key={x.item.id} className="flex items-center gap-3 border-t border-ink-50 px-4 py-2.5 text-[13px]">
                     <span className="w-5 text-xs font-bold text-ink-300">{i + 1}</span><span className="text-lg">{x.item.emoji}</span>
@@ -127,22 +131,7 @@ export default function Reports() {
             </div>
           )}
 
-          {tab === 'gst' && (
-            <div className="card overflow-hidden">
-              <div className="flex items-center justify-between p-4 pb-2"><SectionTitle icon={<Receipt size={18} />}>GSTR-1 ready summary (B2C, 5%)</SectionTitle><Button size="sm" onClick={() => csv('gst', [['Bill', 'Date', 'Taxable', 'CGST', 'SGST', 'Total'], ...paid.map((o) => { const t = totals(o.lines, o.discountPct); return [o.billNo ?? '', new Date(o.paidAt!).toLocaleDateString('en-IN'), t.subtotal - t.discount, (t.gst / 2).toFixed(2), (t.gst / 2).toFixed(2), t.total] })])}><Download size={13} /> Export bills</Button></div>
-              <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
-                {[['Taxable value', gross - tax], ['CGST 2.5%', tax / 2], ['SGST 2.5%', tax / 2], ['Invoice value', gross]].map(([l, v]) => (
-                  <div key={l as string} className="rounded-2xl bg-ink-50 p-3"><div className="text-xs text-ink-400">{l}</div><div className="text-lg font-extrabold tabular">{inr(Math.round(v as number))}</div></div>
-                ))}
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-[13px]"><thead className="text-[11px] font-bold tracking-wide text-ink-400 uppercase"><tr>{['Bill', 'Time', 'Taxable', 'CGST', 'SGST', 'Total'].map((h) => <th key={h} className="px-4 py-2 text-left">{h}</th>)}</tr></thead>
-                  <tbody>{paid.slice(-40).reverse().map((o) => { const t = totals(o.lines, o.discountPct); return <tr key={o.id} className="border-t border-ink-50"><td className="px-4 py-2 font-semibold">{o.billNo}</td><td className="px-4 py-2 text-ink-500">{clock(o.paidAt!)}</td><td className="px-4 py-2 tabular">{inr(t.subtotal - t.discount, 2)}</td><td className="px-4 py-2 tabular">{inr(t.gst / 2, 2)}</td><td className="px-4 py-2 tabular">{inr(t.gst / 2, 2)}</td><td className="px-4 py-2 font-bold tabular">{inr(t.total)}</td></tr> })}</tbody>
-                </table>
-              </div>
-              <p className="p-4 text-xs text-ink-400">B2B bills that need an e-invoice IRN are queued until the terminal is online, then registered with the GST portal.</p>
-            </div>
-          )}
+          {tab === 'gst' && gstOk && <GstReport />}
 
           {tab === 'discounts' && (
             <div className="grid gap-4 xl:grid-cols-3">

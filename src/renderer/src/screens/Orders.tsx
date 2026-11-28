@@ -5,6 +5,7 @@ import {
   Armchair, User, Phone, MapPin, StickyNote, CreditCard, Copy, Trash2, CalendarDays, ArrowRight, Undo2
 } from 'lucide-react'
 import { usePos, totals, type Channel, type Order, type PayMode, type Kot } from '@/store/pos'
+import { Show } from '@/lib/access'
 import { Page, Segmented, Badge, Button, Toggle, StatCard, Empty, Modal, softSpring, inputCls } from '@/components/ui'
 import { inr, ago, clock, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
@@ -378,7 +379,7 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
               {isOnline ? (
                 <Button tone="primary" className="col-span-2" onClick={() => (settleOrder(o.id, 'UPI'), toast({ title: `${titleOf(o)} completed`, tone: 'success' }))}><CheckCircle2 size={16} /> Complete order</Button>
               ) : (
-                <Button tone="primary" className="col-span-2" onClick={() => onPay(o.id)}><CreditCard size={16} /> Settle & pay {inr(Math.round(bill.total))}</Button>
+                <Show id="orders.pay"><Button tone="primary" className="col-span-2" onClick={() => onPay(o.id)}><CreditCard size={16} /> Settle & pay {inr(Math.round(bill.total))}</Button></Show>
               )}
               {o.tableId ? (
                 <Button onClick={() => (openTable(o.tableId!), go('pos'), onClose())}><Plus size={15} /> Add items</Button>
@@ -389,16 +390,16 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">
-            {o.status !== 'open' && <Button onClick={reprintBill}><Printer size={15} /> {o.status === 'paid' ? 'Reprint bill' : o.paidAt ? 'Refund slip' : 'Print'}</Button>}
-            <Button onClick={reprintKots} disabled={!ks.length}><ChefHat size={15} /> Reprint KOT</Button>
+            <Show id="orders.reprint">{o.status !== 'open' && <Button onClick={reprintBill}><Printer size={15} /> {o.status === 'paid' ? 'Reprint bill' : o.paidAt ? 'Refund slip' : 'Print'}</Button>}</Show>
+            <Show id="orders.reprintKot"><Button onClick={reprintKots} disabled={!ks.length}><ChefHat size={15} /> Reprint KOT</Button></Show>
             {waTo.length === 10 ? (
-              <Button onClick={() => window.open(`https://wa.me/91${waTo}?text=${encodeURIComponent(billText)}`, '_blank')}><MessageCircle size={15} /> WhatsApp</Button>
+              <Show id="orders.share"><Button onClick={() => window.open(`https://wa.me/91${waTo}?text=${encodeURIComponent(billText)}`, '_blank')}><MessageCircle size={15} /> WhatsApp</Button></Show>
             ) : (
-              <Button onClick={() => (navigator.clipboard?.writeText(billText), toast({ title: 'Bill copied', tone: 'success' }))}><Copy size={15} /> Copy bill</Button>
+              <Show id="orders.share"><Button onClick={() => (navigator.clipboard?.writeText(billText), toast({ title: 'Bill copied', tone: 'success' }))}><Copy size={15} /> Copy bill</Button></Show>
             )}
             {o.phone && waTo.length === 10 && <Button onClick={() => window.open(`tel:${o.phone}`)}><Phone size={15} /> Call</Button>}
-            {o.status === 'paid' && <Button tone="danger" onClick={() => (setReason(''), setVoidT('refund'))}><Undo2 size={15} /> Refund</Button>}
-            {o.status === 'open' && <Button tone="danger" className={cn(!(o.phone && waTo.length === 10) && 'col-span-2')} onClick={() => (setReason(''), setVoidT('order'))}><Ban size={15} /> Cancel order</Button>}
+            <Show id="orders.refund">{o.status === 'paid' && <Button tone="danger" onClick={() => (setReason(''), setVoidT('refund'))}><Undo2 size={15} /> Refund</Button>}</Show>
+            <Show id="orders.cancel">{o.status === 'open' && <Button tone="danger" className={cn(!(o.phone && waTo.length === 10) && 'col-span-2')} onClick={() => (setReason(''), setVoidT('order'))}><Ban size={15} /> Cancel order</Button>}</Show>
           </div>
         </div>
       </div>
@@ -449,7 +450,7 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
             if (!o || !voidT) return
             const v = voidT
             setVoidT(null)
-            const by = await requestApproval(v === 'order' || v === 'refund' ? 'cancel' : 'void', v === 'refund' ? `Refund bill ${o.billNo ?? titleOf(o)} (${inr(Math.round(totalOf(o)))}) · ${reason}` : v === 'order' ? `Cancel ${titleOf(o)} order (${inr(Math.round(totalOf(o)))}) · ${reason}` : `Void ${v.qty}× ${v.name} on ${titleOf(o)} · ${reason}`)
+            const by = await requestApproval(v === 'refund' ? 'refund' : v === 'order' ? 'cancel' : 'void', v === 'refund' ? `Refund bill ${o.billNo ?? titleOf(o)} (${inr(Math.round(totalOf(o)))}) · ${reason}` : v === 'order' ? `Cancel ${titleOf(o)} order (${inr(Math.round(totalOf(o)))}) · ${reason}` : `Void ${v.qty}× ${v.name} on ${titleOf(o)} · ${reason}`)
             if (!by) return
             if (v === 'refund') {
               // The refund is saved first; the refund slip is a separate print job that may fail and be retried.

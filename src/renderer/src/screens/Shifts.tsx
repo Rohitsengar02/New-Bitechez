@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Show } from '@/lib/access'
 import { motion } from 'motion/react'
 import { Clock4, PlayCircle, StopCircle, Users, ArrowDownCircle, ArrowUpCircle, FileBarChart, Wallet, History, Lock } from 'lucide-react'
 import { usePos } from '@/store/pos'
@@ -30,8 +31,8 @@ export default function Shifts() {
       subtitle="Open and close shifts, record cash in and out, and run the day-close Z-report."
       actions={
         <>
-          <Button onClick={() => toast({ title: 'Z-report generated', body: 'Sent to the owner on WhatsApp', tone: 'success' })}><FileBarChart size={16} /> Day close</Button>
-          <Button tone="primary" onClick={() => setOpenModal(true)}><PlayCircle size={16} /> Open shift</Button>
+          <Show id="shifts.dayclose"><Button onClick={() => toast({ title: 'Z-report generated', body: 'Sent to the owner on WhatsApp', tone: 'success' })}><FileBarChart size={16} /> Day close</Button></Show>
+          <Show id="shifts.open"><Button tone="primary" onClick={() => setOpenModal(true)}><PlayCircle size={16} /> Open shift</Button></Show>
         </>
       }
     >
@@ -77,8 +78,8 @@ export default function Shifts() {
                   <div className="rounded-xl bg-ink-50 p-2.5"><div className="text-[11px] text-ink-400">Drawer</div><AnimatedNumber value={expected} format={(n) => inr(Math.round(n))} className="font-extrabold" /></div>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Button size="sm" onClick={() => setCashModal('in')}><ArrowDownCircle size={14} className="text-brand-600" /> Cash in</Button>
-                  <Button size="sm" onClick={() => setCashModal('out')}><ArrowUpCircle size={14} className="text-rose-500" /> Cash out</Button>
+                  <Show id="shifts.cash"><Button size="sm" onClick={() => setCashModal('in')}><ArrowDownCircle size={14} className="text-brand-600" /> Cash in</Button></Show>
+                  <Show id="shifts.cash"><Button size="sm" onClick={() => setCashModal('out')}><ArrowUpCircle size={14} className="text-rose-500" /> Cash out</Button></Show>
                   <Button size="sm" onClick={() => toast({ title: 'Shift report ready', body: `${cur.staff} · ${cur.orders} orders`, tone: 'info' })}><FileBarChart size={14} /> Report</Button>
                   <Button size="sm" tone="dark" onClick={() => setCloseModal(true)}><StopCircle size={14} /> Close</Button>
                 </div>
