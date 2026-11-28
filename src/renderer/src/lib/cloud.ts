@@ -27,8 +27,8 @@ const SPECS: Spec[] = [
   {
     name: 'ops',
     store: useOps as unknown as Store,
-    lists: [{ key: 'rawMaterials' }, { key: 'moves' }, { key: 'suppliers' }, { key: 'pos' }, { key: 'attendance' }, { key: 'drawer' }, { key: 'integrations' }, { key: 'automations' }, { key: 'messages' }, { key: 'campaigns' }, { key: 'giftCards' }, { key: 'coupons' }],
-    singles: [{ coll: 'outlet', keys: ['outlet'] }, { coll: 'prefs', keys: ['prefs'] }, { coll: 'recipes', keys: ['recipes'] }, { coll: 'meta', keys: ['nextPo'], max: ['nextPo'] }]
+    lists: [{ key: 'rawMaterials' }, { key: 'moves' }, { key: 'suppliers' }, { key: 'pos' }, { key: 'attendance' }, { key: 'dayMarks' }, { key: 'ledger' }, { key: 'payslips' }, { key: 'holidays' }, { key: 'drawer' }, { key: 'integrations' }, { key: 'automations' }, { key: 'messages' }, { key: 'campaigns' }, { key: 'giftCards' }, { key: 'coupons' }],
+    singles: [{ coll: 'outlet', keys: ['outlet'] }, { coll: 'prefs', keys: ['prefs'] }, { coll: 'hr', keys: ['hrPolicy'] }, { coll: 'recipes', keys: ['recipes'] }, { coll: 'meta', keys: ['nextPo'], max: ['nextPo'] }]
   },
   { name: 'dir', store: useDirectory as unknown as Store, lists: [{ key: 'staff' }], singles: [] }
 ]

@@ -4,7 +4,7 @@ import { q, one } from '../db.js'
 import { allow } from '../redis.js'
 import { parse, bad, forbidden, notFound, tooMany, unauthorized } from '../lib/http.js'
 import { requireUser } from '../lib/auth.js'
-import { assertRestaurantActive, restaurantGate, accessState, audit } from '../lib/platform.js'
+import { assertRestaurantActive, restaurantGate, accessState, audit, requireModule } from '../lib/platform.js'
 import { normMobile } from '../lib/security.js'
 import { encrypt, mask, pickGateway, gatewayById, testKeys, createCheckout, settleBill, cashfreeWebhookOk, razorpaySignatureOk, type Provider } from '../lib/gateways.js'
 
@@ -50,6 +50,7 @@ export default async function payRoutes(app: FastifyInstance) {
 
   app.put('/api/pay/gateways/:provider', async (req) => {
     const user = await requireUser(req)
+    await requireModule(user.restaurantId, 'payments')
     if (user.role !== 'owner') throw forbidden('Only the owner can connect payment accounts')
     const { provider } = parse(ProviderP, req.params)
     const b = parse(

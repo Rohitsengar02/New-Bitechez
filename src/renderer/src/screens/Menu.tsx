@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown, Images, Upload } from 'lucide-react'
 import { usePos, newId, sortedCategories } from '@/store/pos'
+import { Show } from '@/lib/access'
+import { GST_RATES } from '@/lib/taxRates'
+import { useOps } from '@/store/ops'
 import type { MenuItem, CategoryId, Category, Station } from '@/data/seed'
 import { Page, StatCard, Badge, Button, Toggle, VegDot, Drawer, Field, inputCls, Segmented, Modal, Empty } from '@/components/ui'
 import { ItemPhoto } from '@/components/ItemPhoto'
@@ -85,6 +88,7 @@ function CategoryModal({ cat, onClose, onSaved }: { cat: Category | 'new' | null
 // ------------------------------------------------------------------ item editor
 
 function Editor({ item, onClose, onImport }: { item: MenuItem; onClose: () => void; onImport?: () => void }) {
+  const defaultGst = useOps((s) => s.outlet.gstRate)
   const { updateItem, addMenuItem, removeMenuItem, menu, toast } = usePos()
   const categories = sortedCategories(usePos((s) => s.categories))
   const [d, setD] = useState(item)
@@ -199,6 +203,13 @@ function Editor({ item, onClose, onImport }: { item: MenuItem; onClose: () => vo
               {tags.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </Field>
+          <Field label="GST rate" hint={d.gstRate === undefined ? `Outlet default (${defaultGst}%)` : undefined}>
+            <select className={inputCls} value={d.gstRate ?? ''} onChange={(e) => setD({ ...d, gstRate: e.target.value === '' ? undefined : Number(e.target.value) })}>
+              <option value="">Outlet default</option>
+              {GST_RATES.map((r) => <option key={r} value={r}>{r === 0 ? '0% (nil / exempt)' : `${r}%`}</option>)}
+            </select>
+          </Field>
+          <Field label="HSN / SAC" hint="Blank = 996331 restaurant service"><input className={cn(inputCls, 'font-mono')} inputMode="numeric" value={d.hsn ?? ''} onChange={(e) => setD({ ...d, hsn: e.target.value.replace(/\D/g, '').slice(0, 8) || undefined })} placeholder="996331" /></Field>
         </div>
         <div>
           <span className="mb-1 block text-xs font-semibold text-ink-500">Type</span>
@@ -344,9 +355,9 @@ export default function MenuScreen() {
           toolbar={<div className="relative w-full sm:w-80"><Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items or codes" className={cn(inputCls, 'pl-9')} /></div>}
           actions={
             <>
-              <Button aria-label="Import menu" onClick={() => setImporting(true)}><Upload size={16} /> <span className="hidden sm:inline">Import</span></Button>
-              <Button onClick={() => setEditCat('new')}><FolderPlus size={16} /> <span className="hidden sm:inline">Add category</span></Button>
-              <Button tone="primary" onClick={() => (categories.length ? setEdit(blank()) : setEditCat('new'))}><Plus size={16} /> Add item</Button>
+              <Show id="menu.import"><Button aria-label="Import menu" onClick={() => setImporting(true)}><Upload size={16} /> <span className="hidden sm:inline">Import</span></Button></Show>
+              <Show id="menu.add"><Button onClick={() => setEditCat('new')}><FolderPlus size={16} /> <span className="hidden sm:inline">Add category</span></Button></Show>
+              <Show id="menu.add"><Button tone="primary" onClick={() => (categories.length ? setEdit(blank()) : setEditCat('new'))}><Plus size={16} /> Add item</Button></Show>
             </>
           }
         >

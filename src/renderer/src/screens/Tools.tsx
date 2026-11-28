@@ -8,6 +8,7 @@ import { usePos, type ScreenId } from '@/store/pos'
 import { Page, Badge, Button, Modal, inputCls } from '@/components/ui'
 import { useOps } from '@/store/ops'
 import { cn } from '@/lib/format'
+import { screenAllowed, useModulesVersion } from '@/lib/modules'
 
 interface Tool {
   id: string
@@ -112,7 +113,9 @@ export default function Tools() {
   const [open, setOpen] = useState<Tool | null>(null)
   const ints = useOps((s) => s.integrations)
   const all = groups.flatMap((g) => g.tools.map((t) => ({ ...t, color: g.color })))
-  const match = (t: Tool) => !q || (t.name + t.desc).toLowerCase().includes(q.toLowerCase())
+  useModulesVersion()
+  // Tools for features outside the restaurant's plan are not listed.
+  const match = (t: Tool) => (!t.screen || screenAllowed(t.screen)) && (!q || (t.name + t.desc).toLowerCase().includes(q.toLowerCase()))
   const pinned = all.filter((t) => pins.includes(t.id) && match(t))
 
   const tile = (t: Tool & { color: string }, i: number) => (
@@ -146,7 +149,7 @@ export default function Tools() {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tools…" className={cn(inputCls, 'h-11 pl-10 shadow-(--shadow-card)')} />
       </div>
 
-      {!q && (
+      {!q && screenAllowed('supplies') && (
         <motion.button initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} whileHover={{ y: -2 }} whileTap={{ scale: 0.99 }} onClick={() => go('supplies')} className="relative mb-5 flex w-full items-center gap-4 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 to-brand-900 p-5 text-left text-white shadow-(--shadow-lift)">
           <span className="pointer-events-none absolute -top-10 -right-6 size-44 rounded-full bg-white/10" />
           <span className="pointer-events-none absolute -bottom-16 right-24 size-36 rounded-full bg-saffron-400/20 blur-xl" />

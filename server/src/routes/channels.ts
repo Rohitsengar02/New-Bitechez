@@ -9,6 +9,7 @@ import { normMobile, safeEqual } from '../lib/security.js'
 import { encrypt, decrypt, mask } from '../lib/gateways.js'
 import { config } from '../config.js'
 import { siteOrderChanged } from './sites.js'
+import { requireModule } from '../lib/platform.js'
 
 // Online ordering platforms. Swiggy and Zomato do not offer an open API: orders reach a POS through their
 // partner integration or through a middleware such as UrbanPiper. Either way they POST each order to this
@@ -141,6 +142,7 @@ export default async function channelRoutes(app: FastifyInstance) {
 
   app.put('/api/me/channels/:platform', async (req) => {
     const user = await requireUser(req)
+    await requireModule(user.restaurantId, 'online')
     if (user.role !== 'owner' && user.role !== 'manager') throw forbidden()
     const { platform } = parse(z.object({ platform: Platform }), req.params)
     const b = parse(

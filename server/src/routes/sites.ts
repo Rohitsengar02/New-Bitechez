@@ -5,7 +5,7 @@ import { q, one, tx } from '../db.js'
 import { allow, bust } from '../redis.js'
 import { parse, bad, forbidden, notFound, conflict, tooMany } from '../lib/http.js'
 import { requireUser, requireAdmin } from '../lib/auth.js'
-import { audit, restaurantGate, accessState } from '../lib/platform.js'
+import { audit, restaurantGate, accessState, requireModule } from '../lib/platform.js'
 import { normMobile, safeEqual } from '../lib/security.js'
 import { pickGateway, createCheckout, settleBill, mask } from '../lib/gateways.js'
 import {
@@ -185,6 +185,7 @@ export default async function siteRoutes(app: FastifyInstance) {
 
   app.put('/api/me/site', async (req) => {
     const user = await ownerOrManager(req)
+    await requireModule(user.restaurantId, 'website')
     const b = parse(z.object({ config: SiteConfig, published: z.boolean().optional(), outletId: z.string().uuid().nullable().optional() }), req.body)
     const s = await ensureSite(user.restaurantId)
     if (b.outletId && !(await one('SELECT 1 FROM outlets WHERE id = $1 AND restaurant_id = $2', [b.outletId, user.restaurantId]))) throw notFound('Outlet not found')
@@ -210,6 +211,7 @@ export default async function siteRoutes(app: FastifyInstance) {
 
   app.put('/api/me/site/slug', async (req) => {
     const user = await requireUser(req)
+    await requireModule(user.restaurantId, 'website')
     if (user.role !== 'owner') throw forbidden('Only the owner can change the website address')
     const { slug } = parse(z.object({ slug: SlugZ }), req.body)
     await ensureSite(user.restaurantId)
@@ -226,6 +228,7 @@ export default async function siteRoutes(app: FastifyInstance) {
 
   app.post('/api/me/site/domains', async (req) => {
     const user = await requireUser(req)
+    await requireModule(user.restaurantId, 'website')
     if (user.role !== 'owner') throw forbidden('Only the owner can connect a domain')
     const b = parse(z.object({ domain: z.string().min(3).max(300) }), req.body)
     if (!(await customDomainAllowed(user.restaurantId))) throw forbidden('Your plan does not include a custom domain. Upgrade in More tools › Subscription.', 'plan')

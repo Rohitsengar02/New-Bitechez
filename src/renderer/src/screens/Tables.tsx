@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Armchair, Users, Clock, Plus, Pencil, LayoutGrid, Check, ArrowRightLeft, Merge, Sparkles, CalendarCheck, CreditCard, QrCode, X, CircleDot, Ban, Printer, Trash2 } from 'lucide-react'
 import { usePos, totals, tableState, floorNames } from '@/store/pos'
+import { Show, showNow } from '@/lib/access'
 import { TableEditor, FloorEditor } from './TablesManage'
 import type { DiningTable, Floor } from '@/data/seed'
 import { type TableStatus } from '@/data/seed'
@@ -100,11 +101,11 @@ export default function Tables() {
         {selected.order ? (
           <>
             <Button tone="soft" onClick={() => openTable(selected.id)}><Plus size={16} /> Add items</Button>
-            <Button tone="primary" onClick={() => setSettle(true)}><CreditCard size={16} /> Settle bill</Button>
-            <Button onClick={() => setMoveMode('move')}><ArrowRightLeft size={16} /> Move</Button>
-            <Button onClick={() => setMoveMode('merge')}><Merge size={16} /> Merge</Button>
-            <Button onClick={() => print({ kind: 'bill', orderId: selected.order!.id, order: selected.order! })}><Printer size={16} /> Pre-bill</Button>
-            <Button tone="danger" onClick={() => (setReason(''), setVoidT('order'))}><Trash2 size={16} /> Cancel</Button>
+            <Show id="tables.settle"><Button tone="primary" onClick={() => setSettle(true)}><CreditCard size={16} /> Settle bill</Button></Show>
+            <Show id="tables.move"><Button onClick={() => setMoveMode('move')}><ArrowRightLeft size={16} /> Move</Button></Show>
+            <Show id="tables.merge"><Button onClick={() => setMoveMode('merge')}><Merge size={16} /> Merge</Button></Show>
+            <Show id="tables.prebill"><Button onClick={() => print({ kind: 'bill', orderId: selected.order!.id, order: selected.order! })}><Printer size={16} /> Pre-bill</Button></Show>
+            <Show id="tables.cancel"><Button tone="danger" onClick={() => (setReason(''), setVoidT('order'))}><Trash2 size={16} /> Cancel</Button></Show>
           </>
         ) : selected.status === 'cleaning' ? (
           <Button tone="primary" className="col-span-2" onClick={() => setTableStatus(selected.id, 'available')}><Sparkles size={16} /> Mark as ready</Button>
@@ -116,7 +117,7 @@ export default function Tables() {
         ) : (
           <>
             <Button tone="primary" onClick={() => openTable(selected.id)}><Plus size={16} /> New order</Button>
-            <Button onClick={() => setTableStatus(selected.id, 'reserved')}><CalendarCheck size={16} /> Reserve</Button>
+            <Show id="tables.reserve"><Button onClick={() => setTableStatus(selected.id, 'reserved')}><CalendarCheck size={16} /> Reserve</Button></Show>
           </>
         )}
       </div>
@@ -139,8 +140,8 @@ export default function Tables() {
             </div>
             <div className="ml-auto flex max-w-full items-center gap-2">
               {floors.length > 0 && <Segmented id="floor" value={floor} onChange={(f) => (setFloor(f), setSel(null))} options={floors.map((f) => ({ value: f, label: f, count: all.filter((t) => t.floor === f && t.status === 'occupied').length }))} />}
-              {!manage && <Button onClick={() => setQrOpen(true)}><QrCode size={16} /> <span className="hidden sm:inline">QR codes</span></Button>}
-              <Button tone={manage ? 'primary' : 'secondary'} aria-label={manage ? 'Done' : 'Edit layout'} onClick={() => (setManage(!manage), setSel(null), setMoveMode(null))}>{manage ? <><Check size={16} /> Done</> : <><LayoutGrid size={16} /> <span className="hidden sm:inline">Edit layout</span></>}</Button>
+              {!manage && showNow('tables.qr') && <Button onClick={() => setQrOpen(true)}><QrCode size={16} /> <span className="hidden sm:inline">QR codes</span></Button>}
+              {(manage || showNow('tables.layout')) && <Button tone={manage ? 'primary' : 'secondary'} aria-label={manage ? 'Done' : 'Edit layout'} onClick={() => (setManage(!manage), setSel(null), setMoveMode(null))}>{manage ? <><Check size={16} /> Done</> : <><LayoutGrid size={16} /> <span className="hidden sm:inline">Edit layout</span></>}</Button>}
             </div>
           </div>
 

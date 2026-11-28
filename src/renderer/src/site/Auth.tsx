@@ -7,7 +7,8 @@ import {
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
 import { payForPlan } from '@/components/Cloud'
-import { useAccount, usePlans, usePlansFailed, useTrialDays, useOnlinePayments, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
+import { TermPicker, PlanFeatures } from '@/components/PlanTerms'
+import { useAccount, usePlans, usePlansFailed, useTrialDays, useOnlinePayments, usePlanTerms, termPrice, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
 import { api, ApiError, needsServerAddress, setServerAddress, apiBase } from '@/lib/api'
 import { BrandMark } from './brand'
 import { sitePage } from '@/lib/site'
@@ -236,6 +237,7 @@ function AuthLayout({ mode, children, aside }: { mode: 'login' | 'register'; chi
 export function Login() {
   const [tab, setTab] = useState<'password' | 'otp' | 'forgot'>(location.hash.includes('forgot') ? 'forgot' : 'password')
   const account = useAccount()
+  const trialDays = useTrialDays()
   const [id, setId] = useState('')
   const [pw, setPw] = useState('')
   const [err, setErr] = useState('')
@@ -366,10 +368,7 @@ export function Login() {
         </AnimatePresence>
 
         <div className="my-7 flex items-center gap-3 text-xs font-semibold text-ink-400"><span className="h-px flex-1 bg-ink-100" />New to BiteChez?<span className="h-px flex-1 bg-ink-100" /></div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <button onClick={() => goTo('/register')} className="h-12 rounded-xl text-sm font-bold text-ink-800 ring-1 ring-ink-200 transition hover:bg-ink-50">Create account</button>
-          <button onClick={() => (account.startDemo(), goTo('/app'))} className="h-12 rounded-xl text-sm font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-brand-50">Try the demo</button>
-        </div>
+        <button onClick={() => goTo('/register')} className="h-12 w-full rounded-xl text-sm font-bold text-ink-800 ring-1 ring-ink-200 transition hover:bg-ink-50">Create account · {trialDays} days free</button>
       </motion.div>
     </AuthLayout>
   )
@@ -382,7 +381,7 @@ type Draft = {
   rName: string; rType: RestaurantType; cuisines: string[]; seats: number; address: string; city: string; state: string; pincode: string
   gstRegistered: boolean; gstin: string; gstScheme: 'Regular' | 'Composition'; legalName: string; fssai: string; pan: string; pricesIncludeTax: boolean
   services: string[]; aggregators: string[]; tables: number; outlets: number; billPrinter: boolean; kotPrinter: boolean
-  plan: Plan; billing: 'monthly' | 'yearly'
+  plan: Plan; months: number
   pin: string; pin2: string; terms: boolean; marketing: boolean
 }
 
@@ -391,7 +390,7 @@ const blank: Draft = {
   rName: '', rType: 'Casual dining', cuisines: [], seats: 40, address: '', city: '', state: '', pincode: '',
   gstRegistered: true, gstin: '', gstScheme: 'Regular', legalName: '', fssai: '', pan: '', pricesIncludeTax: false,
   services: ['Dine In', 'Takeaway'], aggregators: [], tables: 12, outlets: 1, billPrinter: true, kotPrinter: true,
-  plan: 'Growth', billing: 'monthly',
+  plan: 'Growth', months: 12,
   pin: '', pin2: '', terms: false, marketing: true
 }
 
@@ -407,13 +406,16 @@ const steps = [
 ] as const
 
 const DRAFT_KEY = 'bitechez-signup-draft'
+// Drafts saved before plans were sold by length have no months: 12.
+const d0Months = (d: Draft) => (typeof d.months === 'number' ? d.months : 12)
 
 export function Register() {
   const live = usePlans()
   const failed = usePlansFailed()
   const trialDays = useTrialDays()
   // Plans and prices come straight from the admin panel. The built-in list only shows when the server cannot be reached.
-  const plans = useMemo(() => (live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : failed ? fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id })) : []), [live, failed])
+  const plans = useMemo(() => (live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features, limits: p.limits as { modules?: string[] } | undefined })) : failed ? fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id, limits: undefined as { modules?: string[] } | undefined })) : []), [live, failed])
+  const terms = usePlanTerms()
   const [otpToken, setOtpToken] = useState('')
   const [otpOff, setOtpOff] = useState(false)
   const [serverErr, setServerErr] = useState('')
@@ -434,6 +436,7 @@ export function Register() {
     return { ...blank, ...saved, password: '', pin: '', pin2: '', mobileVerified: false, ...(planParam ? { plan: planParam.toLowerCase() } : {}) }
   })
   const pickedPaid = (plans.find((p) => p.id === d.plan)?.price ?? 0) > 0
+  const months = terms.months.includes(d0Months(d)) ? d0Months(d) : (terms.months[0] ?? 12)
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const payOnline = useOnlinePayments()
@@ -549,7 +552,7 @@ export function Register() {
           business: { gstRegistered: d.gstRegistered, gstin: d.gstRegistered ? d.gstin : '', gstScheme: d.gstScheme, fssai: d.fssai, pan: d.pan, legalName: d.legalName.trim(), pricesIncludeTax: d.pricesIncludeTax },
           setup: { services: d.services, aggregators: d.aggregators, tables: d.services.includes('Dine In') ? d.tables : 0, outlets: d.outlets, billPrinter: d.billPrinter, kotPrinter: d.kotPrinter },
           plan: d.plan,
-          billing: d.billing,
+          billing: 'yearly',
           marketing: d.marketing
         },
         timeoutMs: 30_000
@@ -563,7 +566,7 @@ export function Register() {
       // Paid plan picked with "Pay now": open BiteChez's Cashfree checkout right away. The account already works on the trial if they close it.
       if (payOnline && pickedPaid && payNow) {
         try {
-          setPaid((await payForPlan(d.plan, d.billing)) ? 'paid' : 'skipped')
+          setPaid((await payForPlan(d.plan, months)) ? 'paid' : 'skipped')
         } catch (e) {
           setPaid('skipped')
           setPayErr(errMsg(e))
@@ -762,22 +765,14 @@ export function Register() {
 
             {step === 4 && (
               <section className="space-y-4">
-                <Heading title="Pick a plan" body={payOnline ? `Pay securely with Cashfree (UPI, cards, netbanking) or start with ${trialDays} days free. Change plans any time.` : `Paid plans start with ${trialDays} days free. You can change plans any time.`} />
-                <div className="flex justify-center">
-                  <div className="flex rounded-xl bg-ink-50 p-1 ring-1 ring-ink-100">
-                    {(['monthly', 'yearly'] as const).map((b) => (
-                      <button key={b} type="button" onClick={() => set('billing', b)} className={cn('relative h-9 rounded-lg px-4 text-sm font-bold capitalize', d.billing === b ? 'text-ink-900' : 'text-ink-500')}>
-                        {d.billing === b && <motion.span layoutId="reg-billing" className="absolute inset-0 rounded-lg bg-white shadow-(--shadow-card)" />}
-                        <span className="relative">{b}{b === 'yearly' && <span className="ml-1 text-[10px] text-brand-600">−17%</span>}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <Heading title="Pick a plan" body={payOnline ? `Start with ${trialDays} days free, then plans are bought for ${terms.months.join(', ')} months. Pay securely with Cashfree (UPI, cards, netbanking).` : `Start with ${trialDays} days free, then plans are bought for ${terms.months.join(', ')} months.`} />
+                <TermPicker value={months} onChange={(m) => set('months', m)} />
                 <div className="space-y-2.5">
                   {!plans.length && [0, 1, 2].map((i) => <div key={i} className="h-[76px] animate-pulse rounded-2xl bg-ink-100" />)}
                   {plans.map((p) => {
                     const on = d.plan === p.id
-                    const price = d.billing === 'yearly' ? Math.round(p.yearly / 12) : p.price
+                    const t = termPrice({ price_monthly: p.price, price_yearly: p.yearly }, months, terms)
+                    const price = t.perMonth
                     return (
                       <motion.button key={p.id} type="button" layout onClick={() => set('plan', p.id)} className={cn('w-full rounded-2xl p-4 text-left ring-1 transition', on ? 'bg-brand-50 ring-2 ring-brand-400' : 'bg-white ring-ink-200 hover:ring-ink-300')}>
                         <div className="flex items-center gap-3">
@@ -788,14 +783,15 @@ export function Register() {
                           </div>
                           <div className="text-right">
                             <div className="flex items-center justify-end text-xl font-extrabold"><IndianRupee size={16} strokeWidth={2.6} />{price.toLocaleString('en-IN')}</div>
-                            <div className="text-[11px] text-ink-400">{p.price ? 'per month' : 'free forever'}</div>
+                            <div className="text-[11px] text-ink-400">{p.price ? `per month · ₹${t.base.toLocaleString('en-IN')} for ${months} mo` : 'free forever'}</div>
                           </div>
                         </div>
                         <AnimatePresence initial={false}>
                           {on && (
-                            <motion.ul initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="grid gap-1.5 overflow-hidden pt-3 pl-8 text-[13px] text-ink-600 sm:grid-cols-2">
-                              {p.features.map((f) => <li key={f} className="flex gap-1.5"><Check size={14} className="mt-0.5 shrink-0 text-brand-500" />{f}</li>)}
-                            </motion.ul>
+                            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden pt-3 pl-8">
+                              <PlanFeatures plan={p} className="grid gap-x-3 gap-y-1.5 space-y-0 sm:grid-cols-2" />
+                              {p.features.length > 0 && <ul className="mt-2 grid gap-1 text-xs text-ink-500 sm:grid-cols-2">{p.features.map((f) => <li key={f}>• {f}</li>)}</ul>}
+                            </motion.div>
                           )}
                         </AnimatePresence>
                       </motion.button>
@@ -805,8 +801,8 @@ export function Register() {
                 {payOnline && pickedPaid && (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {([
-                      [true, 'Pay now', `Your paid ${d.billing === 'yearly' ? 'year' : 'month'} starts after the ${trialDays} free days, so you lose nothing.`],
-                      [false, `Start ${trialDays} days free`, 'Pay later from Settings › Plan & billing.']
+                      [true, `Pay now for ${months} months`, `Your ${months} paid months start after the ${trialDays} free days, so you lose nothing.`],
+                      [false, `Start ${trialDays} days free`, 'Then buy 12 months or more from More tools › Subscription.']
                     ] as const).map(([v, t, b]) => (
                       <button key={t} type="button" onClick={() => setPayNow(v)} className={cn('rounded-2xl p-3.5 text-left ring-1 transition', payNow === v ? 'bg-brand-50 ring-2 ring-brand-400' : 'bg-white ring-ink-200 hover:ring-ink-300')}>
                         <div className="flex items-center gap-2 text-sm font-extrabold">{v ? <CreditCard size={16} className="text-brand-600" /> : <Sparkles size={16} className="text-saffron-500" />}{t}</div>
@@ -834,7 +830,7 @@ export function Register() {
                       ['GSTIN', d.gstRegistered ? d.gstin : 'Not registered'],
                       ['FSSAI', d.fssai],
                       ['Serving', [...d.services, ...d.aggregators].join(', ')],
-                      ['Plan', (() => { const p = plans.find((x) => x.id === d.plan); return p ? `${p.name}${p.price ? ` · ${trialDays} days free` : ''}` : d.plan })()]
+                      ['Plan', (() => { const p = plans.find((x) => x.id === d.plan); return p ? `${p.name}${p.price ? ` · ${trialDays} days free, then ${months} months` : ''}` : d.plan })()]
                     ].map(([k, v]) => (
                       <div key={k} className="contents"><dt className="text-ink-500">{k}</dt><dd className="truncate font-semibold">{v}</dd></div>
                     ))}
@@ -925,14 +921,16 @@ function Welcome({ account: first, paid: paid0, payErr }: { account: Account; pa
   const account = useAccount((s) => s.account) ?? first
   const payOnline = useOnlinePayments()
   const [paid, setPaid] = useState(paid0)
+  const terms = usePlanTerms()
+  const [months, setMonths] = useState(terms.months[0] ?? 12)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(payErr)
   const pay = async () => {
     setBusy(true)
     setErr('')
     try {
-      if (await payForPlan(account.plan?.id ?? '', account.billing ?? 'monthly')) setPaid('paid')
-      else setErr('Payment was not completed. You can try again, or pay later from Settings.')
+      if (await payForPlan(account.plan?.id ?? '', months)) setPaid('paid')
+      else setErr('Payment was not completed. You can try again, or pay later from More tools › Subscription.')
     } catch (e) {
       setErr(errMsg(e))
     } finally {
@@ -964,9 +962,10 @@ function Welcome({ account: first, paid: paid0, payErr }: { account: Account; pa
           <div className="mt-4 rounded-2xl bg-saffron-50 p-3.5 text-left text-sm ring-1 ring-saffron-100">
             <div className="flex items-center gap-3">
               <CreditCard size={18} className="shrink-0 text-saffron-600" />
-              <span className="flex-1 font-semibold text-ink-700">Pay for {account.plan.name} now and keep your trial days.</span>
+              <span className="flex-1 font-semibold text-ink-700">Pay for {account.plan.name} ({months} months) now and keep your trial days.</span>
               <button onClick={pay} disabled={busy} className="h-9 shrink-0 rounded-xl bg-ink-900 px-3.5 text-xs font-bold text-white disabled:opacity-60">{busy ? 'Opening…' : 'Pay now'}</button>
             </div>
+            <TermPicker value={months} onChange={setMonths} className="mt-3" />
             {err && <div className="mt-2 text-xs text-ink-600">{err}</div>}
           </div>
         )}

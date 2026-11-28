@@ -90,7 +90,7 @@ const RegisterBody = z.object({
     billPrinter: z.boolean().default(false), kotPrinter: z.boolean().default(false)
   }).default({ services: [], aggregators: [], tables: 0, outlets: 1, billPrinter: false, kotPrinter: false }),
   plan: z.string().max(40).default('growth'),
-  billing: z.enum(['monthly', 'yearly']).default('monthly'),
+  billing: z.enum(['monthly', 'yearly']).optional(), // ignored: every plan is sold yearly (12+ months)
   marketing: z.boolean().default(false)
 })
 
@@ -138,7 +138,7 @@ export default async function authRoutes(app: FastifyInstance) {
         `INSERT INTO restaurants (name, type, cuisines, seats, address, city, state, pincode, business, setup, status, plan_id, billing_cycle, trial_ends_at, marketing)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'trial',$11,$12, now() + ($13 || ' days')::interval, $14) RETURNING id`,
         [b.restaurant.name, b.restaurant.type, b.restaurant.cuisines, b.restaurant.seats, b.restaurant.address, b.restaurant.city, b.restaurant.state, b.restaurant.pincode,
-          JSON.stringify(b.business), JSON.stringify({ ...b.setup, outlets: outletCount }), plan.id, b.billing, String(s.trialDays), b.marketing],
+          JSON.stringify(b.business), JSON.stringify({ ...b.setup, outlets: outletCount }), plan.id, 'yearly', String(s.trialDays), b.marketing],
         c
       )
       for (let i = 0; i < outletCount; i++)

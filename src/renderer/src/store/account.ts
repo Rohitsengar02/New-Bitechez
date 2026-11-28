@@ -5,6 +5,7 @@ import { appStorage } from '@/lib/platform'
 import { staff, outlets } from '@/data/seed'
 
 import { api, ApiError, errMsg } from '@/lib/api'
+import { setPlanModules } from '@/lib/modules'
 
 // The signed-in restaurant. Accounts live on the BiteChez cloud API (PostgreSQL); this store keeps the
 // session token and the latest copy of the account so the POS opens and bills even when offline.
@@ -12,7 +13,7 @@ import { api, ApiError, errMsg } from '@/lib/api'
 export type RestaurantType = 'Casual dining' | 'Fine dining' | 'Quick service' | 'Cafe' | 'Cloud kitchen' | 'Bar & pub' | 'Bakery & sweets' | 'Food court'
 export type Plan = string
 
-export type PlanLimits = { outlets: number | null; counters: number | null; staff: number | null; waMessages: number; qrOrdering: boolean; aggregators: boolean; inventory: boolean; crm: boolean; kds: boolean; ai: boolean }
+export type PlanLimits = { outlets: number | null; counters: number | null; staff: number | null; waMessages: number; qrOrdering: boolean; aggregators: boolean; inventory: boolean; crm: boolean; kds: boolean; ai: boolean; modules?: string[] }
 export type PlanInfo = { id: string; name: string; blurb: string; tag: string | null; price_monthly: number; price_yearly: number; features: string[]; limits: PlanLimits }
 export type CloudOutlet = { id: string; name: string; area: string; address?: string; phone?: string; gstin?: string; status: 'active' | 'suspended'; suspend_reason: string | null; created_at?: string }
 export type Access = { ok: boolean; reason?: string; code?: string }
@@ -209,9 +210,9 @@ export const passwordScore = (v: string) => [v.length >= 8, /[a-z]/.test(v) && /
 
 /** Shown until the live prices load from the server (and if it cannot be reached). */
 export const plans: { id: Plan; price: number; yearly: number; tag?: string; blurb: string; features: string[] }[] = [
-  { id: 'Starter', price: 0, yearly: 0, blurb: 'For a single counter getting started', features: ['1 outlet, 1 billing counter', 'Billing, KOT and tables', 'GST bills and daily Z-report', 'Works offline', 'Email support'] },
-  { id: 'Growth', price: 999, yearly: 9990, tag: 'Most popular', blurb: 'For busy restaurants and cafes', features: ['Everything in Starter', 'Unlimited counters and captain app', 'QR table ordering', 'Swiggy and Zomato orders', 'Inventory, recipes and food cost', 'CRM, loyalty and WhatsApp bills'] },
-  { id: 'Pro', price: 2499, yearly: 24990, blurb: 'For chains and multi-outlet brands', features: ['Everything in Growth', 'Multi-outlet and central menu', 'Kitchen display for every station', 'AI menu and stock insights', 'Staff roles, approvals and audit', 'Priority phone support'] }
+  { id: 'Starter', price: 599, yearly: 0, blurb: 'For a single counter getting started', features: ['1 outlet, 1 billing counter', 'Billing, KOT and tables', 'GST bills and daily Z-report', 'Works offline', 'Email support'] },
+  { id: 'Growth', price: 1199, yearly: 0, tag: 'Most popular', blurb: 'For busy restaurants and cafes', features: ['Everything in Starter', 'Unlimited counters and captain app', 'QR table ordering', 'Swiggy and Zomato orders', 'Inventory, recipes and food cost', 'CRM, loyalty and WhatsApp bills'] },
+  { id: 'Pro', price: 1999, yearly: 0, blurb: 'For chains and multi-outlet brands', features: ['Everything in Growth', 'Multi-outlet and central menu', 'Kitchen display for every station', 'AI menu and stock insights', 'Staff roles, approvals and audit', 'Priority phone support'] }
 ]
 
 /** True once saved accounts are loaded (instant on the web, one IPC round-trip on desktop). */
@@ -227,7 +228,8 @@ export function useAccountReady() {
 // Live plans, prices and trial length from the admin panel. Fetched once per page and again whenever
 // the tab comes back into view, so a price changed in the admin panel shows without a hard refresh.
 
-type PublicConfig = { trialDays: number; signupEnabled: boolean; gstOnSubscription: number; payments?: boolean }
+export type PlanTerms = { months: number[]; discounts: Record<string, number> }
+type PublicConfig = { trialDays: number; signupEnabled: boolean; gstOnSubscription: number; payments?: boolean; planTerms?: PlanTerms }
 type PlansState = { list: PlanInfo[] | null; failed: boolean; config: PublicConfig | null }
 let plansState: PlansState = { list: null, failed: false, config: null }
 let plansAt = 0
@@ -253,7 +255,11 @@ function loadPlans(force = false) {
     })
 }
 
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && plansSubs.size && loadPlans())
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && plansSubs.size && loadPlans())
+  // While a page shows prices, check for admin changes every minute so they show everywhere without a refresh.
+  setInterval(() => document.visibilityState === 'visible' && plansSubs.size && loadPlans(true), 60_000)
+}
 
 function usePlansState() {
   const [, tick] = useState(0)
@@ -276,9 +282,43 @@ export function usePlansFailed() {
 }
 /** Free trial length set in the admin panel. */
 export function useTrialDays() {
-  return usePlansState().config?.trialDays ?? 14
+  return usePlansState().config?.trialDays ?? 5
+}
+
+export const defaultTerms: PlanTerms = { months: [12, 24, 36, 48], discounts: {} }
+/** Plan lengths on sale (12 months minimum) and any extra discount per length, from the admin panel. */
+export function usePlanTerms(): PlanTerms {
+  const t = usePlansState().config?.planTerms
+  return t?.months?.length ? t : defaultTerms
+}
+/** GST on plan payments (%), from the admin panel. */
+export function useSubscriptionGst() {
+  return usePlansState().config?.gstOnSubscription ?? 18
+}
+
+/** Price of 12 months: the yearly price when set, otherwise 12 × the monthly price. Same rule as the server. */
+export const yearPrice = (p: { price_monthly: number; price_yearly: number }) => (p.price_yearly > 0 ? p.price_yearly : p.price_monthly * 12)
+
+/** What a plan costs for a term, before GST and coupons. The server makes the final quote at checkout. */
+export function termPrice(p: { price_monthly: number; price_yearly: number }, months: number, terms: PlanTerms = defaultTerms) {
+  const list = Math.round((yearPrice(p) * months) / 12)
+  const pct = Math.max(0, Math.min(90, Number(terms.discounts?.[String(months)] ?? 0)))
+  const off = Math.round((list * pct) / 100)
+  const base = list - off
+  // "Save" compares with paying the monthly price month after month.
+  const monthlyTotal = p.price_monthly * months
+  return { months, list, pct, off, base, perMonth: Math.round(base / months), save: Math.max(0, monthlyTotal - base) }
 }
 /** True when BiteChez can take plan payments online (its Cashfree account is set up in the admin panel). */
 export function useOnlinePayments() {
   return !!usePlansState().config?.payments
 }
+
+// The POS shows only the features of the restaurant's plan (null for the demo: everything).
+const applyModules = () => {
+  const a = useAccount.getState().account
+  setPlanModules(a ? (a.plan?.limits?.modules ?? null) : null)
+}
+useAccount.subscribe(applyModules)
+if (useAccount.persist.hasHydrated()) applyModules()
+else useAccount.persist.onFinishHydration(applyModules)

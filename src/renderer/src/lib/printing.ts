@@ -1,3 +1,4 @@
+import { billTaxLines } from './gst'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { bridge, isDesktop, isNative, type SerialOpts } from './platform'
@@ -581,6 +582,8 @@ export function billOf(o: Order, draft = false): ReceiptBill {
     gst: t.gst,
     total: t.total,
     payMode: o.payMode,
+    taxes: billTaxLines(o, useOps.getState().outlet.gstin).lines,
+    buyer: o.buyer,
     draft: isDraft,
     mark: o.status === 'cancelled' ? (o.paidAt ? 'REFUND / CANCELLED' : 'CANCELLED') : !isDraft && o.billNo && printedBills.has(o.billNo) ? 'DUPLICATE COPY' : undefined
   }

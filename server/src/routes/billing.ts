@@ -10,15 +10,9 @@ import { safeEqual } from '../lib/security.js'
 import { planById, bustRestaurant, audit } from '../lib/platform.js'
 import { cashfreeAccount, cfBaseFor } from '../lib/subpay.js'
 import { settleStoreOrder } from './store.js'
-import { quoteFor, useCoupon, event } from './subs.js'
+import { quoteFor, useCoupon, event, termFor } from './subs.js'
 
 const cashfreeOn = async () => (await cashfreeAccount()).source !== 'none'
-
-export function priceFor(plan: { price_monthly: number; price_yearly: number }, cycle: 'monthly' | 'yearly', gstPct: number) {
-  const base = cycle === 'yearly' ? plan.price_yearly : plan.price_monthly
-  const gst = Math.round((base * gstPct) / 100)
-  return { base, gst, total: base + gst }
-}
 
 /** Marks a payment paid and moves the restaurant's plan period forward. Safe to call twice. */
 export async function activatePayment(c: pg.PoolClient, paymentId: string, extra: { gatewayPaymentId?: string; actor: string }) {
@@ -29,8 +23,8 @@ export async function activatePayment(c: pg.PoolClient, paymentId: string, extra
   const ends = [r!.current_period_end, r!.status === 'trial' ? r!.trial_ends_at : null].filter(Boolean).map((d) => new Date(d).getTime())
   const from = new Date(Math.max(Date.now(), ...ends))
   const to = new Date(from)
-  if (p.cycle === 'yearly') to.setFullYear(to.getFullYear() + 1)
-  else to.setMonth(to.getMonth() + 1)
+  // Each payment buys whole months: 12, 24, 36 or 48 (older payments: one month or one year).
+  to.setMonth(to.getMonth() + (p.months ?? (p.cycle === 'yearly' ? 12 : 1)))
   // A "free days" coupon adds its days on top of the paid period.
   if (p.coupon) {
     const cp = await one<{ kind: string; value: number }>('SELECT kind, value FROM coupons WHERE upper(code) = upper($1)', [p.coupon], c)
@@ -121,15 +115,19 @@ export default async function billingRoutes(app: FastifyInstance) {
   app.post('/api/billing/checkout', async (req) => {
     const user = await requireUser(req)
     if (!(await cashfreeOn())) throw new HttpError(503, 'payments_off', 'Online payment is not set up yet. Contact BiteChez to renew.')
-    const b = parse(z.object({ planId: z.string(), cycle: z.enum(['monthly', 'yearly']), coupon: z.string().trim().max(40).optional() }), req.body)
+    const b = parse(z.object({ planId: z.string(), months: z.number().int().optional(), cycle: z.enum(['monthly', 'yearly']).optional(), coupon: z.string().trim().max(40).optional() }), req.body)
     const plan = await planById(b.planId)
     if (!plan || plan.archived) throw bad('That plan is not available')
+    // Plans are bought for 12 months or more; the server decides the price, never the app.
+    const { months } = await termFor(b.months, b.cycle)
     // Custom price and coupons come from the subscription settings an admin set for this restaurant.
-    const price = await quoteFor(user.restaurantId, plan, b.cycle, b.coupon || null)
+    const price = await quoteFor(user.restaurantId, plan, months, b.coupon || null)
     if (price.total <= 0) throw bad('This plan is free. No payment needed.')
+    // One open checkout at a time: an older unpaid one for this restaurant is closed first.
+    await q("UPDATE payments SET status = 'failed' WHERE restaurant_id = $1 AND status = 'pending' AND method = 'cashfree' AND created_at < now() - interval '30 minutes'", [user.restaurantId])
     const p = await one<{ id: string }>(
-      "INSERT INTO payments (restaurant_id, plan_id, cycle, amount, method, created_by, coupon, discount) VALUES ($1,$2,$3,$4,'cashfree',$5,$6,$7) RETURNING id",
-      [user.restaurantId, plan.id, b.cycle, price.total, user.id, price.coupon, price.discount]
+      "INSERT INTO payments (restaurant_id, plan_id, cycle, months, amount, method, created_by, coupon, discount) VALUES ($1,$2,'yearly',$3,$4,'cashfree',$5,$6,$7) RETURNING id",
+      [user.restaurantId, plan.id, months, price.total, user.id, price.coupon, price.discount + price.termDiscount]
     )
     const orderId = `bc_${p!.id.replace(/-/g, '')}`
     const order = await cf<CfOrder>('POST', '/orders', {
@@ -138,8 +136,8 @@ export default async function billingRoutes(app: FastifyInstance) {
       order_currency: 'INR',
       customer_details: { customer_id: `u_${user.id.replace(/-/g, '')}`, customer_name: user.name, customer_email: user.email || undefined, customer_phone: user.mobile },
       order_meta: { notify_url: `${config.publicUrl}/api/billing/webhook` },
-      order_note: `${plan.name} plan, ${b.cycle}`,
-      order_tags: { restaurant: user.restaurantId, plan: plan.id, cycle: b.cycle }
+      order_note: `${plan.name} plan, ${months} months`,
+      order_tags: { restaurant: user.restaurantId, plan: plan.id, months: String(months) }
     })
     await q('UPDATE payments SET gateway_order_id = $2 WHERE id = $1', [p!.id, order.order_id])
     return { gateway: 'cashfree', mode: (await cashfreeAccount()).env, orderId: order.order_id, paymentSessionId: order.payment_session_id, paymentId: p!.id, price, plan: { id: plan.id, name: plan.name } }

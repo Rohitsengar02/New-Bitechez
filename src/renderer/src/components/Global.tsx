@@ -1,3 +1,4 @@
+import { billTaxLines } from '@/lib/gst'
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { ShieldCheck, Delete } from 'lucide-react'
@@ -82,6 +83,8 @@ function BillPrint({ o, terminal, outlet }: { o: Order; terminal: string; outlet
       {row(`Bill: ${o.billNo ?? 'DRAFT'}`, o.tableId ? `Table ${o.tableId}` : o.channel)}
       {row(new Date(o.paidAt ?? Date.now()).toLocaleString('en-IN'), `Term ${terminal}`)}
       {o.customer && row('Customer', o.customer)}
+      {o.buyer && row('Buyer', o.buyer.name)}
+      {o.buyer && row('Buyer GSTIN', o.buyer.gstin)}
       {hr}
       {o.lines.map((l) => (
         <div key={l.key}>
@@ -92,8 +95,7 @@ function BillPrint({ o, terminal, outlet }: { o: Order; terminal: string; outlet
       {hr}
       {row('Subtotal', t.subtotal.toFixed(2))}
       {t.discount > 0 && row(`Discount ${o.discountPct}%`, `-${t.discount.toFixed(2)}`)}
-      {row(`CGST @${(outlet.gstRate ?? 5) / 2}%`, (t.gst / 2).toFixed(2))}
-      {row(`SGST @${(outlet.gstRate ?? 5) / 2}%`, (t.gst / 2).toFixed(2))}
+      {t.gst > 0 && billTaxLines(o, outlet.gstin).lines.map((x) => <div key={x.label}>{row(x.label, x.amount.toFixed(2))}</div>)}
       {hr}
       {row('GRAND TOTAL', `Rs ${t.total.toFixed(2)}`, true)}
       {o.payMode && row('Paid by', o.payMode)}
