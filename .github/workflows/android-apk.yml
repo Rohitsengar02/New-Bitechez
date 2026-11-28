@@ -71,6 +71,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v$(node -p "require('./package.json').version")"
+          # electron-builder sometimes creates two releases for one tag at the same moment, and the download
+          # links then point at the copy without the installer. Keep the copy that has latest.yml published and
+          # turn the other copies into drafts (nothing is deleted), so every link points at the full release.
+          REL="repos/$GITHUB_REPOSITORY/releases?per_page=30"
+          KEEP=$(gh api "$REL" --jq "[.[] | select(.tag_name==\"$TAG\" and .draft==false) | select(any(.assets[]; .name==\"latest.yml\"))][0].id // empty")
+          if [ -n "$KEEP" ]; then
+            for ID in $(gh api "$REL" --jq ".[] | select(.tag_name==\"$TAG\" and .draft==false and .id != $KEEP) | .id"); do
+              echo "Marking duplicate release $ID for $TAG as a draft"
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=true >/dev/null
+            done
+          fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes "BiteChez POS $TAG"
           fi
