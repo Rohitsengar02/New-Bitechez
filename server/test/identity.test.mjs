@@ -113,4 +113,17 @@ test('one-month pass and one account per business', { skip }, async (t) => {
     assert.equal(res.body.oneMonth.available, false)
     assert.equal((await call('POST', '/api/billing/quote', { planId: 'growth', months: 1 }, res.body.token)).body.error, 'one_month_used')
   })
+
+  await t.test('admin ends a trial: the next sync tells the counter at once', async () => {
+    const res = await signup({ email: `end${rnd}@example.com` })
+    assert.equal(res.status, 201, JSON.stringify(res.body))
+    const tk = res.body.token, rid = res.body.restaurant.id, oid = res.body.outlets[0].id
+    assert.equal((await call('GET', `/api/sync/${oid}/pull?since=0`, null, tk)).body.access.ok, true)
+    const e = await call('POST', `/api/admin/restaurants/${rid}/subscription`, { action: 'end-trial' }, admin)
+    assert.equal(e.status, 200, JSON.stringify(e.body))
+    const pl = await call('GET', `/api/sync/${oid}/pull?since=0`, null, tk)
+    assert.deepEqual(pl.body.access, { ok: false, code: 'trial_ended' })
+    assert.equal((await call('GET', '/api/me', null, tk)).body.access.code, 'trial_ended')
+    assert.equal((await call('POST', `/api/admin/restaurants/${rid}/subscription`, { action: 'end-trial' }, admin)).status, 200, 'still status trial, ending again is harmless')
+  })
 })
