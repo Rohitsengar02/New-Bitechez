@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { q, one } from '../db.js'
 import { parse, bad, notFound } from '../lib/http.js'
 import { requireAdmin, requireUser } from '../lib/auth.js'
-import { audit, bustRestaurant, settings, planById, planTerms } from '../lib/platform.js'
+import { audit, bustRestaurant, settings, planById, planTerms, oneMonthOffer } from '../lib/platform.js'
 import { getSetting, putSetting } from '../lib/kv.js'
 import { enqueueWa, getWa, PLATFORM } from '../lib/wa.js'
 
@@ -40,10 +40,18 @@ async function couponFor(code: string, planId: string) {
 /** The price of 12 months: the plan's yearly price when the admin set one, otherwise 12 × the monthly price. */
 export const yearPrice = (plan: { price_monthly: number; price_yearly: number }) => (plan.price_yearly > 0 ? plan.price_yearly : plan.price_monthly * 12)
 
-/** Months asked for, checked against the terms on sale (12 months minimum). Old apps that send cycle 'yearly' get 12. */
-export async function termFor(months: number | undefined, cycle: string | undefined) {
+/**
+ * Months asked for, checked against the terms on sale (12 months minimum). Old apps that send cycle 'yearly' get 12.
+ * 1 month is the one-month pass, sold once per restaurant before its first paid plan.
+ */
+export async function termFor(months: number | undefined, cycle: string | undefined, restaurantId?: string) {
   const t = await planTerms()
   const m = months ?? (cycle === 'yearly' ? 12 : undefined)
+  if (m === 1) {
+    const offer = restaurantId ? await oneMonthOffer(restaurantId) : { available: false }
+    if (!offer.available) throw bad(`The one-month plan is for a restaurant's first purchase only. Please pick ${t.months.join(', ')} months.`, 'one_month_used')
+    return { months: 1, termDiscountPct: 0 }
+  }
   if (!m || !t.months.includes(m)) throw bad(`Plans are sold for ${t.months.join(', ')} months. Please pick one of these.`, 'bad_term')
   return { months: m, termDiscountPct: Math.max(0, Math.min(90, Number(t.discounts[String(m)] ?? 0))) }
 }
@@ -51,10 +59,11 @@ export async function termFor(months: number | undefined, cycle: string | undefi
 /** Price for a restaurant: list price for the term (or the admin's custom monthly price), term discount, coupon, then GST. */
 export async function quoteFor(restaurantId: string, plan: { id: string; price_monthly: number; price_yearly: number }, months: number, couponCode?: string | null) {
   const r = await one<{ custom_price: number | null; plan_id: string; coupon: string | null }>('SELECT custom_price, plan_id, coupon FROM restaurants WHERE id = $1', [restaurantId])
-  const { termDiscountPct } = await termFor(months, undefined)
-  const years = months / 12
-  const list = Math.round(yearPrice(plan) * years)
-  const custom = r?.custom_price !== null && r?.custom_price !== undefined && r.plan_id === plan.id ? r.custom_price * months : null
+  const { termDiscountPct } = await termFor(months, undefined, restaurantId)
+  // The one-month pass has one flat price for every plan, set in Admin › Plans.
+  const flat = months === 1 ? (await planTerms()).oneMonth.price : null
+  const list = flat ?? Math.round(yearPrice(plan) * (months / 12))
+  const custom = flat === null && r?.custom_price !== null && r?.custom_price !== undefined && r.plan_id === plan.id ? r.custom_price * months : null
   const termDiscount = Math.round(((custom ?? list) * termDiscountPct) / 100)
   let base = (custom ?? list) - termDiscount
   let discount = 0
@@ -336,7 +345,7 @@ export default async function subsRoutes(app: FastifyInstance) {
     const b = parse(z.object({ planId: z.string(), months: z.number().int().optional(), cycle: z.enum(['monthly', 'yearly']).optional(), coupon: z.string().max(40).optional() }), req.body)
     const plan = await planById(b.planId)
     if (!plan || plan.archived) throw bad('That plan is not available')
-    const { months } = await termFor(b.months, b.cycle)
+    const { months } = await termFor(b.months, b.cycle, user.restaurantId)
     return quoteFor(user.restaurantId, plan, months, b.coupon)
   })
 }

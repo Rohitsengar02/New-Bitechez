@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { Crown, Check, IndianRupee, Loader2, CalendarClock, MessageCircle, Users, Store, MonitorSmartphone, Receipt, RefreshCw, ShieldCheck, Sparkles, Phone, Mail } from 'lucide-react'
 import { useAccount, usePlans, useTrialDays, usePlanTerms, termPrice, yearPrice, errMsg, type PlanInfo } from '@/store/account'
-import { TermPicker, PlanFeatures, termLabel } from '@/components/PlanTerms'
+import { TermPicker, PlanFeatures, termLabel, useOneMonth } from '@/components/PlanTerms'
 import { useDirectory } from '@/store/directory'
 import { payForPlan } from '@/components/Cloud'
 import { api } from '@/lib/api'
@@ -47,6 +47,7 @@ export default function Subscription() {
   const trialDays = useTrialDays()
   const staffCount = useDirectory((s) => s.staff.filter((m) => m.active).length)
   const terms = usePlanTerms()
+  const oneMonth = useOneMonth()
   const [months, setMonths] = useState(terms.months[0] ?? 12)
   const [payments, setPayments] = useState<Payment[]>([])
   const [busy, setBusy] = useState('')
@@ -143,7 +144,7 @@ export default function Subscription() {
           ) : null}
           {isOwner && current && current.price_monthly > 0 && (
             <div className="relative mt-5 flex flex-wrap gap-2">
-              <button disabled={!!busy || !a.platform.payments} onClick={() => pay(current)} className="flex h-10 items-center gap-2 rounded-xl bg-saffron-400 px-4 text-sm font-extrabold text-ink-900 transition hover:bg-saffron-300 disabled:opacity-60">{busy === current.id ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} {a.status === 'trial' ? `Pay for ${current.name} · ${months} months` : `Renew for ${months} months`}</button>
+              <button disabled={!!busy || !a.platform.payments} onClick={() => pay(current)} className="flex h-10 items-center gap-2 rounded-xl bg-saffron-400 px-4 text-sm font-extrabold text-ink-900 transition hover:bg-saffron-300 disabled:opacity-60">{busy === current.id ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} {a.status === 'trial' ? `Pay for ${current.name} · ${termLabel(months)}` : `Renew for ${termLabel(months)}`}</button>
             </div>
           )}
         </motion.div>
@@ -162,7 +163,7 @@ export default function Subscription() {
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <div className="mr-auto">
           <div className="text-lg font-extrabold">Plans</div>
-          <div className="text-xs text-ink-500">{isOwner ? `Plans are bought for ${terms.months.join(', ')} months. Paid time starts after your trial or current plan.` : 'Only the owner can change the plan.'} GST is added at checkout.</div>
+          <div className="text-xs text-ink-500">{isOwner ? `Plans are bought for ${terms.months.join(', ')} months${oneMonth ? `, or 1 month once for ₹${terms.oneMonth?.price}` : ''}. Paid time starts after your trial or current plan.` : 'Only the owner can change the plan.'} GST is added at checkout.</div>
         </div>
         <TermPicker value={months} onChange={setMonths} className="w-full sm:w-auto" />
       </div>

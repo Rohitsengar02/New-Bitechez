@@ -94,7 +94,7 @@ export function PlanCards({ current, onDone, compact }: { current?: string; onDo
               <div className="text-xs font-semibold text-ink-500">{inr(t.base)} for {termLabel(months)}{t.off > 0 ? ` (${t.pct}% off)` : ''}</div>
               {!compact && <PlanFeatures plan={p} max={8} className="mt-3 flex-1" />}
               <div className="mt-2 text-xs text-ink-500">{p.limits.waMessages ? `${p.limits.waMessages.toLocaleString('en-IN')} WhatsApp messages / month` : 'No WhatsApp messages'}</div>
-              <Button tone="primary" className="mt-3 w-full" disabled={!!busy || t.base <= 0} onClick={() => pay(p)}>{busy === p.id ? <Loader2 size={16} className="animate-spin" /> : isCurrent ? `Renew for ${months} months` : `Choose ${months} months`}</Button>
+              <Button tone="primary" className="mt-3 w-full" disabled={!!busy || t.base <= 0} onClick={() => pay(p)}>{busy === p.id ? <Loader2 size={16} className="animate-spin" /> : isCurrent ? `Renew for ${termLabel(months)}` : `Choose ${termLabel(months)}`}</Button>
             </div>
           )
         })}

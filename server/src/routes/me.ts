@@ -2,11 +2,12 @@ import { cashfreeAccount } from '../lib/subpay.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { q, one, tx } from '../db.js'
-import { parse, forbidden, notFound, tooMany } from '../lib/http.js'
+import { parse, forbidden, notFound, tooMany, conflict } from '../lib/http.js'
+import { findTaken, identityHashes } from '../lib/identity.js'
 import { requireUser, endAllSessions } from '../lib/auth.js'
 import { verifyPassword, sha256 } from '../lib/security.js'
 import { allow } from '../redis.js'
-import { planById, restaurantGate, accessState, waQuota, settings, bustRestaurant, audit } from '../lib/platform.js'
+import { planById, restaurantGate, accessState, waQuota, settings, bustRestaurant, audit, oneMonthOffer } from '../lib/platform.js'
 import { getWa, disconnectWa } from '../lib/wa.js'
 import { withModules } from '../lib/modules.js'
 
@@ -29,6 +30,7 @@ export async function bootstrap(userId: string) {
     outlets,
     plan: plan ? withModules(plan) : null,
     access: gate ? accessState(gate) : { ok: false, reason: 'Restaurant not found' },
+    oneMonth: await oneMonthOffer(r!.id),
     wa: { status: wa?.status ?? 'not_connected', phone: wa?.phone ?? null, ...(await waQuota(r!.id)) },
     platform: { announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, payments: (await cashfreeAccount()).source !== 'none' }
   }
@@ -48,13 +50,15 @@ export default async function meRoutes(app: FastifyInstance) {
     const b = parse(z.object({ password: z.string().min(1).max(200), confirm: z.literal('DELETE'), reason: z.string().max(500).default('') }), req.body)
     const row = await one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [user.id])
     if (!row || !(await verifyPassword(b.password, row.password_hash))) throw forbidden('Wrong password', 'wrong_password')
-    const r = await one<{ id: string; name: string }>('SELECT id, name FROM restaurants WHERE id = $1', [user.restaurantId])
+    const r = await one<{ id: string; name: string; business: Record<string, string> | null }>('SELECT id, name, business FROM restaurants WHERE id = $1', [user.restaurantId])
     if (!r) throw notFound('Restaurant not found')
     const users = await q<{ id: string }>('SELECT id FROM users WHERE restaurant_id = $1', [r.id])
     await disconnectWa(r.id).catch(() => {})
     await tx(async (c) => {
       const inv = await q("SELECT id, plan_id, cycle, amount, currency, paid_at, period_start, period_end FROM payments WHERE restaurant_id = $1 AND status IN ('paid','refunded')", [r.id], c)
-      await q('INSERT INTO deleted_accounts (restaurant_id, restaurant, owner_email_sha, reason, invoices) VALUES ($1,$2,$3,$4,$5)', [r.id, r.name, sha256(user.email.toLowerCase()), b.reason, JSON.stringify(inv)], c)
+      // One-way hashes of the owner's details, so a new sign-up with them gets no second free trial.
+      const ids = identityHashes({ mobile: user.mobile, email: user.email, gstin: r.business?.gstin, pan: r.business?.pan || (r.business?.gstin ?? '').slice(2, 12), fssai: r.business?.fssai })
+      await q('INSERT INTO deleted_accounts (restaurant_id, restaurant, owner_email_sha, reason, invoices, ids_sha) VALUES ($1,$2,$3,$4,$5,$6)', [r.id, r.name, sha256(user.email.toLowerCase()), b.reason, JSON.stringify(inv), ids], c)
       await q('DELETE FROM restaurants WHERE id = $1', [r.id], c)
       await audit(c, { actorType: 'user', actorId: user.id, actorName: user.name, restaurantId: null, action: 'account.deleted', target: r.id, detail: { restaurant: r.name }, ip: req.ip })
     })
@@ -75,6 +79,12 @@ export default async function meRoutes(app: FastifyInstance) {
       }),
       req.body
     )
+    if (b.business) {
+      const bz = b.business as Record<string, unknown>
+      const str = (k: string) => (typeof bz[k] === 'string' ? (bz[k] as string) : undefined)
+      const taken = await findTaken({ gstin: str('gstin'), pan: str('pan'), fssai: str('fssai') }, undefined, user.restaurantId)
+      if (taken) throw conflict(taken.message.replace(' Log in to it, or contact', ' Contact'), taken.code)
+    }
     const sets: string[] = []
     const vals: unknown[] = [user.restaurantId]
     for (const [k, v] of Object.entries(b)) {

@@ -691,7 +691,8 @@ export default async function adminRoutes(app: FastifyInstance) {
         gstOnSubscription: z.number().min(0).max(40).optional(),
         planTerms: z.object({
           months: z.array(z.number().int().min(12).max(120)).min(1).max(8),
-          discounts: z.record(z.string().regex(/^\d{1,3}$/), z.number().min(0).max(90))
+          discounts: z.record(z.string().regex(/^\d{1,3}$/), z.number().min(0).max(90)),
+          oneMonth: z.object({ enabled: z.boolean(), price: z.number().int().min(0).max(1_000_000) }).optional()
         }).optional()
       }),
       req.body

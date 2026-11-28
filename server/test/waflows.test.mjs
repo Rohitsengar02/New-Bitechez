@@ -4,6 +4,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
+
+// Every sign-up needs its own PAN and FSSAI (one account per business).
+const biz = () => {
+  const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', r = (n) => Math.floor(Math.random() * n)
+  const pan = `${L[r(26)]}${L[r(26)]}${L[r(26)]}P${L[r(26)]}${String(r(10000)).padStart(4, '0')}${L[r(26)]}`
+  return { gstRegistered: false, pan, fssai: `1${String(Date.now()).slice(-7)}${String(r(1e6)).padStart(6, '0')}` }
+}
+
 const API = 'http://localhost:8080', MOCK = 'http://localhost:2785'
 const rnd = Math.floor(Math.random() * 1e8).toString().padStart(8, '0')
 const mobile = `9${rnd}1`.slice(0, 10)
@@ -32,7 +40,7 @@ test('sign up and link WhatsApp', async () => {
   const r = await call('POST', '/api/auth/register', {
     owner: { name: 'Test Owner', mobile, email: `o${rnd}@example.com` }, password: 'Secret1234', otpToken: v.body.otpToken,
     restaurant: { name: `Spice Hub ${rnd}`, type: 'Casual dining', cuisines: ['North Indian'], seats: 40, address: 'MG Road', city: 'Pune', state: 'Maharashtra', pincode: '411001' },
-    setup: { services: ['Dine-in'], aggregators: [], tables: 10, outlets: 1, billPrinter: true, kotPrinter: true }, plan: 'Growth', billing: 'monthly'
+    business: biz(), setup: { services: ['Dine-in'], aggregators: [], tables: 10, outlets: 1, billPrinter: true, kotPrinter: true }, plan: 'Growth', billing: 'monthly'
   }, null)
   assert.equal(r.status, 201, JSON.stringify(r.body))
   token = r.body.token; outletId = r.body.outlets[0].id
