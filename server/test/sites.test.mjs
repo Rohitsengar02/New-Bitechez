@@ -37,6 +37,33 @@ function viaHost(host, path, method = 'GET', body) {
     req.end(body ? JSON.stringify(body) : undefined)
   })
 }
+/** Reads a Server-Sent Events stream: next() resolves with each `order` event's data. */
+async function liveStream(path) {
+  const ac = new AbortController()
+  const r = await fetch(API + path, { signal: ac.signal })
+  assert.equal(r.status, 200)
+  assert.match(r.headers.get('content-type'), /text\/event-stream/)
+  const reader = r.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  return {
+    async next() {
+      const deadline = Date.now() + 5000
+      for (;;) {
+        const m = buf.match(/event: order\ndata: (.*)\n\n/)
+        if (m) {
+          buf = buf.slice(m.index + m[0].length)
+          return JSON.parse(m[1])
+        }
+        if (Date.now() > deadline) throw new Error('no live event')
+        const { value, done } = await reader.read()
+        if (done) throw new Error('stream ended')
+        buf += dec.decode(value, { stream: true })
+      }
+    },
+    close: () => ac.abort()
+  }
+}
 const push = (changes) => call('POST', `/api/sync/${outletId}/push`, { deviceId: 'dev_site', changes }, token)
 
 test('restaurant websites', { skip }, async (t) => {
@@ -188,12 +215,58 @@ test('restaurant websites', { skip }, async (t) => {
     const ch = await call('GET', `/api/me/channels?outletId=${outletId}`, null, token)
     const co = ch.body.orders.find((o) => o.platform === 'website')
     assert.ok(co)
+    assert.equal(co.status, 'new', 'waits for Accept on the POS')
+    assert.equal(ev.data.autoAccepted, false)
+    // The guest's tracking page listens live: each POS step arrives on the stream without polling.
+    const stream = await liveStream(`/api/site/order/${order.orderId}/live?t=${order.token}`)
+    assert.equal((await stream.next()).kitchen, 'new')
     assert.equal((await call('POST', `/api/me/channels/orders/${co.id}/status`, { status: 'accepted' }, token)).status, 200)
+    assert.equal((await stream.next()).kitchen, 'accepted')
+    assert.equal((await call('POST', `/api/me/channels/orders/${co.id}/status`, { status: 'preparing', auto: true }, token)).status, 200)
+    assert.equal((await stream.next()).kitchen, 'preparing')
+    // A late report from another counter never moves it back.
+    const back = await call('POST', `/api/me/channels/orders/${co.id}/status`, { status: 'accepted', auto: true }, token)
+    assert.equal(back.body.skipped, true)
+    stream.close()
     const tr = await call('GET', `/api/site/order/${order.orderId}?t=${order.token}`)
     assert.equal(tr.body.payment, 'paid')
-    assert.equal(tr.body.kitchen, 'accepted')
+    assert.equal(tr.body.kitchen, 'preparing')
+    assert.equal((await fetch(`${API}/api/site/order/${order.orderId}/live?t=wrongtoken12345`)).status, 404)
     const list = await call('GET', '/api/me/site/orders', null, token)
     assert.equal(list.body.orders.length, 1)
+  })
+
+  await t.test('owner switches website ordering off, pauses it and sets ordering hours', async () => {
+    const order = () => viaHost('spicehub.test', '/api/site/order', 'POST', { mode: 'pickup', items: [{ id: 'm2', qty: 3 }], customer: { name: 'Asha', phone: '9876543210' } })
+    let r = await call('GET', '/api/me/site/ordering', null, token)
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal(r.body.enabled, true)
+    assert.equal(r.body.taking, true)
+    r = await call('PUT', '/api/me/site/ordering', { pauseMins: 30 }, token)
+    assert.equal(r.body.reason, 'paused')
+    assert.ok(r.body.pausedUntil > Date.now() + 29 * 60_000)
+    assert.equal((await order()).body.error, 'paused')
+    assert.equal((await viaHost('spicehub.test', '/api/site/data')).body.ordering.reason, 'paused')
+    // Saving the design with an older draft does not undo the pause.
+    const cur = (await call('GET', '/api/me/site', null, token)).body.site.config
+    await call('PUT', '/api/me/site', { config: { ...cur, ordering: { ...cur.ordering, pausedUntil: 0 } } }, token)
+    assert.equal((await call('GET', '/api/me/site/ordering', null, token)).body.reason, 'paused')
+    r = await call('PUT', '/api/me/site/ordering', { pauseMins: 0 }, token)
+    assert.equal(r.body.taking, true)
+    r = await call('PUT', '/api/me/site/ordering', { enabled: false }, token)
+    assert.equal(r.body.reason, 'off')
+    assert.equal((await order()).body.error, 'closed')
+    r = await call('PUT', '/api/me/site/ordering', { enabled: true, autoAccept: true }, token)
+    assert.equal(r.body.taking, true)
+    assert.equal(r.body.autoAccept, true)
+    // Own ordering hours, all closed: orders stop although the restaurant is open.
+    const c2 = (await call('GET', '/api/me/site', null, token)).body.site.config
+    await call('PUT', '/api/me/site', { config: { ...c2, ordering: { ...c2.ordering, customHours: true, hours: Array.from({ length: 7 }, () => ({ closed: true, open: '10:00', close: '22:00' })) } } }, token)
+    assert.equal((await order()).body.error, 'closed_hours')
+    assert.equal((await call('GET', '/api/me/site/ordering', null, token)).body.reason, 'closed_hours')
+    await call('PUT', '/api/me/site', { config: { ...c2, ordering: { ...c2.ordering, customHours: false } } }, token)
+    await call('PUT', '/api/me/site/ordering', { autoAccept: false }, token)
+    assert.equal((await call('GET', '/api/me/site/ordering', null, token)).body.taking, true)
   })
 
   await t.test('closed hours refuse new orders', async () => {

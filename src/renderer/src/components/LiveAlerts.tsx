@@ -48,9 +48,11 @@ export function LiveAlerts() {
       const used = new Set<string>()
       for (const o of newOrders) {
         if (!fresh(o.createdAt)) continue
-        const incoming = o.online || ['QR', 'Swiggy', 'Zomato'].includes(o.channel)
-        if (!incoming) continue
         const ks = newKots.filter((k) => k.orderId === o.id)
+        // Orders someone just accepted in the Accept / Reject popup: only their KOT is announced (below).
+        const accepted = s.incoming.some((i) => (i.e.type === 'online' ? i.e.channelOrderId === o.online?.channelOrderId : ks.some((k) => k.qrRef === i.id)))
+        const incoming = !accepted && (o.online || ['QR', 'Swiggy', 'Zomato'].includes(o.channel))
+        if (!incoming) continue
         ks.forEach((k) => used.add(k.id))
         const n = items(ks) || o.lines.reduce((a, l) => a + l.qty, 0)
         push({

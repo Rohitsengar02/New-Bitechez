@@ -8,6 +8,7 @@ import { requireUser } from '../lib/auth.js'
 import { normMobile, safeEqual } from '../lib/security.js'
 import { encrypt, decrypt, mask } from '../lib/gateways.js'
 import { config } from '../config.js'
+import { siteOrderChanged } from './sites.js'
 import { requireModule } from '../lib/platform.js'
 
 // Online ordering platforms. Swiggy and Zomato do not offer an open API: orders reach a POS through their
@@ -25,7 +26,9 @@ export const PLATFORMS = {
 } as const
 type PlatformId = keyof typeof PLATFORMS
 const Platform = z.enum(Object.keys(PLATFORMS) as [PlatformId, ...PlatformId[]])
-const STATUSES = ['new', 'accepted', 'ready', 'dispatched', 'delivered', 'rejected', 'cancelled'] as const
+const STATUSES = ['new', 'accepted', 'preparing', 'ready', 'dispatched', 'delivered', 'rejected', 'cancelled'] as const
+/** Order of the steps: an automatic update from the POS only ever moves an order forward. */
+const RANK: Record<string, number> = { new: 0, accepted: 1, preparing: 2, ready: 3, dispatched: 4, delivered: 5, rejected: 9, cancelled: 9 }
 
 type Link = { outlet_id: string; restaurant_id: string; platform: PlatformId; enabled: boolean; store_id: string; api_key_enc: string | null; api_user: string; hook_secret: string; auto_accept: boolean; prep_minutes: number; orders_count: number; last_order_at: Date | null; last_error: string | null }
 
@@ -92,7 +95,7 @@ async function deliver(link: Link, o: NormOrder, raw: unknown, test = false) {
     const p = PLATFORMS[o.platform] ?? PLATFORMS[link.platform]
     const ev = {
       type: 'online', ref: `ch_${row.id.replace(/-/g, '').slice(0, 24)}`, channelOrderId: row.id, platform: o.platform, platformName: p.name, channel: p.channel, extId: o.extId,
-      name: o.customer.name, phone: normMobile(o.customer.phone) ?? '', address: o.customer.address, note: o.note, payment: o.payment, total, test,
+      name: o.customer.name, phone: normMobile(o.customer.phone) ?? '', address: o.customer.address, note: o.note, payment: o.payment, total, test, autoAccepted: link.auto_accept,
       lines: o.items.map((i) => ({ name: i.name, qty: i.qty, price: i.price, itemId: i.itemId, note: i.note })), at: Date.now()
     }
     await q(`INSERT INTO sync_docs (outlet_id, store, coll, doc_id, data, device) VALUES ($1,'qr','inbox',$2,$3,'channel') ON CONFLICT DO NOTHING`, [link.outlet_id, ev.ref, JSON.stringify(ev)], c)
@@ -193,9 +196,14 @@ export default async function channelRoutes(app: FastifyInstance) {
   app.post('/api/me/channels/orders/:id/status', async (req) => {
     const user = await requireUser(req)
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params)
-    const b = parse(z.object({ status: z.enum(STATUSES) }), req.body)
+    const b = parse(z.object({ status: z.enum(STATUSES), auto: z.boolean().optional() }), req.body)
+    const cur = await one<{ status: string }>('SELECT status FROM channel_orders WHERE id = $1 AND restaurant_id = $2', [id, user.restaurantId])
+    if (!cur) throw notFound('Order not found')
+    // Several counters report the kitchen's progress: a late or repeated report never moves an order back.
+    if (b.auto && (RANK[b.status] ?? 0) <= (RANK[cur.status] ?? 0)) return { ok: true, skipped: true }
     const o = await one<{ outlet_id: string; platform: PlatformId; ext_id: string }>('UPDATE channel_orders SET status = $3, updated_at = now() WHERE id = $1 AND restaurant_id = $2 RETURNING outlet_id, platform, ext_id', [id, user.restaurantId, b.status])
     if (!o) throw notFound('Order not found')
+    if (o.platform === 'website') await siteOrderChanged(id)
     const l = await one<Link>("SELECT * FROM channel_links WHERE outlet_id = $1 AND (platform = $2 OR platform = 'urbanpiper') ORDER BY (platform = 'urbanpiper') DESC LIMIT 1", [o.outlet_id, o.platform])
     const pushed = l ? await pushStatus(l, o.ext_id, b.status) : { pushed: false }
     return { ok: true, ...pushed }

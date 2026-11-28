@@ -54,7 +54,7 @@ export type SiteConfig = {
   offers: Offer[]
   contact: { phone: string; whatsapp: string; email: string; address: string; instagram: string; facebook: string; youtube: string; mapsUrl: string }
   hours?: Day[]
-  ordering: { enabled: boolean; delivery: boolean; pickup: boolean; minOrder: number; deliveryFee: number; freeDeliveryAbove: number; prepMins: number; area: string }
+  ordering: { enabled: boolean; delivery: boolean; pickup: boolean; minOrder: number; deliveryFee: number; freeDeliveryAbove: number; prepMins: number; area: string; pausedUntil: number; autoAccept: boolean; customHours: boolean; hours?: Day[] }
   seo: { title: string; description: string }
   reviews: { show: boolean }
 }
@@ -69,7 +69,7 @@ export type SiteData = {
   restaurant: { name: string; type: string; cuisines: string[]; city: string }
   config: SiteConfig
   outlet: { name: string; address: string; phone: string; gstRate: number; googleReviewUrl: string } | null
-  ordering: { available: boolean; provider: string | null; reason: string | null }
+  ordering: { available: boolean; provider: string | null; reason: string | null; pausedUntil?: number }
   menu: SiteItem[]
   categories: SiteCategory[]
   reviews: Reviews | null
@@ -111,7 +111,7 @@ export function defaultConfig(name = ''): SiteConfig {
     offers: [],
     contact: { phone: '', whatsapp: '', email: '', address: '', instagram: '', facebook: '', youtube: '', mapsUrl: '' },
     hours: Array.from({ length: 7 }, () => ({ closed: false, open: '11:00', close: '23:00' })),
-    ordering: { enabled: true, delivery: true, pickup: true, minOrder: 0, deliveryFee: 0, freeDeliveryAbove: 0, prepMins: 30, area: '' },
+    ordering: { enabled: true, delivery: true, pickup: true, minOrder: 0, deliveryFee: 0, freeDeliveryAbove: 0, prepMins: 30, area: '', pausedUntil: 0, autoAccept: false, customHours: false },
     seo: { title: '', description: '' },
     reviews: { show: true }
   }
@@ -141,6 +141,7 @@ export function normalizeConfig(c: SiteConfig): SiteConfig {
       order: [...order, ...HOME_BLOCKS.filter((k) => !order.includes(k))]
     },
     pages: { ...d.pages, ...(c.pages ?? {}) },
+    ordering: { ...d.ordering, ...(c.ordering ?? {}) },
     motion: { ...d.motion, ...(c.motion ?? {}) },
     offers: (c.offers ?? []).map((o) => ({ ...o, image: o.image ?? '', color: o.color ?? '', cta: o.cta ?? '' }))
   }
@@ -272,6 +273,9 @@ export function openState(hours: Day[] | undefined, at = new Date()): { open: bo
   }
   return { open: false, label: 'Closed' }
 }
+/** The hours online orders are taken in: the owner's ordering hours, or else the opening hours. */
+export const orderHours = (c: SiteConfig) => (c.ordering.customHours && c.ordering.hours ? c.ordering.hours : c.hours)
+
 export const fmtTime = (s: string) => {
   const h = Number(s.slice(0, 2)), mm = s.slice(3, 5)
   return `${((h + 11) % 12) + 1}${mm !== '00' ? ':' + mm : ''} ${h < 12 ? 'AM' : 'PM'}`

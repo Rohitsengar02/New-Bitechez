@@ -10,6 +10,7 @@ import { usePos } from '@/store/pos'
 import { api, apiBase } from '@/lib/api'
 import { Page, Button, Segmented, Field, Toggle, Badge, Modal, inputCls, spring } from '@/components/ui'
 import { MediaPicker } from '@/components/MediaLibrary'
+import { WebOrderingSwitch } from '@/components/WebOrderingSwitch'
 import { cn } from '@/lib/format'
 import SiteView from '@/website/SiteView'
 import {
@@ -49,6 +50,11 @@ export default function Website() {
   const [draft, setDraft] = useState<SiteConfig | null>(null)
   const [outletId, setOutletId] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('design')
+  // Other screens open a tab directly, like the Online orders screen's "Ordering hours" link.
+  const navTab = usePos((s) => (s.screen === 'website' ? s.tab : undefined))
+  useEffect(() => {
+    if (navTab && ['design', 'home', 'content', 'ordering', 'domain', 'google', 'orders'].includes(navTab)) setTab(navTab as Tab)
+  }, [navTab])
   const [err, setErr] = useState('')
   const [saving, setSaving] = useState(false)
   const [device, setDevice] = useState<'phone' | 'desktop'>('desktop')
@@ -597,7 +603,8 @@ function OrderingTab({ c, set, data, outletId, setOutletId }: { c: SiteConfig; s
   const noGw = data.preview.ordering.reason === 'no_gateway'
   return (
     <>
-      <Card icon={<ShoppingBag size={17} />} title="Online ordering" sub="Guests pay online when they order. There is no cash on delivery." right={<Toggle on={o.enabled} onChange={(v) => set((x) => ((x.ordering.enabled = v), x))} />}>
+      <WebOrderingSwitch />
+      <Card icon={<ShoppingBag size={17} />} title="Online ordering" sub="Guests pay online when they order. There is no cash on delivery.">
         {noGw ? (
           <div className="flex items-start gap-2 rounded-xl bg-saffron-50 p-3 text-xs text-saffron-800">
             <AlertCircle size={15} className="mt-0.5 shrink-0" />
@@ -610,6 +617,29 @@ function OrderingTab({ c, set, data, outletId, setOutletId }: { c: SiteConfig; s
           <label className="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 ring-1 ring-ink-200"><span className="flex items-center gap-2 text-sm font-semibold"><Bike size={15} /> Delivery</span><Toggle on={o.delivery} onChange={(v) => set((x) => ((x.ordering.delivery = v || !x.ordering.pickup), x))} /></label>
           <label className="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 ring-1 ring-ink-200"><span className="flex items-center gap-2 text-sm font-semibold"><Store size={15} /> Pickup</span><Toggle on={o.pickup} onChange={(v) => set((x) => ((x.ordering.pickup = v || !x.ordering.delivery), x))} /></label>
         </div>
+      </Card>
+
+      <Card icon={<Clock size={17} />} title="Ordering hours" sub="When the website takes orders (India time). Saved with the Save button." right={<Toggle on={o.customHours} onChange={(v) => set((x) => ((x.ordering.customHours = v), v && !x.ordering.hours && (x.ordering.hours = (x.hours ?? []).map((d) => ({ ...d }))), x))} label="Own ordering hours" />}>
+        {!o.customHours || !o.hours ? (
+          <p className="text-xs text-ink-500">Same as your opening hours (Content tab). Switch on to take orders in different hours, for example stop 30 minutes before closing.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {o.hours.map((d, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="w-12 text-sm font-semibold">{DAY_NAMES[i].slice(0, 3)}</span>
+                <Toggle on={!d.closed} onChange={(v) => set((x) => ((x.ordering.hours![i].closed = !v), x))} />
+                {d.closed ? <span className="text-xs text-ink-400">No orders</span> : (
+                  <>
+                    <input type="time" value={d.open} onChange={(e) => set((x) => ((x.ordering.hours![i].open = e.target.value), x))} className={cn(inputCls, 'h-9 w-auto min-w-0 flex-1')} />
+                    <span className="text-xs text-ink-400">to</span>
+                    <input type="time" value={d.close} onChange={(e) => set((x) => ((x.ordering.hours![i].close = e.target.value), x))} className={cn(inputCls, 'h-9 w-auto min-w-0 flex-1')} />
+                  </>
+                )}
+              </div>
+            ))}
+            <Button size="sm" tone="ghost" onClick={() => set((x) => ((x.ordering.hours = x.ordering.hours!.map(() => ({ ...x.ordering.hours![0] }))), x))}><Copy size={13} /> Copy Monday to every day</Button>
+          </div>
+        )}
       </Card>
 
       <Card icon={<Bike size={17} />} title="Charges & timing">
@@ -633,7 +663,7 @@ function OrderingTab({ c, set, data, outletId, setOutletId }: { c: SiteConfig; s
 
       <div className="card flex items-start gap-3 p-4 text-xs text-ink-500">
         <Info size={15} className="mt-0.5 shrink-0 text-brand-600" />
-        <div>Paid website orders arrive on your POS like Swiggy and Zomato orders, with a KOT for the kitchen. Accept them and mark them ready or delivered in More tools › Swiggy, Zomato & apps; the guest sees each step live. If you reject a paid order, refund it from your payment dashboard.</div>
+        <div>Paid website orders pop up on every counter with Accept and Reject, and ring until someone decides. Accept sends the KOT to the kitchen and prints it. The guest sees each step live: accepted, being prepared (when the kitchen taps Start), ready, then out for delivery and delivered, which you mark in More tools › Swiggy, Zomato & apps. If you reject a paid order, refund it from your payment dashboard.</div>
       </div>
     </>
   )

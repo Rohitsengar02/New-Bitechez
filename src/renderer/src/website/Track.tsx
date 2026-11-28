@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { X, Check, Phone, Loader2, ChefHat, Bike, PartyPopper, Store, Receipt, AlertCircle, CreditCard } from 'lucide-react'
+import { X, Check, Phone, Loader2, ChefHat, Bike, PartyPopper, Store, Receipt, AlertCircle, CreditCard, Flame } from 'lucide-react'
 import { type SiteData, inr } from './types'
 import { siteApi } from './cart'
 
 // Live status of a website order: paid, accepted, cooking, ready, out for delivery, delivered.
-// The restaurant moves it along from the POS (Swiggy, Zomato & apps screen); this page checks every few seconds.
+// The restaurant moves it along from the POS. The server pushes each change to this page the moment it happens
+// (Server-Sent Events); if that connection is not possible, the page checks every few seconds instead.
 
 type OrderView = {
   id: string; code: string; mode: 'delivery' | 'pickup'; name: string
@@ -17,17 +18,20 @@ type OrderView = {
 export default function Track({ id, token, data, phone, onClose }: { id: string; token: string; data: SiteData; phone: string; onClose: () => void }) {
   const [o, setO] = useState<OrderView | null>(null)
   const [err, setErr] = useState('')
+  const [live, setLive] = useState(false)
   useEffect(() => {
     let stop = false
     let timer: ReturnType<typeof setTimeout>
+    let es: EventSource | null = null
+    const finished = (r: OrderView) => r.payment === 'failed' || ['delivered', 'rejected', 'cancelled'].includes(r.kitchen ?? '')
     const load = async () => {
       try {
         const r = await siteApi<OrderView>('GET', `/api/site/order/${id}?t=${encodeURIComponent(token)}`)
         if (stop) return
         setO(r)
         setErr('')
-        const done = r.payment === 'failed' || ['delivered', 'rejected', 'cancelled'].includes(r.kitchen ?? '')
-        if (!done) timer = setTimeout(load, r.payment === 'awaiting_payment' ? 4000 : 8000)
+        // While the live connection is up, a slow check is only a safety net (and settles a payment the guest closed early).
+        if (!finished(r)) timer = setTimeout(load, r.payment === 'awaiting_payment' ? 4000 : es && es.readyState === 1 ? 30000 : 6000)
       } catch (e) {
         if (stop) return
         setErr((e as Error).message)
@@ -35,7 +39,22 @@ export default function Track({ id, token, data, phone, onClose }: { id: string;
       }
     }
     void load()
-    return () => ((stop = true), clearTimeout(timer))
+    if (typeof EventSource !== 'undefined') {
+      es = new EventSource(`/api/site/order/${id}/live?t=${encodeURIComponent(token)}`)
+      es.addEventListener('order', (ev) => {
+        try {
+          const r = JSON.parse((ev as MessageEvent).data) as OrderView
+          setO(r)
+          setErr('')
+          setLive(true)
+          if (finished(r)) es?.close()
+        } catch {
+          /* ignore */
+        }
+      })
+      es.onerror = () => setLive(false)
+    }
+    return () => ((stop = true), clearTimeout(timer), es?.close())
   }, [id, token])
 
   const pickup = o?.mode === 'pickup'
@@ -45,13 +64,14 @@ export default function Track({ id, token, data, phone, onClose }: { id: string;
   const steps = [
     { key: 'paid', label: 'Payment received', icon: CreditCard },
     { key: 'accepted', label: 'Restaurant accepted', icon: Check },
+    { key: 'preparing', label: 'Being prepared', icon: Flame },
     { key: 'ready', label: pickup ? 'Ready for pickup' : 'Packed and ready', icon: ChefHat },
     ...(pickup ? [] : [{ key: 'dispatched', label: 'Out for delivery', icon: Bike }]),
     { key: 'delivered', label: pickup ? 'Picked up' : 'Delivered', icon: PartyPopper }
   ]
-  const rank: Record<string, number> = { new: 0, accepted: 1, ready: 2, dispatched: pickup ? 2 : 3, delivered: pickup ? 3 : 4 }
+  const rank: Record<string, number> = { new: 0, accepted: 1, preparing: 2, ready: 3, dispatched: pickup ? 3 : 4, delivered: pickup ? 4 : 5 }
   const at = !o || o.payment !== 'paid' ? -1 : rank[k ?? 'new'] ?? 0
-  const headline = !o ? 'Loading your order…' : failed ? 'Payment failed' : o.payment === 'awaiting_payment' ? 'Confirming your payment…' : rejected ? 'Order could not be accepted' : k === 'delivered' ? (pickup ? 'Enjoy your meal!' : 'Delivered. Enjoy!') : k === 'dispatched' ? 'On the way to you' : k === 'ready' ? (pickup ? 'Ready! Come pick it up' : 'Packed, leaving soon') : k === 'accepted' ? 'Being prepared' : 'Order placed!'
+  const headline = !o ? 'Loading your order…' : failed ? 'Payment failed' : o.payment === 'awaiting_payment' ? 'Confirming your payment…' : rejected ? 'Order could not be accepted' : k === 'delivered' ? (pickup ? 'Enjoy your meal!' : 'Delivered. Enjoy!') : k === 'dispatched' ? 'On the way to you' : k === 'ready' ? (pickup ? 'Ready! Come pick it up' : 'Packed, leaving soon') : k === 'preparing' ? 'Being prepared' : k === 'accepted' ? 'Order accepted' : 'Order placed!'
   const sub = !o ? '' : failed ? 'No money was taken, or it will be returned by your bank automatically.' : o.payment === 'awaiting_payment' ? 'This takes a few seconds. Please keep this page open.' : rejected ? 'Sorry, the restaurant could not take this order. Your payment will be refunded to the same account. Call us if you need help.' : !k || k === 'new' ? 'Waiting for the restaurant to accept it.' : `${data.config.name || data.restaurant.name} is on it.`
 
   return (
@@ -69,6 +89,9 @@ export default function Track({ id, token, data, phone, onClose }: { id: string;
           <h1 className="bz-h mt-5 text-[2rem] font-semibold">{headline}</h1>
           <p className="bz-muted mx-auto mt-2 max-w-sm">{sub}</p>
           {o && <div className="mt-4 inline-flex items-center gap-2 rounded-full px-4 py-1.5 font-mono text-sm font-bold" style={{ background: 'var(--bz-soft)' }}><Receipt size={14} /> Order {o.code}</div>}
+          {o && live && o.payment === 'paid' && !rejected && k !== 'delivered' && (
+            <div className="bz-muted mt-2 flex items-center justify-center gap-1.5 text-xs"><span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full opacity-60" style={{ background: 'var(--bz-p)' }} /><span className="relative inline-flex size-2 rounded-full" style={{ background: 'var(--bz-p)' }} /></span> Live updates on</div>
+          )}
         </motion.div>
 
         {o && !failed && !rejected && o.payment === 'paid' && (

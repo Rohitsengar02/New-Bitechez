@@ -287,7 +287,21 @@ const stages: { id: QrStage; label: string; icon: typeof ChefHat }[] = [
 ]
 
 function Tracker({ order, stage }: { order: Placed; stage: QrStage | null }) {
-  const idx = stage === 'paid' ? 3 : Math.max(0, stages.findIndex((s) => s.id === (stage ?? 'received')))
+  const waiting = stage === 'waiting'
+  const idx = stage === 'paid' ? 3 : waiting ? -1 : Math.max(0, stages.findIndex((s) => s.id === (stage ?? 'received')))
+  if (stage === 'rejected')
+    return (
+      <div className="rounded-3xl bg-white p-4 shadow-(--shadow-card) ring-1 ring-saffron-200">
+        <div className="flex items-center justify-between">
+          <div className="text-sm font-bold">Order #{order.ref.slice(-4).toUpperCase()}</div>
+          <Badge tone="amber">Not accepted</Badge>
+        </div>
+        <p className="mt-2 text-[13px] text-ink-600">Sorry, the restaurant could not take this order right now. Please ask a staff member, or order something else.</p>
+        <div className="mt-3 space-y-0.5 border-t border-dashed border-ink-100 pt-2 text-[12.5px] text-ink-400 line-through">
+          {order.lines.map((l, i) => <div key={i} className="flex justify-between"><span>{l.qty}× {l.name}</span><span className="tabular">{inr(l.qty * l.price)}</span></div>)}
+        </div>
+      </div>
+    )
   return (
     <div className="rounded-3xl bg-white p-4 shadow-(--shadow-card) ring-1 ring-ink-100">
       <div className="mb-3 flex items-center justify-between">
@@ -296,18 +310,19 @@ function Tracker({ order, stage }: { order: Placed; stage: QrStage | null }) {
       </div>
       <div className="relative flex justify-between">
         <div className="absolute top-4 right-6 left-6 h-1 rounded-full bg-ink-100" />
-        <motion.div className="absolute top-4 left-6 h-1 rounded-full bg-brand-500" initial={{ width: 0 }} animate={{ width: `calc(${(idx / 3) * 100}% - ${(idx / 3) * 48}px)` }} transition={{ duration: 0.8, ease }} />
+        <motion.div className="absolute top-4 left-6 h-1 rounded-full bg-brand-500" initial={{ width: 0 }} animate={{ width: `calc(${(Math.max(0, idx) / 3) * 100}% - ${(Math.max(0, idx) / 3) * 48}px)` }} transition={{ duration: 0.8, ease }} />
         {stages.map((s, i) => {
           const done = i <= idx
           const Icon = s.icon
           return (
             <div key={s.id} className="relative flex w-12 flex-col items-center gap-1.5 text-center">
-              <motion.span animate={{ scale: i === idx && idx < 3 ? [1, 1.15, 1] : 1 }} transition={{ duration: 1.4, repeat: i === idx && idx < 3 ? Infinity : 0 }} className={cn('grid size-9 place-items-center rounded-full ring-4 ring-white', done ? 'bg-brand-500 text-white' : 'bg-ink-100 text-ink-400')}><Icon size={16} /></motion.span>
+              <motion.span animate={{ scale: (i === idx && idx < 3) || (waiting && i === 0) ? [1, 1.15, 1] : 1 }} transition={{ duration: 1.4, repeat: (i === idx && idx < 3) || (waiting && i === 0) ? Infinity : 0 }} className={cn('grid size-9 place-items-center rounded-full ring-4 ring-white', done ? 'bg-brand-500 text-white' : 'bg-ink-100 text-ink-400')}><Icon size={16} /></motion.span>
               <span className={cn('text-[10.5px] leading-tight font-semibold', done ? 'text-ink-800' : 'text-ink-400')}>{s.label}</span>
             </div>
           )
         })}
       </div>
+      {waiting && <div className="mt-3 flex items-center gap-2 rounded-xl bg-saffron-50 px-3 py-2 text-[12px] font-semibold text-saffron-700"><Clock size={13} /> Sent. Waiting for the restaurant to accept your order.</div>}
       <div className="mt-3 space-y-0.5 border-t border-dashed border-ink-100 pt-2 text-[12.5px] text-ink-600">
         {order.lines.map((l, i) => <div key={i} className="flex justify-between"><span>{l.qty}× {l.name}</span><span className="tabular">{inr(l.qty * l.price)}</span></div>)}
       </div>
@@ -806,7 +821,7 @@ function MenuPage({ table, outlet, guest, menu, qtyOf, add, dec, setPick, reques
     () => menu.filter((m) => m.available && (!veg || m.veg) && (cat === 'all' || (cat === 'fav' ? guest.favourites.includes(m.id) : m.category === cat)) && (!q || m.name.toLowerCase().includes(q.toLowerCase()))),
     [menu, cat, q, veg, guest.favourites]
   )
-  const live = placed.find((p) => !['served', 'paid'].includes(statuses[p.ref] ?? 'received'))
+  const live = placed.find((p) => !['served', 'paid', 'rejected'].includes(statuses[p.ref] ?? 'received'))
   return (
     <>
       <div className="relative overflow-hidden bg-gradient-to-br from-brand-500 via-brand-600 to-brand-800 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-14 text-white">
@@ -833,7 +848,7 @@ function MenuPage({ table, outlet, guest, menu, qtyOf, add, dec, setPick, reques
         {live && (
           <motion.button initial={{ opacity: 0 }} animate={{ opacity: 1 }} onClick={openOrders} className="flex w-full items-center gap-3 rounded-2xl bg-saffron-50 p-3 text-left ring-1 ring-saffron-100">
             <span className="grid size-9 place-items-center rounded-xl bg-saffron-400 text-white"><Flame size={18} /></span>
-            <div className="flex-1"><div className="text-sm font-bold">Order #{live.ref.slice(-4).toUpperCase()} is {statuses[live.ref] === 'preparing' ? 'being cooked' : statuses[live.ref] === 'ready' ? 'ready' : 'with the kitchen'}</div><div className="text-[11px] text-ink-500">Tap to track</div></div>
+            <div className="flex-1"><div className="text-sm font-bold">Order #{live.ref.slice(-4).toUpperCase()} is {statuses[live.ref] === 'waiting' ? 'waiting for the restaurant to accept' : statuses[live.ref] === 'rejected' ? 'not accepted' : statuses[live.ref] === 'preparing' ? 'being cooked' : statuses[live.ref] === 'ready' ? 'ready' : 'with the kitchen'}</div><div className="text-[11px] text-ink-500">Tap to track</div></div>
             <ChevronRight size={18} className="text-ink-300" />
           </motion.button>
         )}

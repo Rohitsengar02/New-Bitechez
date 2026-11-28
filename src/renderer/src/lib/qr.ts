@@ -20,10 +20,11 @@ export type QrEvent =
   | { type: 'request'; table: string; kind: 'Service' | 'Refill' | 'Bill' | 'Assistance' | 'Special'; note: string; at: number }
   | { type: 'feedback'; table: string; ref: string; stars: number; comment?: string; at: number }
   | { type: 'reward'; ref: string; orderRef: string; table: string; amount: number; points: number; name?: string; phone?: string; source?: 'loyalty' | 'games'; at: number }
-  | { type: 'online'; ref: string; channelOrderId: string; platform: string; platformName: string; channel: string; extId: string; name?: string; phone?: string; address?: string; note?: string; payment?: string; total: number; test?: boolean; paid?: { amount: number; provider: string; paymentId?: string | null }; mode?: 'delivery' | 'pickup'; lines: { name: string; qty: number; price: number; itemId?: string; variant?: string; note?: string }[]; at: number }
+  | { type: 'online'; ref: string; channelOrderId: string; platform: string; platformName: string; channel: string; extId: string; name?: string; phone?: string; address?: string; note?: string; payment?: string; total: number; test?: boolean; paid?: { amount: number; provider: string; paymentId?: string | null }; mode?: 'delivery' | 'pickup'; lines: { name: string; qty: number; price: number; itemId?: string; variant?: string; note?: string }[]; autoAccepted?: boolean; at: number }
   | { type: 'payment'; ref: string; table: string; orderId: string; amount: number; provider: string; paymentId?: string | null; source: 'pos' | 'qr'; device?: string | null; at: number }
 
-export type QrStage = 'received' | 'preparing' | 'ready' | 'served' | 'paid'
+/** waiting: the restaurant has not accepted it yet. rejected: the restaurant turned it down. */
+export type QrStage = 'waiting' | 'rejected' | 'received' | 'preparing' | 'ready' | 'served' | 'paid'
 
 const CH = 'bitechez-qr'
 const INBOX = 'bitechez-qr-inbox'

@@ -1,6 +1,6 @@
 import { Activity, Suspense, lazy, useEffect, useState, type ComponentType } from 'react'
 import { useDirectory } from '@/store/directory'
-import { usePos, type ScreenId } from '@/store/pos'
+import { usePos, setConfirmPolicy, type ScreenId } from '@/store/pos'
 import { nav } from '@/components/nav'
 import { Header, NavTabs, BottomBar, CommandPalette, Toasts } from '@/components/Shell'
 import { PinLock, useLockGuards } from '@/components/PinLock'
@@ -8,6 +8,7 @@ import { screenAllowed, useModulesVersion } from '@/lib/modules'
 import { PlanLocked } from '@/components/PlanLocked'
 import Dashboard from '@/screens/Dashboard'
 import Pos from '@/screens/Pos'
+
 const Tables = lazy(() => import('@/screens/Tables'))
 const Subscription = lazy(() => import('@/screens/Subscription'))
 const Payments = lazy(() => import('@/screens/Payments'))
@@ -38,6 +39,10 @@ const ContactScreen = lazy(() => import('@/screens/Contact'))
 const Website = lazy(() => import('@/screens/Website'))
 import { ApprovalModal, PrintArea, AutoPrint } from '@/components/Global'
 import { LiveAlerts } from '@/components/LiveAlerts'
+import { IncomingOrders } from '@/components/IncomingOrders'
+import { KitchenRing } from '@/components/KitchenRing'
+import { startOnlineStatusSync } from '@/lib/onlineStatus'
+import { useOps } from '@/store/ops'
 import { ControlBanner, UpdatePopup } from '@/components/ControlCenter'
 import { listenQr, publishStatus, publishMenu, type QrStage } from '@/lib/qr'
 import { startAutomations } from '@/store/automations'
@@ -48,6 +53,12 @@ import '@/store/directory'
 import { useAccount } from '@/store/account'
 import { AccountBanner, AccountGate } from '@/components/Cloud'
 import { OnScreenKeyboard } from '@/components/OnScreenKeyboard'
+
+// QR orders, and app orders when auto-accept is off, wait for Accept / Reject (components/IncomingOrders.tsx).
+setConfirmPolicy(() => {
+  const o = useOps.getState().outlet
+  return { qr: o.confirmQr !== false, web: true, apps: !o.autoAcceptOnline }
+})
 
 const screens: Record<ScreenId, ComponentType> = {
   dashboard: Dashboard,
@@ -117,6 +128,8 @@ export default function App() {
     const off = listenQr((e) => usePos.getState().receiveQr(e))
     const push = (s: ReturnType<typeof usePos.getState>) => {
       const map: Record<string, QrStage> = {}
+      // Orders waiting for Accept / Reject, and the ones the team turned down.
+      for (const x of s.incoming) if (x.kind === 'qr' && x.status !== 'accepted') map[x.id] = x.status === 'rejected' ? 'rejected' : 'waiting'
       const refs = new Set(s.kots.filter((k) => k.qrRef).map((k) => k.qrRef!))
       for (const ref of refs) {
         const ks = s.kots.filter((k) => k.qrRef === ref)
@@ -130,11 +143,12 @@ export default function App() {
     const menuForGuests = (s: ReturnType<typeof usePos.getState>) => s.menu.map((m) => ({ ...m, _cat: s.categories.find((c) => c.id === m.category) }))
     publishMenu(menuForGuests(usePos.getState()))
     const unsub = usePos.subscribe((s, prev) => {
-      if (s.kots !== prev.kots || s.orders !== prev.orders) push(s)
+      if (s.kots !== prev.kots || s.orders !== prev.orders || s.incoming !== prev.incoming) push(s)
       if (s.menu !== prev.menu || s.categories !== prev.categories) publishMenu(menuForGuests(s))
     })
     const stopAuto = startAutomations()
-    return () => (off(), unsub(), stopAuto())
+    const stopOnline = startOnlineStatusSync()
+    return () => (off(), unsub(), stopAuto(), stopOnline())
   }, [])
 
   useEffect(() => {
@@ -196,6 +210,8 @@ export default function App() {
       <CommandPalette />
       <Toasts />
       <LiveAlerts />
+      <IncomingOrders />
+      <KitchenRing />
       <UpdatePopup />
       <OnScreenKeyboard />
       <PinLock />
