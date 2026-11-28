@@ -36,29 +36,45 @@ export async function openCashfree(paymentSessionId: string, mode: string): Prom
   return !(r.error && !r.paymentDetails)
 }
 
-/** Opens Cashfree Checkout for a plan and term (12, 24, 36 or 48 months). Resolves true when the server has
- *  confirmed the payment and the plan is active. The server prices the term itself and refuses anything else. */
+export type PlanPayResult = 'paid' | 'cancelled'
+/** The bank took the payment but has not confirmed it yet. The webhook turns the plan on when it does. */
+export class PaymentPending extends Error {}
+export const PAY_CANCELLED_MSG = 'Payment was cancelled or did not go through. No money was taken. You can try again.'
+
+/** Opens Cashfree Checkout for a plan and term with any session token (sign-up uses the new account's token
+ *  before the app signs in). 'paid' only once our server has confirmed the money with Cashfree; 'cancelled'
+ *  when the payer closed the checkout, the payment failed, or the bank declined. Throws only when the bank is
+ *  still confirming after a while (the webhook turns the plan on by itself then). */
+export async function checkoutPlan(token: string, planId: string, months: number, coupon?: string): Promise<PlanPayResult> {
+  const o = await api('POST', '/api/billing/checkout', { token, body: { planId, months, ...(coupon ? { coupon } : {}) } })
+  await loadCashfree()
+  const make = (window as unknown as { Cashfree: (opts: { mode: 'sandbox' | 'production' }) => CashfreeSdk }).Cashfree
+  const verify = () => api<{ status: string }>('POST', '/api/billing/verify', { token, body: { orderId: o.orderId } })
+  const result = await make({ mode: o.mode === 'sandbox' ? 'sandbox' : 'production' }).checkout({ paymentSessionId: o.paymentSessionId, redirectTarget: '_modal' })
+  if (result.error && !result.paymentDetails) {
+    // Closed by the payer or failed: still ask the server once, in case the money went through just before closing.
+    const v = await verify().catch(() => ({ status: 'pending' }))
+    return v.status === 'paid' ? 'paid' : 'cancelled'
+  }
+  // The checkout says a payment happened. The bank can take a few seconds to confirm, so check a few times.
+  for (let i = 0; i < 6; i++) {
+    const v = await verify().catch(() => ({ status: 'pending' }))
+    if (v.status === 'paid') return 'paid'
+    // Every attempt on this order failed or was dropped (the server asks Cashfree, never the browser).
+    if (v.status === 'failed') return 'cancelled'
+    await new Promise((r) => setTimeout(r, 2500))
+  }
+  throw new PaymentPending('Payment is still being confirmed by the bank. Your plan will turn on by itself within a few minutes.')
+}
+
+/** Opens Cashfree Checkout for a plan and term (12, 24, 36 or 48 months, or the one-month plan). Resolves true when
+ *  the server has confirmed the payment and the plan is active. The server prices the term itself and refuses anything else. */
 export async function payForPlan(planId: string, months: number, coupon?: string): Promise<boolean> {
   const a = useAccount.getState().account
   if (!a) return false
-  const o = await api('POST', '/api/billing/checkout', { token: a.token, body: { planId, months, ...(coupon ? { coupon } : {}) } })
-  await loadCashfree()
-  const make = (window as unknown as { Cashfree: (opts: { mode: 'sandbox' | 'production' }) => CashfreeSdk }).Cashfree
-  const result = await make({ mode: o.mode === 'sandbox' ? 'sandbox' : 'production' }).checkout({ paymentSessionId: o.paymentSessionId, redirectTarget: '_modal' })
-  if (result.error && !result.paymentDetails) {
-    // Closed by the user or failed: still ask the server once, in case the money went through.
-    const v = await api<{ status: string }>('POST', '/api/billing/verify', { token: a.token, body: { orderId: o.orderId } }).catch(() => ({ status: 'pending' }))
-    if (v.status === 'paid') return (await useAccount.getState().refresh(), true)
-    return false
-  }
-  // The bank can take a few seconds to confirm, so check a few times.
-  for (let i = 0; i < 6; i++) {
-    const v = await api<{ status: string }>('POST', '/api/billing/verify', { token: a.token, body: { orderId: o.orderId } })
-    if (v.status === 'paid') return (await useAccount.getState().refresh(), true)
-    if (v.status === 'failed') return false
-    await new Promise((r) => setTimeout(r, 2500))
-  }
-  throw new Error('Payment is still being confirmed by the bank. Your plan will turn on by itself within a few minutes.')
+  if ((await checkoutPlan(a.token, planId, months, coupon)) !== 'paid') return false
+  await useAccount.getState().refresh()
+  return true
 }
 
 export function PlanCards({ current, onDone, compact }: { current?: string; onDone?: () => void; compact?: boolean }) {
@@ -72,6 +88,7 @@ export function PlanCards({ current, onDone, compact }: { current?: string; onDo
     setErr('')
     try {
       if (await payForPlan(p.id, months)) onDone?.()
+      else setErr(PAY_CANCELLED_MSG)
     } catch (e) {
       setErr(errMsg(e))
     } finally {

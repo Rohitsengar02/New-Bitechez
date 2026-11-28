@@ -95,6 +95,11 @@ async function settle(orderId: string, actor: string) {
     await q("UPDATE payments SET status = 'failed' WHERE id = $1 AND status = 'pending'", [p.id])
     return { status: 'failed' as const }
   }
+  // The order stays ACTIVE after a failed or dropped attempt (the payer may retry inside the checkout).
+  // When every attempt so far failed, was dropped or cancelled, tell the app so it can send the payer back
+  // to pick a plan again. The row stays pending: a late success still activates it through the webhook.
+  const pays = await cf<CfPayment[]>('GET', `/orders/${encodeURIComponent(orderId)}/payments`).catch(() => [] as CfPayment[])
+  if (pays.length && pays.every((x) => ['FAILED', 'USER_DROPPED', 'CANCELLED', 'VOID'].includes(String(x.payment_status).toUpperCase()))) return { status: 'failed' as const }
   return { status: 'pending' as const }
 }
 
