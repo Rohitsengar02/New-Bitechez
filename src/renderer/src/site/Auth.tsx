@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeft, ArrowRight, Check, Eye, EyeOff, Phone, Mail, User, Lock, Store, MapPin, FileCheck2, Settings2, Crown, KeyRound, ShieldCheck,
-  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn, CreditCard, BadgeCheck, Smartphone
+  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn, CreditCard, BadgeCheck, Smartphone, Loader2
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
@@ -927,10 +927,81 @@ function PinInput({ value, onChange, autoFocus }: { value: string; onChange: (v:
 
 // ---------------------------------------------------------------- welcome
 
+function SetupAnimation({ account, onDone }: { account: Account; onDone: () => void }) {
+  const tasks = useMemo(
+    () => [
+      { icon: Store, label: `Creating ${account.restaurant.name}` },
+      { icon: FileCheck2, label: account.business.gstRegistered ? 'Putting your GSTIN and address on bills' : 'Putting your name and address on bills' },
+      ...(account.setup.services.includes('Dine In') ? [{ icon: UtensilsCrossed, label: `Laying out ${account.setup.tables} tables` }] : []),
+      { icon: KeyRound, label: 'Securing the counter with your PIN' },
+      { icon: Crown, label: `Turning on your ${account.plan?.name ?? ''} features` },
+      { icon: ShieldCheck, label: 'Backing up to the BiteChez cloud' }
+    ],
+    [account]
+  )
+  const [done, setDone] = useState(0)
+  useEffect(() => {
+    const quick = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    const step = quick ? 220 : 620
+    const t = setInterval(() => setDone((n) => n + 1), step)
+    return () => clearInterval(t)
+  }, [])
+  useEffect(() => {
+    if (done > tasks.length) {
+      const t = setTimeout(onDone, 500)
+      return () => clearTimeout(t)
+    }
+  }, [done, tasks.length, onDone])
+  const pct = Math.min(100, Math.round((Math.min(done, tasks.length) / tasks.length) * 100))
+  const Cur = tasks[Math.min(done, tasks.length - 1)].icon
+  const r = 54
+  const c = 2 * Math.PI * r
+  return (
+    <motion.div key="setup" exit={{ opacity: 0, scale: 1.04 }} transition={{ duration: 0.4, ease }} className="relative grid min-h-dvh place-items-center overflow-hidden bg-gradient-to-br from-brand-700 via-brand-800 to-[#06301e] px-5 py-10 text-white">
+      <motion.div aria-hidden animate={{ scale: [1, 1.15, 1], opacity: [0.35, 0.6, 0.35] }} transition={{ duration: 4, repeat: Infinity }} className="pointer-events-none absolute top-1/2 left-1/2 size-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-400/20 blur-3xl" />
+      <div className="relative w-full max-w-sm text-center">
+        <div className="relative mx-auto size-36">
+          <svg viewBox="0 0 128 128" className="absolute inset-0 -rotate-90">
+            <circle cx="64" cy="64" r={r} fill="none" stroke="rgb(255 255 255 / 0.12)" strokeWidth="8" />
+            <motion.circle cx="64" cy="64" r={r} fill="none" stroke="url(#setup-ring)" strokeWidth="8" strokeLinecap="round" strokeDasharray={c} animate={{ strokeDashoffset: c - (c * pct) / 100 }} transition={{ duration: 0.5, ease }} />
+            <defs><linearGradient id="setup-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#7ee2a8" /><stop offset="100%" stopColor="#ffb02e" /></linearGradient></defs>
+          </svg>
+          <div className="absolute inset-0 grid place-items-center">
+            <AnimatePresence mode="wait">
+              {pct < 100 ? (
+                <motion.span key={done} initial={{ scale: 0.4, opacity: 0, rotate: -20 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ type: 'spring', stiffness: 320, damping: 18 }} className="grid size-16 place-items-center rounded-2xl bg-white/10 ring-1 ring-white/20"><Cur size={28} /></motion.span>
+              ) : (
+                <motion.span key="ok" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 14 }} className="grid size-16 place-items-center rounded-full bg-brand-400 text-brand-900"><Check size={32} strokeWidth={3} /></motion.span>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+        <div className="mt-6 text-2xl font-extrabold tracking-tight sm:text-3xl">{pct < 100 ? 'Setting up your POS' : 'All set'}</div>
+        <div className="mt-1 text-sm text-brand-100/80 tabular-nums">{pct}% done</div>
+        <ul className="mt-7 space-y-2.5 text-left">
+          {tasks.map((t, i) => {
+            const state = i < done ? 'done' : i === done ? 'now' : 'wait'
+            return (
+              <motion.li key={t.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: state === 'wait' ? 0.4 : 1, y: 0 }} transition={{ delay: i * 0.06 }} className="flex items-center gap-3 rounded-xl bg-white/[0.06] px-3.5 py-2.5 text-sm font-semibold ring-1 ring-white/10">
+                <span className={cn('grid size-6 shrink-0 place-items-center rounded-full transition-colors', state === 'done' ? 'bg-brand-400 text-brand-900' : 'ring-2 ring-white/25')}>
+                  {state === 'done' ? <Check size={14} strokeWidth={3} /> : state === 'now' ? <span className="size-3 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : null}
+                </span>
+                <span className="min-w-0 truncate">{t.label}</span>
+              </motion.li>
+            )
+          })}
+        </ul>
+      </div>
+    </motion.div>
+  )
+}
+
 function Welcome({ account: first, paid: paid0, payErr }: { account: Account; paid: 'paid' | 'skipped' | null; payErr: string }) {
   const account = useAccount((s) => s.account) ?? first
   const payOnline = useOnlinePayments()
   const [paid, setPaid] = useState(paid0)
+  const [setup, setSetup] = useState(true)
+  const finishSetup = useCallback(() => setSetup(false), [])
   const terms = usePlanTerms()
   const [months, setMonths] = useState(terms.months[0] ?? 12)
   const [busy, setBusy] = useState(false)
@@ -949,50 +1020,58 @@ function Welcome({ account: first, paid: paid0, payErr }: { account: Account; pa
   }
   const bits = useMemo(() => Array.from({ length: 40 }, (_, i) => ({ x: (Math.random() - 0.5) * 700, y: -Math.random() * 500 - 80, r: Math.random() * 540, c: ['#31d17f', '#ffb02e', '#0fb866', '#ffd27a', '#0b4d31'][i % 5], d: Math.random() * 0.3 })), [])
   const checklist = [
-    ['Restaurant name, address and GSTIN on bills', true],
+    [account.business.gstRegistered ? 'Restaurant name, address and GSTIN on bills' : 'Restaurant name and address on bills', true],
     ['Owner PIN set for the counter', true],
     [`${account.setup.tables} tables ready on the floor`, account.setup.services.includes('Dine In')],
     ['Add your menu items', false],
     ['Connect the thermal printer', false]
   ] as const
   return (
-    <div className="relative grid min-h-dvh place-items-center overflow-hidden bg-gradient-to-b from-brand-50 to-white px-5">
-      <div className="pointer-events-none absolute top-1/3 left-1/2">
-        {bits.map((b, i) => (
-          <motion.span key={i} initial={{ x: 0, y: 0, opacity: 1, rotate: 0 }} animate={{ x: b.x, y: [0, b.y, b.y + 600], opacity: [1, 1, 0], rotate: b.r }} transition={{ duration: 2.4, delay: b.d, ease: 'easeOut' }} className="absolute size-2.5 rounded-[3px]" style={{ background: b.c }} />
-        ))}
-      </div>
-      <motion.div initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.6, ease }} className="relative w-full max-w-lg rounded-3xl bg-white p-8 text-center shadow-[0_30px_80px_-20px_rgb(11_77_49/0.3)] ring-1 ring-ink-100">
-        <motion.span initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 0.2 }} className="mx-auto grid size-16 place-items-center rounded-2xl bg-brand-500 text-white shadow-(--shadow-glow)"><PartyPopper size={30} /></motion.span>
-        <h1 className="mt-5 text-3xl font-extrabold tracking-tight">{account.restaurant.name} is ready</h1>
-        <p className="mt-2 text-ink-500">
-          Welcome, {account.owner.name.split(' ')[0]}. {!account.plan?.price_monthly ? `You are on the free ${account.plan?.name ?? 'Starter'} plan.` : paid === 'paid' ? `Payment received. Your ${account.plan.name} plan is active.` : `Your ${account.plan.name} trial runs until ${new Date(account.trialEnds ?? Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}.`}
-        </p>
-        {!!account.plan?.price_monthly && paid !== 'paid' && payOnline && (
-          <div className="mt-4 rounded-2xl bg-saffron-50 p-3.5 text-left text-sm ring-1 ring-saffron-100">
-            <div className="flex items-center gap-3">
-              <CreditCard size={18} className="shrink-0 text-saffron-600" />
-              <span className="flex-1 font-semibold text-ink-700">Pay for {account.plan.name} ({months} months) now and keep your trial days.</span>
-              <button onClick={pay} disabled={busy} className="h-9 shrink-0 rounded-xl bg-ink-900 px-3.5 text-xs font-bold text-white disabled:opacity-60">{busy ? 'Opening…' : 'Pay now'}</button>
-            </div>
-            <TermPicker value={months} onChange={setMonths} className="mt-3" />
-            {err && <div className="mt-2 text-xs text-ink-600">{err}</div>}
+    <AnimatePresence mode="wait">
+      {setup ? (
+        <SetupAnimation key="setup" account={account} onDone={finishSetup} />
+      ) : (
+        <motion.div key="ready" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative min-h-dvh overflow-x-hidden overflow-y-auto bg-[radial-gradient(ellipse_at_top,#dcf5e6,transparent_60%),linear-gradient(to_bottom,#f2fbf6,#ffffff)] px-4 py-8 sm:py-12">
+          <div className="pointer-events-none fixed top-1/4 left-1/2 z-10">
+            {bits.map((b, i) => (
+              <motion.span key={i} initial={{ x: 0, y: 0, opacity: 1, rotate: 0 }} animate={{ x: b.x, y: [0, b.y, b.y + 700], opacity: [1, 1, 0], rotate: b.r }} transition={{ duration: 2.6, delay: 0.15 + b.d, ease: 'easeOut' }} className="absolute size-2.5 rounded-[3px]" style={{ background: b.c }} />
+            ))}
           </div>
-        )}
-        {paid === 'paid' && (
-          <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-brand-50 p-3 text-sm font-bold text-brand-700"><BadgeCheck size={18} /> Paid with Cashfree</div>
-        )}
-        <ul className="mt-6 space-y-2 text-left">
-          {checklist.map(([t, done], i) => (
-            <motion.li key={t} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.4 + i * 0.08 }} className="flex items-center gap-3 rounded-xl bg-ink-50 px-3.5 py-2.5 text-sm font-semibold">
-              <span className={cn('grid size-6 shrink-0 place-items-center rounded-full', done ? 'bg-brand-500 text-white' : 'ring-2 ring-ink-200')}>{done && <Check size={14} strokeWidth={3} />}</span>
-              <span className={done ? 'text-ink-800' : 'text-ink-500'}>{t}</span>
-            </motion.li>
-          ))}
-        </ul>
-        <div className="mt-7"><Primary onClick={() => goTo('/app')}>Open my POS <ArrowRight size={18} /></Primary></div>
-        <p className="mt-3 text-xs text-ink-400">Unlock the counter with the PIN you just set.</p>
-      </motion.div>
-    </div>
+          <div className="grid min-h-[calc(100dvh-4rem)] place-items-center sm:min-h-[calc(100dvh-6rem)]">
+            <motion.div initial={{ opacity: 0, y: 40, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 220, damping: 22 }} className="relative w-full max-w-md rounded-[28px] bg-white p-5 text-center shadow-[0_30px_80px_-20px_rgb(11_77_49/0.35)] ring-1 ring-ink-100 sm:p-8">
+              <motion.span initial={{ scale: 0, rotate: -25 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 13, delay: 0.25 }} className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-500 text-white shadow-(--shadow-glow) sm:size-16"><PartyPopper size={28} /></motion.span>
+              <h1 className="mt-4 text-2xl font-extrabold tracking-tight break-words sm:mt-5 sm:text-3xl">{account.restaurant.name} is ready</h1>
+              <p className="mt-2 text-sm text-ink-500 sm:text-base">
+                Welcome, {account.owner.name.split(' ')[0]}. {!account.plan?.price_monthly ? `You are on the free ${account.plan?.name ?? 'Starter'} plan.` : paid === 'paid' ? `Payment received. Your ${account.plan.name} plan is active.` : `Your ${account.plan.name} trial runs until ${new Date(account.trialEnds ?? Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}.`}
+              </p>
+              {!!account.plan?.price_monthly && paid !== 'paid' && payOnline && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }} className="mt-4 rounded-2xl bg-saffron-50 p-3 text-left text-sm ring-1 ring-saffron-100 sm:p-3.5">
+                  <div className="flex items-start gap-2.5">
+                    <CreditCard size={18} className="mt-0.5 shrink-0 text-saffron-600" />
+                    <span className="flex-1 font-semibold text-ink-700">Pay for {account.plan.name} ({months} months) now and keep your {Math.max(0, Math.ceil(((account.trialEnds ?? Date.now()) - Date.now()) / 86400_000))} trial days.</span>
+                  </div>
+                  <TermPicker value={months} onChange={setMonths} compact className="mt-3" />
+                  <button onClick={pay} disabled={busy} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ink-900 text-sm font-bold text-white transition hover:bg-ink-800 disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />}{busy ? 'Opening payment…' : `Pay now for ${months} months`}</button>
+                  {err && <div className="mt-2 text-xs text-ink-600">{err}</div>}
+                </motion.div>
+              )}
+              {paid === 'paid' && (
+                <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-brand-50 p-3 text-sm font-bold text-brand-700"><BadgeCheck size={18} /> Paid with Cashfree</div>
+              )}
+              <ul className="mt-5 space-y-2 text-left sm:mt-6">
+                {checklist.map(([t, done], i) => (
+                  <motion.li key={t} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.45 + i * 0.07 }} className="flex items-center gap-3 rounded-xl bg-ink-50 px-3 py-2.5 text-[13px] font-semibold sm:px-3.5 sm:text-sm">
+                    <span className={cn('grid size-6 shrink-0 place-items-center rounded-full', done ? 'bg-brand-500 text-white' : 'ring-2 ring-ink-200')}>{done && <Check size={14} strokeWidth={3} />}</span>
+                    <span className={done ? 'text-ink-800' : 'text-ink-500'}>{t}</span>
+                  </motion.li>
+                ))}
+              </ul>
+              <div className="mt-6 sm:mt-7"><Primary onClick={() => goTo('/app')}>Open my POS <ArrowRight size={18} /></Primary></div>
+              <p className="mt-3 text-xs text-ink-400">Unlock the counter with the PIN you just set.</p>
+            </motion.div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }
