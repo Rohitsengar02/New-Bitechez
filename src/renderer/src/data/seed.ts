@@ -45,6 +45,10 @@ export interface MenuItem {
   stock: number
   available: boolean
   prepMins: number
+  /** GST rate in % for this item. Without it the outlet's default rate applies. */
+  gstRate?: number
+  /** HSN or SAC code for the GST return. Default: 996331 (restaurant service). */
+  hsn?: string
 }
 
 export const categories: Category[] = [
@@ -149,6 +153,8 @@ export interface Staff {
   perms?: string[]
   /** Custom screens for this person ('all' or a list). Without them the role's defaults apply. */
   screens?: string[] | 'all'
+  /** Buttons hidden for this person (ids from lib/access.ts). */
+  hide?: string[]
 }
 
 export const staff: Staff[] = [

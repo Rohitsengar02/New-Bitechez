@@ -1,16 +1,17 @@
-import { useState } from 'react'
-import { Plus, Pencil, Archive, ArchiveRestore, Eye, EyeOff, Check, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Plus, Pencil, Archive, ArchiveRestore, Eye, EyeOff, Check, X, CalendarRange } from 'lucide-react'
+import { MODULES, moduleInfo, type Module } from '@/lib/modules'
 import { Button, Modal, Field, inputCls, Toggle, Badge } from '@/components/ui'
 import { cn } from '@/lib/format'
 import { useQuery, aapi, act, can, rupees, Loading, ErrorBox, PageHead } from './kit'
 
-type Limits = { outlets: number | null; counters: number | null; staff: number | null; waMessages: number; qrOrdering: boolean; aggregators: boolean; inventory: boolean; crm: boolean; kds: boolean; ai: boolean }
+type Limits = { outlets: number | null; counters: number | null; staff: number | null; waMessages: number; qrOrdering: boolean; aggregators: boolean; inventory: boolean; crm: boolean; kds: boolean; ai: boolean; modules?: Module[] }
 type Plan = { id: string; name: string; blurb: string; tag: string | null; price_monthly: number; price_yearly: number; features: string[]; limits: Limits; is_public: boolean; sort: number; archived: boolean; restaurants: number }
 
-const FEATURES: [keyof Limits, string][] = [['qrOrdering', 'QR table ordering'], ['aggregators', 'Swiggy / Zomato orders'], ['inventory', 'Inventory & recipes'], ['crm', 'Customers & loyalty'], ['kds', 'Kitchen display'], ['ai', 'AI insights']]
+const modsOf = (l: Limits): Module[] => (Array.isArray(l.modules) ? MODULES.filter((m) => l.modules!.includes(m)) : [...MODULES])
 const blank: Plan = {
   id: '', name: '', blurb: '', tag: null, price_monthly: 0, price_yearly: 0, features: [], is_public: true, sort: 10, archived: false, restaurants: 0,
-  limits: { outlets: 1, counters: 2, staff: 10, waMessages: 500, qrOrdering: true, aggregators: false, inventory: true, crm: true, kds: true, ai: false }
+  limits: { outlets: 1, counters: 2, staff: 10, waMessages: 500, qrOrdering: true, aggregators: false, inventory: true, crm: true, kds: true, ai: false, modules: MODULES.filter((m) => !['online', 'ai', 'outlets', 'website', 'games', 'payroll'].includes(m)) }
 }
 
 export default function Plans() {
@@ -26,9 +27,10 @@ export default function Plans() {
     <>
       <PageHead
         title="Plans & pricing"
-        sub="Prices, limits and WhatsApp message allowances. Changes apply to every restaurant on the plan right away."
+        sub="Prices, features, limits and WhatsApp allowances. Restaurants see only the features ticked on their plan. Changes reach the website and sign-up within a minute, and every POS within two minutes."
         actions={mgr && <Button tone="primary" onClick={() => (setEdit({ ...blank, limits: { ...blank.limits } }), setIsNew(true))}><Plus size={16} /> New plan</Button>}
       />
+      <TermsCard />
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {plans.map((p) => (
           <div key={p.id} className={cn('card flex flex-col p-5', p.archived && 'opacity-60')}>
@@ -48,7 +50,7 @@ export default function Plans() {
               <span className="text-3xl font-extrabold tracking-tight">{rupees(p.price_monthly)}</span>
               <span className="text-sm text-ink-400">/ month</span>
             </div>
-            <div className="text-xs text-ink-500">{rupees(p.price_yearly)} / year{p.price_monthly > 0 && p.price_yearly > 0 && ` · saves ${Math.round((1 - p.price_yearly / (p.price_monthly * 12)) * 100)}%`}</div>
+            <div className="text-xs text-ink-500">{rupees(p.price_yearly > 0 ? p.price_yearly : p.price_monthly * 12)} for 12 months{p.price_monthly > 0 && p.price_yearly > 0 && ` · saves ${Math.round((1 - p.price_yearly / (p.price_monthly * 12)) * 100)}%`}</div>
             {p.blurb && <p className="mt-2 text-sm text-ink-500">{p.blurb}</p>}
             <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
               {[['Outlets', p.limits.outlets], ['Counters', p.limits.counters], ['Staff', p.limits.staff], ['WhatsApp / mo', p.limits.waMessages]].map(([l, v]) => (
@@ -59,11 +61,14 @@ export default function Plans() {
               ))}
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {FEATURES.map(([k, l]) => (
-                <span key={k} className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold', p.limits[k] ? 'bg-brand-50 text-brand-700' : 'bg-ink-50 text-ink-300 line-through')}>
-                  {p.limits[k] ? <Check size={11} /> : <X size={11} />}{l}
-                </span>
-              ))}
+              {MODULES.map((m) => {
+                const on = modsOf(p.limits).includes(m)
+                return (
+                  <span key={m} className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold', on ? 'bg-brand-50 text-brand-700' : 'bg-ink-50 text-ink-300 line-through')}>
+                    {on ? <Check size={11} /> : <X size={11} />}{moduleInfo[m].label}
+                  </span>
+                )
+              })}
             </div>
             {mgr && (
               <div className="mt-auto flex gap-2 pt-4">
@@ -96,10 +101,12 @@ function PlanEditor({ plan, isNew, onClose, onSaved }: { plan: Plan; isNew: bool
   const [p, setP] = useState(plan)
   const [feat, setFeat] = useState(plan.features.join('\n'))
   const L = (k: keyof Limits, v: unknown) => setP({ ...p, limits: { ...p.limits, [k]: v } })
+  const [mods, setMods] = useState<Module[]>(modsOf(plan.limits))
+  const tick = (m: Module, on: boolean) => setMods(on ? MODULES.filter((x) => x === m || mods.includes(x)) : mods.filter((x) => x !== m))
   const save = async () => {
     const body = {
       name: p.name.trim(), blurb: p.blurb, tag: p.tag?.trim() || null, price_monthly: p.price_monthly, price_yearly: p.price_yearly,
-      features: feat.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20), limits: p.limits, is_public: p.is_public, sort: p.sort
+      features: feat.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20), limits: { ...p.limits, modules: mods }, is_public: p.is_public, sort: p.sort
     }
     const ok = await act(() => (isNew ? aapi('POST', '/plans', { ...body, id: p.id.trim() }) : aapi('PATCH', `/plans/${p.id}`, body)), isNew ? 'Plan created' : 'Plan saved')
     if (ok) onSaved()
@@ -114,30 +121,87 @@ function PlanEditor({ plan, isNew, onClose, onSaved }: { plan: Plan; isNew: bool
         <Field label="Sort order"><input inputMode="numeric" value={p.sort} onChange={(e) => setP({ ...p, sort: Number(e.target.value.replace(/[^\d-]/g, '')) || 0 })} className={inputCls} /></Field>
         <div className="sm:col-span-2"><Field label="Short description"><input value={p.blurb} onChange={(e) => setP({ ...p, blurb: e.target.value })} className={inputCls} /></Field></div>
         <NumField label="Price per month (₹, before GST)" value={p.price_monthly} onChange={(v) => setP({ ...p, price_monthly: v ?? 0 })} />
-        <NumField label="Price per year (₹, before GST)" value={p.price_yearly} onChange={(v) => setP({ ...p, price_yearly: v ?? 0 })} hint={p.price_monthly ? `${rupees(p.price_monthly * 12)} if paid monthly` : undefined} />
+        <NumField label="Price for 12 months (₹, before GST)" value={p.price_yearly} onChange={(v) => setP({ ...p, price_yearly: v ?? 0 })} hint={p.price_monthly ? `0 = 12 × monthly (${rupees(p.price_monthly * 12)}). 24/36/48 months are multiples of this.` : '0 = 12 × the monthly price'} />
         <NumField label="Outlets" value={p.limits.outlets} onChange={(v) => L('outlets', v)} nullable />
         <NumField label="Counters per outlet" value={p.limits.counters} onChange={(v) => L('counters', v)} nullable />
         <NumField label="Staff logins" value={p.limits.staff} onChange={(v) => L('staff', v)} nullable />
-        <NumField label="WhatsApp messages per month" value={p.limits.waMessages} onChange={(v) => L('waMessages', v ?? 0)} hint="0 turns WhatsApp automation off for this plan" />
+        <NumField label="WhatsApp messages per month" value={p.limits.waMessages} onChange={(v) => L('waMessages', v ?? 0)} hint={mods.includes('whatsapp') ? '0 turns WhatsApp automation off for this plan' : 'Tick “WhatsApp bills & messages” below to use this'} />
       </div>
-      <div className="mt-4 text-xs font-semibold text-ink-500">Features</div>
-      <div className="mt-1 grid gap-2 sm:grid-cols-2">
-        {FEATURES.map(([k, l]) => (
-          <div key={k} className="flex items-center justify-between rounded-xl px-3 py-2 ring-1 ring-ink-100">
-            <span className="text-sm font-semibold">{l}</span>
-            <Toggle on={!!p.limits[k]} onChange={(v) => L(k, v)} label={l} />
-          </div>
-        ))}
+      <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-ink-500">
+        <span className="mr-auto">POS features in this plan ({mods.length}/{MODULES.length}) · restaurants see only these</span>
+        <button type="button" onClick={() => setMods([...MODULES])} className="font-bold text-brand-600">Tick all</button>
+        <button type="button" onClick={() => setMods([])} className="font-bold text-ink-500">Clear</button>
+      </div>
+      <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+        {MODULES.map((m) => {
+          const on = mods.includes(m)
+          return (
+            <button type="button" key={m} onClick={() => tick(m, !on)} className={cn('flex items-start gap-2.5 rounded-xl px-3 py-2 text-left ring-1 transition', on ? 'bg-brand-50/60 ring-brand-200' : 'ring-ink-100 hover:ring-ink-200')}>
+              <span className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-md ring-1', on ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white ring-ink-300')}>{on && <Check size={13} strokeWidth={3} />}</span>
+              <span className="min-w-0"><span className="block text-sm font-semibold">{moduleInfo[m].label}</span><span className="block text-[11px] text-ink-400">{moduleInfo[m].desc}</span></span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <div className="flex items-center justify-between rounded-xl px-3 py-2 ring-1 ring-ink-100">
+          <span className="text-sm font-semibold">Kitchen display</span>
+          <Toggle on={!!p.limits.kds} onChange={(v) => L('kds', v)} label="Kitchen display" />
+        </div>
         <div className="flex items-center justify-between rounded-xl px-3 py-2 ring-1 ring-ink-100">
           <span className="text-sm font-semibold">Show on pricing page</span>
           <Toggle on={p.is_public} onChange={(v) => setP({ ...p, is_public: v })} label="Public" />
         </div>
       </div>
       <div className="mt-4">
-        <Field label="Feature list on the pricing page" hint="One per line, up to 20.">
+        <Field label="Extra lines on the pricing page (optional)" hint="One per line, up to 20, e.g. Priority phone support. The ticked features above are listed automatically.">
           <textarea value={feat} onChange={(e) => setFeat(e.target.value)} rows={5} className={cn(inputCls, 'h-auto py-2')} />
         </Field>
       </div>
     </Modal>
+  )
+}
+
+type Terms = { months: number[]; discounts: Record<string, number> }
+const ALL_TERMS = [12, 24, 36, 48, 60]
+
+/** Plan lengths on sale everywhere (12 months minimum) and an optional extra discount for each. */
+function TermsCard() {
+  const { data, reload } = useQuery<{ planTerms?: Terms }>('/settings')
+  const owner = can('owner')
+  const [t, setT] = useState<Terms | null>(null)
+  useEffect(() => {
+    if (data) setT(data.planTerms?.months?.length ? { months: data.planTerms.months, discounts: data.planTerms.discounts ?? {} } : { months: [12, 24, 36, 48], discounts: {} })
+  }, [data])
+  if (!t) return null
+  const save = () => act(() => aapi('PUT', '/settings', { planTerms: { months: [...t.months].sort((a, b) => a - b), discounts: Object.fromEntries(t.months.map((m) => [String(m), t.discounts[String(m)] ?? 0])) } }), 'Plan lengths saved').then((ok) => { if (ok) void reload() })
+  return (
+    <div className="card mb-4 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <CalendarRange size={18} className="text-brand-600" />
+        <div className="mr-auto">
+          <div className="font-extrabold">Plan lengths</div>
+          <div className="text-xs text-ink-500">Restaurants buy at least 12 months, after the free trial and on every renewal. "Monthly" on the pricing page shows the monthly price with 12 months selected.</div>
+        </div>
+        {owner && <Button tone="primary" size="sm" onClick={save} disabled={!t.months.length}>Save</Button>}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {ALL_TERMS.map((m) => {
+          const on = t.months.includes(m)
+          return (
+            <div key={m} className={cn('rounded-xl p-2.5 ring-1', on ? 'bg-brand-50/60 ring-brand-200' : 'ring-ink-100')}>
+              <div className="flex items-center justify-between gap-2 text-sm font-bold">
+                {m} months
+                <Toggle on={on} onChange={(v) => owner && setT({ ...t, months: v ? [...t.months, m] : t.months.filter((x) => x !== m) })} label={`${m} months`} />
+              </div>
+              <div className="mt-2 flex items-center gap-1.5 text-xs text-ink-500">
+                Extra off
+                <input disabled={!on || !owner} inputMode="numeric" value={t.discounts[String(m)] ?? 0} onChange={(e) => setT({ ...t, discounts: { ...t.discounts, [String(m)]: Math.min(90, Number(e.target.value.replace(/\D/g, '')) || 0) } })} className={cn(inputCls, 'h-8 w-14 px-2 text-center')} />%
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
   )
 }

@@ -1,6 +1,7 @@
 import { q, one, type Q } from '../db.js'
 import { cached, bust, keys, redis } from '../redis.js'
 import { forbidden } from './http.js'
+import { modulesOf, type Module } from './modules.js'
 
 export type Limits = {
   outlets: number | null
@@ -28,10 +29,27 @@ export type Settings = {
   announcement: { text: string; tone: 'info' | 'warn' | 'success'; active: boolean }
   waPacing: { minGapSec: number; maxGapSec: number; dailyCapNewNumber: number }
   gstOnSubscription: number
+  planTerms?: PlanTerms
   subscriptionCashfree?: { appId: string; secretEnc: string; env: 'production' | 'sandbox'; savedAt?: string; savedBy?: string }
 }
 export const settings = () => cached<Settings>(keys.settings, 300, async () => Object.fromEntries((await q<{ key: string; value: unknown }>('SELECT key, value FROM platform_settings')).map((r) => [r.key, r.value])) as Settings)
 export const bustSettings = () => bust(keys.settings)
+
+/** Months a plan can be bought for (12 minimum) and an optional extra discount in % per term. */
+export type PlanTerms = { months: number[]; discounts: Record<string, number> }
+export const defaultTerms: PlanTerms = { months: [12, 24, 36, 48], discounts: { '12': 0, '24': 0, '36': 0, '48': 0 } }
+export const planTerms = async (): Promise<PlanTerms> => {
+  const t = (await settings()).planTerms
+  const months = (t?.months ?? defaultTerms.months).filter((m) => Number.isInteger(m) && m >= 12 && m <= 120).sort((a, b) => a - b)
+  return { months: months.length ? months : defaultTerms.months, discounts: { ...defaultTerms.discounts, ...(t?.discounts ?? {}) } }
+}
+
+/** Refuses a cloud feature the restaurant's plan does not include (the POS hides it too). */
+export async function requireModule(restaurantId: string, mod: Module) {
+  const r = await restaurantGate(restaurantId)
+  const plan = r ? await planById(r.plan_id) : undefined
+  if (!modulesOf(plan).includes(mod)) throw forbidden(`Your ${plan?.name ?? ''} plan does not include this feature. Upgrade from More tools › Subscription.`, 'plan_feature')
+}
 
 export type RestaurantRow = {
   id: string; name: string; status: string; suspend_reason: string | null; plan_id: string; billing_cycle: string

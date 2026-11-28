@@ -1,5 +1,6 @@
 import type { ScreenId } from '@/store/pos'
 import type { Staff } from '@/data/seed'
+import { screenAllowed } from './modules'
 
 export type Role = Staff['role']
 
@@ -17,12 +18,16 @@ export type Perm =
   | 'shift.close'
   | 'cash.move'
   | 'settings'
+  | 'staff.salary' // see and pay salaries, advances and payslips
+  | 'attendance.edit' // mark or correct anyone's attendance
+  | 'refund' // refund a paid bill
+  | 'reports.export' // download reports and GST returns
 
-const all: Perm[] = ['bill', 'pay', 'discount.small', 'discount.large', 'void', 'cancel', 'reprint', 'menu.edit', 'tables.edit', 'staff.manage', 'shift.close', 'cash.move', 'settings']
+const all: Perm[] = ['bill', 'pay', 'discount.small', 'discount.large', 'void', 'cancel', 'refund', 'reprint', 'menu.edit', 'tables.edit', 'staff.manage', 'staff.salary', 'attendance.edit', 'shift.close', 'cash.move', 'reports.export', 'settings']
 
 export const rolePerms: Record<Role, Perm[]> = {
   Owner: all,
-  Manager: all.filter((p) => p !== 'settings'),
+  Manager: all.filter((p) => p !== 'settings' && p !== 'staff.salary'),
   Cashier: ['bill', 'pay', 'discount.small', 'reprint', 'cash.move'],
   Captain: ['bill'],
   Chef: []
@@ -49,11 +54,15 @@ export const permLabel: Record<Perm, string> = {
   'staff.manage': 'Manage team & PINs',
   'shift.close': 'Close shift / day close',
   'cash.move': 'Cash in / out',
-  settings: 'Outlet settings'
+  settings: 'Outlet settings',
+  'staff.salary': 'Salaries & payslips',
+  'attendance.edit': 'Mark & correct attendance',
+  refund: 'Refund paid bills',
+  'reports.export': 'Download reports & GST'
 }
 
 /** A role, or a person whose own permissions (set in Staff & roles) override the role's defaults. */
-export type Who = Role | Pick<Staff, 'role' | 'perms' | 'screens'>
+export type Who = Role | Pick<Staff, 'role' | 'perms' | 'screens'> & { hide?: string[] }
 
 export const allPerms = all
 // `who` can briefly be missing (staff reloading after an outlet switch): that person can do nothing.
@@ -62,6 +71,7 @@ export const screensOf = (who: Who | undefined): ScreenId[] | 'all' => (!who ? [
 
 export const can = (who: Who | undefined, p: Perm) => (!!who && typeof who !== 'string' && who.role === 'Owner') || permsOf(who).includes(p)
 export const canSee = (who: Who | undefined, s: ScreenId) => {
+  if (!screenAllowed(s)) return false // not in the restaurant's plan, for everyone including the owner
   if (who && typeof who !== 'string' && who.role === 'Owner') return true
   if (who && (s === 'keyboard' || s === 'contact')) return true // per-device setting, open to everyone signed in
   const r = screensOf(who)

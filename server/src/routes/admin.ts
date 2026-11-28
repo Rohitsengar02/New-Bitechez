@@ -1,14 +1,16 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { MODULES, withModules, type Module } from '../lib/modules.js'
 import { z } from 'zod'
 import { q, one, tx } from '../db.js'
 import { allow } from '../redis.js'
 import { parse, bad, notFound, forbidden, tooMany, unauthorized, conflict, HttpError } from '../lib/http.js'
 import { hashPassword, verifyPassword } from '../lib/security.js'
 import { createSession, endSession, endAllSessions, requireAdmin, tokenOf, type AdminCtx } from '../lib/auth.js'
-import { allPlans, bustPlans, settings, bustSettings, bustRestaurant, waQuota, waUsed, audit, ym } from '../lib/platform.js'
+import { type Plan, allPlans, bustPlans, settings, bustSettings, bustRestaurant, waQuota, waUsed, audit, ym } from '../lib/platform.js'
 import { connectWa, refreshWa, waQr, disconnectWa, enqueueWa, getWa, PLATFORM } from '../lib/wa.js'
 import { openwaConfigured } from '../lib/openwa.js'
-import { activatePayment, priceFor } from './billing.js'
+import { activatePayment } from './billing.js'
+import { yearPrice } from './subs.js'
 import { cashfreeAccount, cfBaseFor } from '../lib/subpay.js'
 import { encrypt, mask } from '../lib/gateways.js'
 import { config } from '../config.js'
@@ -35,7 +37,14 @@ const LimitsSchema = z.object({
   counters: z.number().int().min(1).nullable(),
   staff: z.number().int().min(1).nullable(),
   waMessages: z.number().int().min(0),
-  qrOrdering: z.boolean(), aggregators: z.boolean(), inventory: z.boolean(), crm: z.boolean(), kds: z.boolean(), ai: z.boolean()
+  qrOrdering: z.boolean(), aggregators: z.boolean(), inventory: z.boolean(), crm: z.boolean(), kds: z.boolean(), ai: z.boolean(),
+  /** POS features this plan includes (lib/modules.ts). Missing = worked out from the switches above. */
+  modules: z.array(z.enum(MODULES)).optional()
+}).transform((l) => {
+  // Keep the old switches in step with the ticked features, so every older check agrees with them.
+  if (!l.modules) return l
+  const has = (m: Module) => l.modules!.includes(m)
+  return { ...l, qrOrdering: has('qr'), aggregators: has('online'), inventory: has('inventory'), crm: has('crm'), ai: has('ai'), waMessages: has('whatsapp') ? l.waMessages : 0 }
 })
 const PlanSchema = z.object({
   name: z.string().trim().min(2).max(40),
@@ -433,7 +442,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     await requireAdmin(req)
     const counts = await q<{ plan_id: string; n: number }>("SELECT plan_id, count(*)::int AS n FROM restaurants WHERE status <> 'cancelled' GROUP BY plan_id")
     const by = Object.fromEntries(counts.map((c) => [c.plan_id, c.n]))
-    return (await q('SELECT * FROM plans ORDER BY archived, sort, price_monthly')).map((p) => ({ ...p, restaurants: by[p.id] ?? 0 }))
+    return (await q('SELECT * FROM plans ORDER BY archived, sort, price_monthly')).map((p) => ({ ...withModules(p as Plan), restaurants: by[p.id] ?? 0 }))
   })
 
   app.post('/api/admin/plans', async (req) => {
@@ -491,19 +500,23 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.post('/api/admin/payments', async (req) => {
     const a = await requireAdmin(req, 'manager')
     const b = parse(
-      z.object({ restaurantId: z.string().uuid(), planId: z.string(), cycle: z.enum(['monthly', 'yearly']), amount: z.number().int().min(0).optional(), method: z.enum(['upi', 'bank', 'cash', 'cheque', 'cashfree', 'free']), note: z.string().max(300).default('') }),
+      z.object({ restaurantId: z.string().uuid(), planId: z.string(), cycle: z.enum(['monthly', 'yearly']).optional(), months: z.number().int().min(1).max(120).optional(), amount: z.number().int().min(0).optional(), method: z.enum(['upi', 'bank', 'cash', 'cheque', 'cashfree', 'free']), note: z.string().max(300).default('') }),
       req.body
     )
     const plan = (await allPlans()).find((p) => p.id === b.planId)
     if (!plan) throw bad('Unknown plan')
-    const amount = b.amount ?? priceFor(plan, b.cycle, (await settings()).gstOnSubscription ?? 18).total
+    // Admin can record any length (offline deals); the app itself only sells the terms in planTerms.
+    const months = b.months ?? (b.cycle === 'monthly' ? 1 : 12)
+    const gstPct = (await settings()).gstOnSubscription ?? 18
+    const base = Math.round((yearPrice(plan) * months) / 12)
+    const amount = b.amount ?? base + Math.round((base * gstPct) / 100)
     const r = await one<{ name: string }>('SELECT name FROM restaurants WHERE id = $1', [b.restaurantId])
     if (!r) throw notFound('Restaurant not found')
     await tx(async (c) => {
-      const p = await one<{ id: string }>('INSERT INTO payments (restaurant_id, plan_id, cycle, amount, method, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', [b.restaurantId, b.planId, b.cycle, amount, b.method, b.note, a.name], c)
+      const p = await one<{ id: string }>('INSERT INTO payments (restaurant_id, plan_id, cycle, months, amount, method, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [b.restaurantId, b.planId, months >= 12 ? 'yearly' : 'monthly', months, amount, b.method, b.note, a.name], c)
       await activatePayment(c, p!.id, { actor: `${a.name} (manual)` })
     })
-    await log(a, req, 'payment.manual', b.restaurantId, r.name, { amount, plan: b.planId, cycle: b.cycle, method: b.method })
+    await log(a, req, 'payment.manual', b.restaurantId, r.name, { amount, plan: b.planId, months, method: b.method })
     return { ok: true }
   })
 
@@ -675,7 +688,11 @@ export default async function adminRoutes(app: FastifyInstance) {
         supportEmail: z.string().max(160).optional(),
         announcement: z.object({ text: z.string().max(300), tone: z.enum(['info', 'warn', 'success']), active: z.boolean() }).optional(),
         waPacing: z.object({ minGapSec: z.number().min(1).max(120), maxGapSec: z.number().min(1).max(300), dailyCapNewNumber: z.number().int().min(1).max(100000) }).optional(),
-        gstOnSubscription: z.number().min(0).max(40).optional()
+        gstOnSubscription: z.number().min(0).max(40).optional(),
+        planTerms: z.object({
+          months: z.array(z.number().int().min(12).max(120)).min(1).max(8),
+          discounts: z.record(z.string().regex(/^\d{1,3}$/), z.number().min(0).max(90))
+        }).optional()
       }),
       req.body
     )

@@ -8,6 +8,7 @@ import { verifyPassword, sha256 } from '../lib/security.js'
 import { allow } from '../redis.js'
 import { planById, restaurantGate, accessState, waQuota, settings, bustRestaurant, audit } from '../lib/platform.js'
 import { getWa, disconnectWa } from '../lib/wa.js'
+import { withModules } from '../lib/modules.js'
 
 /** Everything the POS needs after sign-in: who you are, your restaurant, outlets, plan, limits and status. */
 export async function bootstrap(userId: string) {
@@ -26,7 +27,7 @@ export async function bootstrap(userId: string) {
     user: { id: u.id, name: u.name, email: u.email, mobile: u.mobile, role: u.role, mobileVerified: u.mobile_verified },
     restaurant: { ...r, trial_ends_at: r!.trial_ends_at?.getTime() ?? null, current_period_end: r!.current_period_end?.getTime() ?? null, created_at: r!.created_at.getTime() },
     outlets,
-    plan,
+    plan: plan ? withModules(plan) : null,
     access: gate ? accessState(gate) : { ok: false, reason: 'Restaurant not found' },
     wa: { status: wa?.status ?? 'not_connected', phone: wa?.phone ?? null, ...(await waQuota(r!.id)) },
     platform: { announcement: s.announcement, supportPhone: s.supportPhone, supportEmail: s.supportEmail, payments: (await cashfreeAccount()).source !== 'none' }

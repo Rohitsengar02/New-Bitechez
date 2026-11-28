@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Flame, CheckCheck, Timer, Maximize, Minimize, Volume2, VolumeX, Play, Bell, UtensilsCrossed, StickyNote, Soup, Printer } from 'lucide-react'
 import { playAlert } from '@/lib/sound'
 import { usePos, type Kot, type KotStatus, type Station, type Channel } from '@/store/pos'
+import { Show } from '@/lib/access'
 import { Badge, Button, Segmented, StatCard, VegDot, softSpring } from '@/components/ui'
 import { mins, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
@@ -73,12 +74,12 @@ function KotCard({ k, now, dark }: { k: Kot; now: number; dark: boolean }) {
         )}
         {action && (
           <div className="mt-3 flex gap-2">
-            <Button size="sm" tone={action.tone} className="flex-1" onClick={() => advanceKot(k.id)}>
+            <Show id="kitchen.advance"><Button size="sm" tone={action.tone} className="flex-1" onClick={() => advanceKot(k.id)}>
               <action.icon size={14} /> {action.label}
-            </Button>
-            <Button size="sm" tone="secondary" onClick={() => print({ kind: 'kot', kotId: k.id })} title="Print KOT">
+            </Button></Show>
+            <Show id="kitchen.print"><Button size="sm" tone="secondary" onClick={() => print({ kind: 'kot', kotId: k.id })} title="Print KOT">
               <Printer size={14} />
-            </Button>
+            </Button></Show>
             {k.status === 'ready' && (
               <Button size="sm" tone="secondary" onClick={() => toast({ title: `Server called for ${k.label}`, body: 'Captain app notified', tone: 'info' })}>
                 <Bell size={14} />

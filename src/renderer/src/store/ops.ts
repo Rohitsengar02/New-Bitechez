@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { appStorage, queueSync } from '@/lib/platform'
 import { newId } from './pos'
+import { taxCfg } from '@/lib/taxRates'
 
 // Back-office data for the More tools pages: inventory, purchasing, attendance, cash drawer,
 // settings, WhatsApp automations, campaigns, gift cards and coupons. Saved on the device
@@ -15,7 +16,31 @@ export interface StockMove { id: string; rmId: string; qty: number; reason: 'sal
 export interface Supplier { id: string; name: string; phone: string; category: string; gstin?: string; balance: number }
 export interface PoLine { rmId: string; qty: number; rate: number }
 export interface PurchaseOrder { id: string; no: number; supplierId: string; lines: PoLine[]; status: 'draft' | 'ordered' | 'received'; at: number; receivedAt?: number }
-export interface Attendance { id: string; staffId: string; date: string; in: number; out?: number }
+export interface Attendance { id: string; staffId: string; date: string; in: number; out?: number; /** Who added or corrected this punch by hand. */ editedBy?: string }
+/** A day's attendance status set by hand. P present, A absent, H half day, L paid leave, U unpaid leave, WO week off, HO holiday. */
+export type DayStatus = 'P' | 'A' | 'H' | 'L' | 'U' | 'WO' | 'HO'
+export interface DayMark { id: string; staffId: string; date: string; status: DayStatus; note?: string; by: string; at: number }
+export interface PayEntry { id: string; staffId: string; date: string; kind: 'advance' | 'bonus' | 'deduction'; amount: number; note?: string; by: string; at: number }
+export interface Payslip {
+  id: string; staffId: string; month: string
+  days: { present: number; half: number; leave: number; unpaid: number; absent: number; off: number; payable: number; inMonth: number }
+  hours: number; otHours: number; late: number
+  base: number; ot: number; bonus: number; deductions: number; advances: number; net: number
+  paidAt: number; mode: 'Cash' | 'UPI' | 'Bank'; ref?: string; by: string
+}
+export interface Holiday { id: string; date: string; name: string }
+export interface HrPolicy {
+  /** Ask everyone to pick themselves and enter a PIN each time the app opens. */
+  lockOnOpen: boolean
+  /** The first unlock of the day clocks the person in. */
+  clockOnUnlock: boolean
+  /** Minutes after shift start before a punch counts as late. */
+  lateGraceMins: number
+  /** Hours for a full day; at least half of that is a half day. */
+  fullDayHours: number
+  /** Salary days in a month: 0 = calendar days, otherwise a fixed number (e.g. 26 or 30). */
+  monthDays: number
+}
 export interface DrawerEvent { id: string; at: number; kind: 'open' | 'cash sale' | 'payout' | 'float' | 'no sale'; amount: number; by: string; note?: string }
 export interface Automation { id: string; name: string; trigger: string; type: 'Utility' | 'Marketing'; template: string; enabled: boolean; sent: number }
 export interface WaMessage { id: string; to: string; name: string; automation: string; text: string; at: number; status: 'queued' | 'scheduled' | 'sent'; sendAt?: number }
@@ -45,7 +70,12 @@ export interface Integration { id: string; name: string; desc: string; enabled: 
 
 const day = 86400000
 const now = Date.now()
-const today = () => new Date().toISOString().slice(0, 10)
+/** Local calendar date (YYYY-MM-DD), so a punch at 1 AM in India lands on the right day. */
+export const localDay = (t: number | Date = Date.now()) => {
+  const d = new Date(t)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const today = () => localDay()
 
 const rm: RawMaterial[] = [
   { id: 'rm1', name: 'Paneer', unit: 'kg', stock: 8.5, min: 5, cost: 380, supplierId: 'sp1' },
@@ -111,6 +141,11 @@ interface OpsState {
   suppliers: Supplier[]
   pos: PurchaseOrder[]
   attendance: Attendance[]
+  dayMarks: DayMark[]
+  ledger: PayEntry[]
+  payslips: Payslip[]
+  holidays: Holiday[]
+  hrPolicy: HrPolicy
   drawer: DrawerEvent[]
   outlet: OutletSettings
   prefs: Prefs
@@ -130,6 +165,15 @@ interface OpsState {
   setPoStatus: (id: string, status: PurchaseOrder['status'], by: string) => void
   clockIn: (staffId: string) => void
   clockOut: (staffId: string) => void
+  upsertPunch: (a: Attendance) => void
+  removePunch: (id: string) => void
+  markDay: (staffId: string, date: string, status: DayStatus | null, by: string, note?: string) => void
+  addPayEntry: (e: Omit<PayEntry, 'id' | 'at'>) => void
+  removePayEntry: (id: string) => void
+  savePayslip: (p: Payslip) => void
+  removePayslip: (id: string) => void
+  setHolidays: (h: Holiday[]) => void
+  setHrPolicy: (p: Partial<HrPolicy>) => void
   drawerEvent: (e: Omit<DrawerEvent, 'id' | 'at'>) => void
   setOutlet: (p: Partial<OutletSettings>) => void
   setPrefs: (p: Partial<Prefs>) => void
@@ -176,6 +220,11 @@ export const useOps = create<OpsState>()(
         { id: 'd2', at: now - 2 * 3600000, kind: 'payout', amount: 800, by: 'Aman Verma', note: 'Vegetable vendor' }
       ],
       outlet: { name: 'BiteChez', address: 'Block N, Connaught Place, New Delhi 110001', phone: '+91 11 4000 1234', gstin: '07ABCDE1234F1Z5', fssai: '13324999000123', billFooter: 'Thank you, visit again!', gstRate: 5, serviceCharge: 0, roundOff: true, autoPrintKot: true, autoAcceptOnline: true, qrOrdering: true },
+      dayMarks: [],
+      ledger: [],
+      payslips: [],
+      holidays: [],
+      hrPolicy: { lockOnOpen: true, clockOnUnlock: false, lateGraceMins: 15, fullDayHours: 8, monthDays: 0 },
       prefs: { sound: true, language: 'English', compact: false, autoLockMins: 5, reduceMotion: false },
       integrations: [
         { id: 'swiggy', name: 'Swiggy', desc: 'Orders, menu and stock sync via UrbanPiper', enabled: false, needs: 'UrbanPiper store ID' },
@@ -225,7 +274,21 @@ export const useOps = create<OpsState>()(
           set((s) => ({ suppliers: s.suppliers.map((x) => (x.id === po.supplierId ? { ...x, balance: x.balance + total } : x)) }))
         }
       },
-      clockIn: (staffId) => set((s) => ({ attendance: [...s.attendance, { id: newId('at'), staffId, date: today(), in: Date.now() }] })),
+      clockIn: (staffId) => set((s) => (s.attendance.some((a) => a.staffId === staffId && !a.out) ? s : { attendance: [...s.attendance, { id: newId('at'), staffId, date: today(), in: Date.now() }].slice(-20000) })),
+      upsertPunch: (a) => set((s) => ({ attendance: s.attendance.some((x) => x.id === a.id) ? s.attendance.map((x) => (x.id === a.id ? a : x)) : [...s.attendance, a] })),
+      removePunch: (id) => set((s) => ({ attendance: s.attendance.filter((x) => x.id !== id) })),
+      markDay: (staffId, date, status, by, note) =>
+        set((s) => {
+          const id = `${staffId}_${date}`
+          const rest = s.dayMarks.filter((x) => x.id !== id)
+          return { dayMarks: status ? [...rest, { id, staffId, date, status, note, by, at: Date.now() }] : rest }
+        }),
+      addPayEntry: (e) => set((s) => ({ ledger: [{ ...e, id: newId('pe'), at: Date.now() }, ...s.ledger] })),
+      removePayEntry: (id) => set((s) => ({ ledger: s.ledger.filter((x) => x.id !== id) })),
+      savePayslip: (p) => set((s) => ({ payslips: [p, ...s.payslips.filter((x) => x.id !== p.id)] })),
+      removePayslip: (id) => set((s) => ({ payslips: s.payslips.filter((x) => x.id !== id) })),
+      setHolidays: (holidays) => set({ holidays }),
+      setHrPolicy: (p) => set((s) => ({ hrPolicy: { ...s.hrPolicy, ...p } })),
       clockOut: (staffId) => set((s) => ({ attendance: s.attendance.map((a) => (a.staffId === staffId && !a.out ? { ...a, out: Date.now() } : a)) })),
       drawerEvent: (e) => set((s) => ({ drawer: [...s.drawer, { ...e, id: newId('d'), at: Date.now() }].slice(-2000) })),
       setOutlet: (p) => set((s) => ({ outlet: { ...s.outlet, ...p } })),
@@ -256,9 +319,22 @@ export const useOps = create<OpsState>()(
       topUpCard: (id, amount) => set((s) => ({ giftCards: s.giftCards.map((x) => (x.id === id ? { ...x, balance: x.balance + amount, initial: x.initial + amount } : x)) })),
       upsertCoupon: (c) => set((s) => ({ coupons: s.coupons.some((x) => x.id === c.id) ? s.coupons.map((x) => (x.id === c.id ? c : x)) : [c, ...s.coupons] }))
     }),
-    { name: 'bitechez-ops', version: 1, storage: createJSONStorage(() => appStorage) }
+    {
+      name: 'bitechez-ops',
+      version: 1,
+      storage: createJSONStorage(() => appStorage),
+      // Older saves don't have the HR lists yet.
+      merge: (saved, cur) => {
+        const s = (saved ?? {}) as Partial<OpsState>
+        return { ...cur, ...s, hrPolicy: { ...cur.hrPolicy, ...(s.hrPolicy ?? {}) }, dayMarks: s.dayMarks ?? [], ledger: s.ledger ?? [], payslips: s.payslips ?? [], holidays: s.holidays ?? [] }
+      }
+    }
   )
 )
+
+// Bill totals use the outlet's GST rate.
+taxCfg.defaultRate = useOps.getState().outlet.gstRate ?? 5
+useOps.subscribe((s) => (taxCfg.defaultRate = s.outlet.gstRate ?? 5))
 
 /** Cost of one plate of a menu item from its recipe. */
 export function plateCost(itemId: string, recipesMap = useOps.getState().recipes, mats = useOps.getState().rawMaterials) {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Show } from '@/lib/access'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Users, UserPlus, Repeat, Crown, IndianRupee, Search, Phone, Gift, MessageCircle, Cake, Star, X, Heart, CalendarClock, Stamp, Coins, Plus, Minus,
@@ -410,8 +411,8 @@ export default function Customers() {
           }
           actions={
             <>
-              <Button onClick={() => setRulesOpen(true)}><Settings2 size={16} /> Loyalty rules</Button>
-              <Button tone="primary" onClick={() => setAdding(true)}><UserPlus size={16} /> Add customer</Button>
+              <Show id="customers.rules"><Button onClick={() => setRulesOpen(true)}><Settings2 size={16} /> Loyalty rules</Button></Show>
+              <Show id="customers.add"><Button tone="primary" onClick={() => setAdding(true)}><UserPlus size={16} /> Add customer</Button></Show>
             </>
           }
         >

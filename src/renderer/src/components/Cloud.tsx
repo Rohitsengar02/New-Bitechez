@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ShieldAlert, Crown, Check, IndianRupee, LogOut, RefreshCw, Phone, Mail, MessageCircle, Smartphone, Link2Off, Loader2, Info, Megaphone, CloudOff } from 'lucide-react'
-import { useAccount, usePlans, errMsg, type PlanInfo } from '@/store/account'
+import { useAccount, usePlans, usePlanTerms, termPrice, errMsg, type PlanInfo } from '@/store/account'
+import { TermPicker, PlanFeatures, termLabel } from './PlanTerms'
 import { api } from '@/lib/api'
 import { cn, inr } from '@/lib/format'
 import { Button, Badge } from './ui'
@@ -35,11 +36,12 @@ export async function openCashfree(paymentSessionId: string, mode: string): Prom
   return !(r.error && !r.paymentDetails)
 }
 
-/** Opens Cashfree Checkout for a plan. Resolves true when the server has confirmed the payment and the plan is active. */
-export async function payForPlan(planId: string, cycle: 'monthly' | 'yearly'): Promise<boolean> {
+/** Opens Cashfree Checkout for a plan and term (12, 24, 36 or 48 months). Resolves true when the server has
+ *  confirmed the payment and the plan is active. The server prices the term itself and refuses anything else. */
+export async function payForPlan(planId: string, months: number, coupon?: string): Promise<boolean> {
   const a = useAccount.getState().account
   if (!a) return false
-  const o = await api('POST', '/api/billing/checkout', { token: a.token, body: { planId, cycle } })
+  const o = await api('POST', '/api/billing/checkout', { token: a.token, body: { planId, months, ...(coupon ? { coupon } : {}) } })
   await loadCashfree()
   const make = (window as unknown as { Cashfree: (opts: { mode: 'sandbox' | 'production' }) => CashfreeSdk }).Cashfree
   const result = await make({ mode: o.mode === 'sandbox' ? 'sandbox' : 'production' }).checkout({ paymentSessionId: o.paymentSessionId, redirectTarget: '_modal' })
@@ -61,15 +63,15 @@ export async function payForPlan(planId: string, cycle: 'monthly' | 'yearly'): P
 
 export function PlanCards({ current, onDone, compact }: { current?: string; onDone?: () => void; compact?: boolean }) {
   const plans = usePlans()
-  const a = useAccount((s) => s.account)
-  const [cycle, setCycle] = useState<'monthly' | 'yearly'>(a?.billing ?? 'monthly')
+  const terms = usePlanTerms()
+  const [months, setMonths] = useState(terms.months[0] ?? 12)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const pay = async (p: PlanInfo) => {
     setBusy(p.id)
     setErr('')
     try {
-      if (await payForPlan(p.id, cycle)) onDone?.()
+      if (await payForPlan(p.id, months)) onDone?.()
     } catch (e) {
       setErr(errMsg(e))
     } finally {
@@ -79,32 +81,25 @@ export function PlanCards({ current, onDone, compact }: { current?: string; onDo
   if (!plans) return <div className="grid h-32 place-items-center"><Loader2 className="animate-spin text-brand-500" /></div>
   return (
     <div>
-      <div className="mb-3 flex justify-center">
-        <div className="flex rounded-xl bg-ink-50 p-1 ring-1 ring-ink-100">
-          {(['monthly', 'yearly'] as const).map((c) => (
-            <button key={c} onClick={() => setCycle(c)} className={cn('relative h-9 rounded-lg px-4 text-sm font-bold capitalize', cycle === c ? 'text-ink-900' : 'text-ink-500')}>
-              {cycle === c && <motion.span layoutId="plan-cycle" className="absolute inset-0 rounded-lg bg-white shadow-(--shadow-card)" />}
-              <span className="relative">{c}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <TermPicker value={months} onChange={setMonths} className="mb-4" />
       <div className={cn('grid gap-3', compact ? 'sm:grid-cols-3' : 'md:grid-cols-3')}>
         {plans.filter((p) => p.price_monthly > 0 || p.id === current).map((p) => {
-          const price = cycle === 'yearly' ? p.price_yearly : p.price_monthly
+          const t = termPrice(p, months, terms)
           const isCurrent = p.id === current
           return (
             <div key={p.id} className={cn('flex flex-col rounded-2xl bg-white p-4 ring-1', p.tag ? 'ring-2 ring-brand-400' : 'ring-ink-200')}>
               <div className="flex items-center gap-2 font-extrabold">{p.name}{p.tag && <Badge tone="amber">{p.tag}</Badge>}{isCurrent && <Badge tone="green">Current</Badge>}</div>
               <div className="mt-1 text-xs text-ink-500">{p.blurb}</div>
-              <div className="mt-3 flex items-baseline gap-1"><span className="flex items-center text-2xl font-extrabold"><IndianRupee size={18} strokeWidth={2.6} />{price.toLocaleString('en-IN')}</span><span className="text-xs text-ink-400">/{cycle === 'yearly' ? 'year' : 'month'} + GST</span></div>
-              {!compact && <ul className="mt-3 flex-1 space-y-1 text-[13px] text-ink-600">{p.features.slice(0, 6).map((f) => <li key={f} className="flex gap-1.5"><Check size={14} className="mt-0.5 shrink-0 text-brand-500" />{f}</li>)}</ul>}
+              <div className="mt-3 flex items-baseline gap-1"><span className="flex items-center text-2xl font-extrabold"><IndianRupee size={18} strokeWidth={2.6} />{t.perMonth.toLocaleString('en-IN')}</span><span className="text-xs text-ink-400">/month + GST</span></div>
+              <div className="text-xs font-semibold text-ink-500">{inr(t.base)} for {termLabel(months)}{t.off > 0 ? ` (${t.pct}% off)` : ''}</div>
+              {!compact && <PlanFeatures plan={p} max={8} className="mt-3 flex-1" />}
               <div className="mt-2 text-xs text-ink-500">{p.limits.waMessages ? `${p.limits.waMessages.toLocaleString('en-IN')} WhatsApp messages / month` : 'No WhatsApp messages'}</div>
-              <Button tone="primary" className="mt-3 w-full" disabled={!!busy || price <= 0} onClick={() => pay(p)}>{busy === p.id ? <Loader2 size={16} className="animate-spin" /> : isCurrent ? 'Renew' : 'Choose'}</Button>
+              <Button tone="primary" className="mt-3 w-full" disabled={!!busy || t.base <= 0} onClick={() => pay(p)}>{busy === p.id ? <Loader2 size={16} className="animate-spin" /> : isCurrent ? `Renew for ${months} months` : `Choose ${months} months`}</Button>
             </div>
           )
         })}
       </div>
+      <div className="mt-3 flex items-center justify-center gap-1.5 text-xs text-ink-500"><Check size={13} className="text-brand-500" /> Paid time starts after your free trial or current plan ends, so no day is lost.</div>
       {err && <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-600">{err}</div>}
     </div>
   )

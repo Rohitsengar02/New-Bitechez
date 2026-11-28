@@ -2,7 +2,10 @@ import { Activity, Suspense, lazy, useEffect, useState, type ComponentType } fro
 import { useDirectory } from '@/store/directory'
 import { usePos, type ScreenId } from '@/store/pos'
 import { nav } from '@/components/nav'
-import { Header, NavTabs, BottomBar, CommandPalette, Toasts, PinLock } from '@/components/Shell'
+import { Header, NavTabs, BottomBar, CommandPalette, Toasts } from '@/components/Shell'
+import { PinLock, useLockGuards } from '@/components/PinLock'
+import { screenAllowed, useModulesVersion } from '@/lib/modules'
+import { PlanLocked } from '@/components/PlanLocked'
 import Dashboard from '@/screens/Dashboard'
 import Pos from '@/screens/Pos'
 const Tables = lazy(() => import('@/screens/Tables'))
@@ -85,6 +88,7 @@ export default function App() {
   const screen = usePos((s) => s.screen)
   const role = usePos((s) => staffList.find((x) => x.id === s.staffId) ?? ('Owner' as const))
   useDirectory((d) => d.staff) // re-check screens when someone's permissions change
+  useModulesVersion() // and when the restaurant's plan changes
   // Low-power devices keep the POS and the last few opened screens instead of pre-building every one.
   const [recent, setRecent] = useState<ScreenId[]>([screen])
   useEffect(() => {
@@ -92,6 +96,7 @@ export default function App() {
   }, [screen])
 
   useEffect(() => usePos.getState().refreshSync(), [])
+  useLockGuards()
 
   // Signed-in restaurant: sync with the cloud. Live demo: the sample restaurant.
   useEffect(() => {
@@ -180,7 +185,7 @@ export default function App() {
             <Activity key={id} mode={active ? 'visible' : 'hidden'}>
               <section className="screen-in absolute inset-0">
                 <Suspense fallback={<div className="grid h-full place-items-center"><span className="size-8 animate-spin rounded-full border-3 border-brand-200 border-t-brand-500" /></div>}>
-                  <S />
+                  {screenAllowed(id) ? <S /> : <PlanLocked screen={id} />}
                 </Suspense>
               </section>
             </Activity>
