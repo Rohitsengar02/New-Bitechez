@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeft, ArrowRight, Check, Eye, EyeOff, Phone, Mail, User, Lock, Store, MapPin, FileCheck2, Settings2, Crown, KeyRound, ShieldCheck,
-  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn, CreditCard, BadgeCheck
+  UtensilsCrossed, ShoppingBag, Bike, QrCode, Printer, ChefHat, MessageSquareText, PartyPopper, Info, Sparkles, IndianRupee, LogIn, CreditCard, BadgeCheck, Smartphone
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
@@ -397,6 +397,7 @@ const blank: Draft = {
 const types: RestaurantType[] = ['Casual dining', 'Fine dining', 'Quick service', 'Cafe', 'Cloud kitchen', 'Bar & pub', 'Bakery & sweets', 'Food court']
 const cuisineList = ['North Indian', 'South Indian', 'Chinese', 'Mughlai', 'Street food', 'Biryani', 'Continental', 'Italian', 'Cafe & bakery', 'Desserts', 'Beverages', 'Pure veg']
 const steps = [
+  { id: 'mobile', label: 'Verify mobile', icon: Smartphone },
   { id: 'account', label: 'Your account', icon: User },
   { id: 'restaurant', label: 'Restaurant', icon: Store },
   { id: 'tax', label: 'GST & licence', icon: FileCheck2 },
@@ -487,15 +488,17 @@ export function Register() {
   const errors = useMemo(() => {
     const e: Record<string, string> = {}
     if (step === 0) {
-      if (!valid.name(d.name)) e.name = 'Enter your full name.'
       if (!valid.mobile(d.mobile)) e.mobile = 'Enter a 10-digit Indian mobile number.'
       else if (mobileTaken) e.mobile = 'This number already has an account. Log in instead.'
-      else if (!d.mobileVerified && !otpOff) e.mobileVerified = 'Verify your mobile number to continue.'
+      else if (!d.mobileVerified && !otpOff) e.mobileVerified = 'Verify your mobile number with the WhatsApp code to continue.'
+    }
+    if (step === 1) {
+      if (!valid.name(d.name)) e.name = 'Enter your full name.'
       if (!valid.email(d.email)) e.email = 'Enter a valid email address.'
       else if (emailTaken) e.email = 'This email already has an account.'
       if (!valid.password(d.password)) e.password = 'Use at least 8 characters with a letter and a number.'
     }
-    if (step === 1) {
+    if (step === 2) {
       if (!valid.name(d.rName)) e.rName = 'Enter the name guests see on the bill.'
       if (d.cuisines.length === 0) e.cuisines = 'Pick at least one cuisine.'
       if (d.address.trim().length < 6) e.address = 'Enter the street address.'
@@ -503,7 +506,7 @@ export function Register() {
       if (!d.state) e.state = 'Pick the state.'
       if (!valid.pincode(d.pincode)) e.pincode = 'Enter a 6-digit PIN code.'
     }
-    if (step === 2) {
+    if (step === 3) {
       if (d.gstRegistered) {
         if (!valid.gstin(d.gstin)) e.gstin = 'GSTIN has 15 characters, like 07ABCDE1234F1Z5.'
         else {
@@ -515,11 +518,11 @@ export function Register() {
       if (!valid.fssai(d.fssai)) e.fssai = 'FSSAI licence or registration number has 14 digits.'
       if (!valid.pan(d.pan)) e.pan = 'PAN looks like ABCDE1234F.'
     }
-    if (step === 3) {
+    if (step === 4) {
       if (d.services.length === 0) e.services = 'Pick at least one way you serve.'
       if (d.services.includes('Dine In') && d.tables < 1) e.tables = 'Add at least one table for dine-in.'
     }
-    if (step === 5) {
+    if (step === 6) {
       if (!valid.pin(d.pin)) e.pin = 'Choose a 4-digit PIN.'
       else if (/^(\d)\1{3}$/.test(d.pin) || d.pin === '1234') e.pin = 'Pick something harder to guess than 1234 or 0000.'
       if (d.pin2 !== d.pin) e.pin2 = 'PINs do not match.'
@@ -579,7 +582,7 @@ export function Register() {
         if (e.code !== 'email_taken') setD((x) => ({ ...x, mobileVerified: false }))
         setOtpToken('')
         setDir(-1)
-        setStep(0)
+        setStep(e.code === 'email_taken' ? 1 : 0)
       }
       setServerErr(errMsg(e))
     } finally {
@@ -623,8 +626,7 @@ export function Register() {
           <motion.div key={step} custom={dir} initial={{ opacity: 0, x: 30 * dir }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 * dir }} transition={{ duration: 0.28, ease }}>
             {step === 0 && (
               <section className="space-y-4">
-                <Heading title="Create your account" body="You'll use this to log in and get bills and reports." />
-                <Field label="Full name" error={err('name')}><IconInput icon={<User size={17} />} value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="Your full name" autoComplete="name" autoFocus /></Field>
+                <Heading title="Verify your mobile" body={otpOff ? 'Enter the mobile number you will log in with.' : 'We send a 6-digit code on WhatsApp from the BiteChez number. Enter it to continue.'} />
                 <Field label="Mobile number" error={err('mobile') || err('mobileVerified')} hint={d.mobileVerified || otpOff ? undefined : "We'll send a code on WhatsApp to verify it."}>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
@@ -647,12 +649,20 @@ export function Register() {
                         setCode(v)
                         setCodeErr('')
                         if (v.length === 6)
-                          useAccount.getState().verifyOtp(d.mobile, 'signup', v).then((t) => (setOtpToken(t), setD((x) => ({ ...x, mobileVerified: true })))).catch((e) => setCodeErr(errMsg(e)))
+                          useAccount.getState().verifyOtp(d.mobile, 'signup', v).then((t) => { setOtpToken(t); setD((x) => ({ ...x, mobileVerified: true })); setTouched(false); setDir(1); setTimeout(() => setStep((st) => (st === 0 ? 1 : st)), 450) }).catch((e) => setCodeErr(errMsg(e)))
                       }} />
                       {codeErr && <div className="text-xs font-semibold text-rose-500">{codeErr}</div>}
                     </motion.div>
                   )}
                 </AnimatePresence>
+              </section>
+            )}
+
+            {step === 1 && (
+              <section className="space-y-4">
+                <Heading title="Create your account" body="You'll use this to log in and get bills and reports." />
+                {d.mobileVerified && <div className="flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2.5 text-sm font-semibold text-brand-800"><ShieldCheck size={16} className="text-brand-600" /> +91 {d.mobile} verified on WhatsApp</div>}
+                <Field label="Full name" error={err('name')}><IconInput icon={<User size={17} />} value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="Your full name" autoComplete="name" autoFocus /></Field>
                 <Field label="Work email" error={err('email')}><IconInput icon={<Mail size={17} />} type="email" value={d.email} onChange={(e) => set('email', e.target.value)} placeholder="owner@yourrestaurant.in" autoComplete="email" /></Field>
                 <Field label="Password" error={err('password')} hint="At least 8 characters with a letter and a number.">
                   <PasswordInput value={d.password} onChange={(v) => set('password', v)} autoComplete="new-password" />
@@ -661,7 +671,7 @@ export function Register() {
               </section>
             )}
 
-            {step === 1 && (
+            {step === 2 && (
               <section className="space-y-4">
                 <Heading title="About your restaurant" body="This is printed on your bills and KOTs. You can change it later in Settings." />
                 <Field label="Restaurant name" error={err('rName')}><IconInput icon={<Store size={17} />} value={d.rName} onChange={(e) => set('rName', e.target.value)} placeholder="Spice Route Kitchen" autoFocus /></Field>
@@ -690,7 +700,7 @@ export function Register() {
               </section>
             )}
 
-            {step === 2 && (
+            {step === 3 && (
               <section className="space-y-4">
                 <Heading title="GST and food licence" body="Needed for tax invoices. We check the format as you type." />
                 <div className="grid grid-cols-2 gap-2">
@@ -733,7 +743,7 @@ export function Register() {
               </section>
             )}
 
-            {step === 3 && (
+            {step === 4 && (
               <section className="space-y-5">
                 <Heading title="How do you serve?" body="We'll switch on the screens you need and hide the rest." />
                 <Field group label="Order types" error={err('services')}>
@@ -763,7 +773,7 @@ export function Register() {
               </section>
             )}
 
-            {step === 4 && (
+            {step === 5 && (
               <section className="space-y-4">
                 <Heading title="Pick a plan" body={payOnline ? `Start with ${trialDays} days free, then plans are bought for ${terms.months.join(', ')} months. Pay securely with Cashfree (UPI, cards, netbanking).` : `Start with ${trialDays} days free, then plans are bought for ${terms.months.join(', ')} months.`} />
                 <TermPicker value={months} onChange={(m) => set('months', m)} />
@@ -814,7 +824,7 @@ export function Register() {
               </section>
             )}
 
-            {step === 5 && (
+            {step === 6 && (
               <section className="space-y-4">
                 <Heading title="Set your POS PIN" body="Staff unlock the counter with a 4-digit PIN instead of a password. This one is yours, the owner." />
                 <div className="grid gap-4 sm:grid-cols-2">

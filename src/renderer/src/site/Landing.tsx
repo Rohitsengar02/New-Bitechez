@@ -897,7 +897,6 @@ function Cta() {
           <p data-rise className="mt-4 max-w-lg text-lg text-brand-100/80">Start free today. Your menu, tables and first bill can be ready before dinner service.</p>
           <div data-rise className="mt-8 flex flex-wrap gap-3">
             <button onClick={() => goTo('/register')} className="group inline-flex h-13 items-center gap-2 rounded-2xl bg-white px-6 font-bold text-brand-900 transition hover:-translate-y-0.5">Create free account <ArrowRight size={18} className="transition group-hover:translate-x-1" /></button>
-            <button onClick={demo} className="inline-flex h-13 items-center gap-2 rounded-2xl bg-white/10 px-6 font-bold ring-1 ring-white/25 transition hover:bg-white/15">Try the live demo</button>
             <a href={RELEASES_URL} target="_blank" rel="noreferrer" className="inline-flex h-13 items-center gap-2 rounded-2xl bg-white/10 px-6 font-bold ring-1 ring-white/25 transition hover:bg-white/15"><Monitor size={18} /> Windows app</a>
           </div>
         </div>
@@ -919,7 +918,7 @@ const sitePages: [string, string][] = [
 
 function Footer() {
   const cols: [string, [string, () => void][]][] = [
-    ['Product', [['Features', () => scrollTo('features')], ['How it works', () => scrollTo('how')], ['Pricing', () => scrollTo('pricing')], ['Live demo', demo]]],
+    ['Product', [['Features', () => scrollTo('features')], ['How it works', () => scrollTo('how')], ['Pricing', () => scrollTo('pricing')]]],
     ['Account', [['Create account', () => goTo('/register')], ['Log in', () => goTo('/login')], ['Forgot password', () => goTo('/login?forgot')]]],
     ['Get the app', [['Windows app', () => window.open(RELEASES_URL, '_blank')], ['FAQ', () => scrollTo('faq')]]]
   ]
