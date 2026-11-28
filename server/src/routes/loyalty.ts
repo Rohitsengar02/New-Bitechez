@@ -12,6 +12,7 @@ import { getSetting } from '../lib/kv.js'
 import { billingDefaults } from './subs.js'
 import { randomBytes } from 'node:crypto'
 import { loyaltyEvent } from '../lib/flows.js'
+import { requireModule } from '../lib/platform.js'
 
 // Guest loyalty kept on the server: one stamp card and points balance per restaurant (shared by its outlets),
 // set by bills the counter settles and by staff who give or take stamps and points. Guests sign in on the
@@ -522,6 +523,7 @@ export default async function loyaltyRoutes(app: FastifyInstance) {
 
   app.post('/api/me/guests', async (req) => {
     const user = await requireUser(req)
+    await requireModule(user.restaurantId, 'crm')
     const b = parse(z.object({ phone: z.string(), name: z.string().trim().min(2).max(80), birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')), outletId: z.string().uuid().optional() }), req.body)
     const phone = normMobile(b.phone)
     if (!phone) throw bad('Enter a valid 10-digit mobile number')

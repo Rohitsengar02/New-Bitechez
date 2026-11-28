@@ -3,6 +3,7 @@ import { usePos, type ScreenId } from '@/store/pos'
 import { staff } from '@/data/seed'
 import { useDirectory } from '@/store/directory'
 import type { Perm } from './roles'
+import { buttonAllowed, useModulesVersion } from './modules'
 
 // Buttons the owner can hide for each team member (Staff › Access). A hidden button is not shown
 // at all on that person's screens. Buttons that are shown still follow the permissions: anything
@@ -128,11 +129,12 @@ export const roleHidden: Record<string, string[]> = {
 
 type HideWho = { role: string; hide?: string[] } | undefined
 
-export const shows = (who: HideWho, id: string) => !who || who.role === 'Owner' || !(who.hide ?? []).includes(id)
+export const shows = (who: HideWho, id: string) => buttonAllowed(id) && (!who || who.role === 'Owner' || !(who.hide ?? []).includes(id))
 
 /** True when the signed-in person should see this button. */
 export function useShow(id: string) {
   useDirectory((d) => d.staff) // re-render when someone's access changes
+  useModulesVersion() // and when the plan's features change
   const staffId = usePos((s) => s.staffId)
   return shows(staff.find((x) => x.id === staffId), id)
 }

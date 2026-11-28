@@ -1,5 +1,6 @@
 import type { ScreenId } from '@/store/pos'
 import type { Staff } from '@/data/seed'
+import { screenAllowed } from './modules'
 
 export type Role = Staff['role']
 
@@ -70,6 +71,7 @@ export const screensOf = (who: Who | undefined): ScreenId[] | 'all' => (!who ? [
 
 export const can = (who: Who | undefined, p: Perm) => (!!who && typeof who !== 'string' && who.role === 'Owner') || permsOf(who).includes(p)
 export const canSee = (who: Who | undefined, s: ScreenId) => {
+  if (!screenAllowed(s)) return false // not in the restaurant's plan, for everyone including the owner
   if (who && typeof who !== 'string' && who.role === 'Owner') return true
   if (who && (s === 'keyboard' || s === 'contact')) return true // per-device setting, open to everyone signed in
   const r = screensOf(who)

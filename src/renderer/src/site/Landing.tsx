@@ -10,7 +10,8 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
-import { useAccount, plans as fallbackPlans, usePlans, usePlansFailed, useTrialDays } from '@/store/account'
+import { useAccount, plans as fallbackPlans, usePlans, usePlansFailed, useTrialDays, usePlanTerms, termPrice } from '@/store/account'
+import { TermPicker, PlanFeatures } from '@/components/PlanTerms'
 import { RELEASES_URL } from '@/components/DeviceSettings'
 import { BrandMark } from './brand'
 import { OrderDemo, KitchenDemo, QrDemo, PayDemo, OutletsDemo, HeroTerminal, HeroPhone, HeroPrinter, Phone } from './landing/Demos'
@@ -763,15 +764,12 @@ function Numbers() {
 function Pricing() {
   const ref = useRef<HTMLElement>(null)
   useRise(ref)
-  const [yearly, setYearly] = useState(false)
+  const terms = usePlanTerms()
+  const [months, setMonths] = useState(terms.months[0] ?? 12)
   const live = usePlans()
   const failed = usePlansFailed()
   const trialDays = useTrialDays()
-  const plans = live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features })) : failed ? fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id })) : []
-  const yearlySave = (() => {
-    const p = plans.find((x) => x.price > 0 && x.yearly > 0)
-    return p ? Math.round(12 - p.yearly / p.price) : 0
-  })()
+  const plans = live ? live.map((p) => ({ id: p.id, name: p.name, price: p.price_monthly, yearly: p.price_yearly, tag: p.tag ?? undefined, blurb: p.blurb, features: p.features, limits: p.limits as { modules?: string[] } | undefined })) : failed ? fallbackPlans.map((p) => ({ ...p, id: p.id.toLowerCase(), name: p.id, limits: undefined as { modules?: string[] } | undefined })) : []
   useEffect(() => {
     if (plans.length) ScrollTrigger.refresh()
   }, [plans.length])
@@ -781,23 +779,17 @@ function Pricing() {
         <div className="mx-auto max-w-2xl text-center">
           <div data-rise><Eyebrow>Pricing</Eyebrow></div>
           <h2 data-rise className="serif mt-4 text-[clamp(34px,5vw,58px)] leading-[1] text-ink-900">One app, every plan. <em className="text-brand-600">Choose yours.</em></h2>
-          <p data-rise className="mt-4 text-lg text-ink-500">Every paid plan starts with a {trialDays}-day free trial. Prices are per outlet and exclude GST.</p>
+          <p data-rise className="mt-4 text-lg text-ink-500">Every plan starts with a {trialDays}-day free trial, then is bought for {terms.months.join(', ')} months. Prices are per outlet and exclude GST.</p>
         </div>
         <div data-rise className="mt-8 flex justify-center">
-          <div className="relative flex rounded-2xl bg-white p-1 ring-1 ring-ink-200">
-            {(['Monthly', 'Yearly'] as const).map((l, i) => (
-              <button key={l} onClick={() => setYearly(i === 1)} className={cn('relative z-10 h-10 rounded-xl px-5 text-sm font-bold transition-colors', yearly === (i === 1) ? 'text-white' : 'text-ink-600')}>
-                {yearly === (i === 1) && <motion.span layoutId="bill-cycle" className="absolute inset-0 -z-10 rounded-xl bg-ink-900" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
-                {l} {i === 1 && yearlySave > 0 && <span className={cn('ml-1 rounded-md px-1.5 py-0.5 text-[10px]', yearly ? 'bg-white/20' : 'bg-saffron-100 text-saffron-600')}>{yearlySave} month{yearlySave === 1 ? '' : 's'} free</span>}
-              </button>
-            ))}
-          </div>
+          <TermPicker value={months} onChange={setMonths} />
         </div>
         {!plans.length && <div className="mt-10 grid gap-5 lg:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-[460px] animate-pulse rounded-[28px] bg-white ring-1 ring-ink-100" />)}</div>}
         <div className={cn('mt-10 grid items-stretch gap-5', plans.length === 4 ? 'md:grid-cols-2 lg:grid-cols-4' : plans.length === 2 ? 'mx-auto max-w-4xl md:grid-cols-2' : 'md:grid-cols-3')}>
           {plans.map((p) => {
             const hot = !!p.tag
-            const price = yearly ? Math.round(p.yearly / 12) : p.price
+            const t = termPrice({ price_monthly: p.price, price_yearly: p.yearly }, months, terms)
+            const price = p.price ? t.perMonth : 0
             return (
               <div key={p.id} data-rise className={cn('relative flex h-full flex-col rounded-[28px] p-7 transition duration-500 hover:-translate-y-1.5', hot ? 'bg-brand-900 text-white shadow-[0_40px_70px_-30px_rgb(11_77_49/0.6)]' : 'bg-white ring-1 ring-ink-100 hover:shadow-[0_30px_60px_-30px_rgb(11_77_49/0.3)]')}>
                 {p.tag && <span className="absolute -top-3 left-7 rounded-full bg-saffron-400 px-3 py-1 text-xs font-extrabold text-ink-900">{p.tag}</span>}
@@ -807,16 +799,17 @@ function Pricing() {
                   <span className="flex items-center text-5xl font-extrabold tracking-tight"><IndianRupee size={32} strokeWidth={2.6} />{price.toLocaleString('en-IN')}</span>
                   <span className={cn('mb-1.5 text-sm font-semibold', hot ? 'text-brand-100/70' : 'text-ink-400')}>{p.price ? '/month' : 'forever'}</span>
                 </div>
-                {yearly && p.yearly > 0 && <div className={cn('text-xs font-semibold', hot ? 'text-brand-200' : 'text-brand-600')}>Billed ₹{p.yearly.toLocaleString('en-IN')} a year</div>}
+                {p.price > 0 && <div className={cn('text-xs font-semibold', hot ? 'text-brand-200' : 'text-brand-600')}>Billed ₹{t.base.toLocaleString('en-IN')} for {months} months{t.save > 0 ? ` · save ₹${t.save.toLocaleString('en-IN')}` : ''}</div>}
                 <button onClick={() => goTo(`/register?plan=${p.id}`)} className={cn('mt-6 h-12 rounded-2xl text-sm font-bold transition', hot ? 'bg-brand-400 text-brand-900 hover:bg-brand-300' : 'bg-ink-900 text-white hover:bg-brand-700')}>
                   {p.price ? 'Start free trial' : 'Start for free'}
                 </button>
                 <div className={cn('mt-6 text-xs font-bold tracking-wider uppercase', hot ? 'text-brand-200/80' : 'text-ink-400')}>Features included</div>
-                <ul className="mt-3 flex-1 space-y-2.5 text-[14.5px]">
-                  {p.features.map((f) => (
-                    <li key={f} className="flex gap-2.5"><Check size={17} className={cn('mt-0.5 shrink-0', hot ? 'text-brand-300' : 'text-brand-500')} />{f}</li>
-                  ))}
-                </ul>
+                <PlanFeatures plan={p} dark={hot} className="mt-3 flex-1 text-[14px]" />
+                {p.features.length > 0 && (
+                  <ul className={cn('mt-4 space-y-1 border-t pt-3 text-[13px]', hot ? 'border-white/10 text-brand-100/80' : 'border-ink-100 text-ink-500')}>
+                    {p.features.map((f) => <li key={f}>• {f}</li>)}
+                  </ul>
+                )}
               </div>
             )
           })}

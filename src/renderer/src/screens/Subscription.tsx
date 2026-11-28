@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { Crown, Check, IndianRupee, Loader2, CalendarClock, MessageCircle, Users, Store, MonitorSmartphone, Receipt, RefreshCw, ShieldCheck, Sparkles, Phone, Mail } from 'lucide-react'
-import { useAccount, usePlans, useTrialDays, errMsg, type PlanInfo } from '@/store/account'
+import { useAccount, usePlans, useTrialDays, usePlanTerms, termPrice, yearPrice, errMsg, type PlanInfo } from '@/store/account'
+import { TermPicker, PlanFeatures, termLabel } from '@/components/PlanTerms'
 import { useDirectory } from '@/store/directory'
 import { payForPlan } from '@/components/Cloud'
 import { api } from '@/lib/api'
@@ -11,7 +12,7 @@ import { cn, inr } from '@/lib/format'
 // Subscription & plan: what the restaurant is on, how much of it they use, upgrade or renew with Cashfree,
 // and their payment history. Prices come live from the BiteChez admin panel.
 
-type Payment = { id: string; plan_id: string; cycle: string; amount: number; status: string; method: string; paid_at: string | null; created_at: string; period_end: string | null }
+type Payment = { id: string; plan_id: string; cycle: string; months?: number | null; amount: number; status: string; method: string; paid_at: string | null; created_at: string; period_end: string | null }
 
 const fmt = (ms: number | string | null | undefined) => (ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const statusTone = { trial: 'amber', active: 'green', past_due: 'red', suspended: 'red', cancelled: 'gray' } as const
@@ -45,7 +46,8 @@ export default function Subscription() {
   const plans = usePlans()
   const trialDays = useTrialDays()
   const staffCount = useDirectory((s) => s.staff.filter((m) => m.active).length)
-  const [cycle, setCycle] = useState<'monthly' | 'yearly'>(a?.billing ?? 'monthly')
+  const terms = usePlanTerms()
+  const [months, setMonths] = useState(terms.months[0] ?? 12)
   const [payments, setPayments] = useState<Payment[]>([])
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
@@ -79,14 +81,15 @@ export default function Subscription() {
   const until = a.status === 'trial' ? a.trialEnds : a.periodEnd
   const left = until ? Math.ceil((until - Date.now()) / 86400_000) : null
   const span = a.status === 'trial' ? trialDays : a.billing === 'yearly' ? 365 : 30
+  const lastPaid = payments.find((x) => x.status === 'paid')
   const current = a.plan
   const pay = async (p: PlanInfo) => {
     setBusy(p.id)
     setErr('')
     setOk('')
     try {
-      if (await payForPlan(p.id, cycle)) {
-        setOk(`${p.name} is active. Thank you!`)
+      if (await payForPlan(p.id, months)) {
+        setOk(`${p.name} is active for ${termLabel(months)}. Thank you!`)
         loadPayments()
       }
     } catch (e) {
@@ -129,8 +132,8 @@ export default function Subscription() {
           </div>
           <div className="relative mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div><div className="text-[11px] text-brand-100/70">{a.status === 'trial' ? 'Trial ends' : current?.price_monthly ? 'Renews on' : 'Valid'}</div><div className="font-extrabold">{current?.price_monthly || a.status === 'trial' ? fmt(until) : 'Forever'}</div></div>
-            <div><div className="text-[11px] text-brand-100/70">Billing</div><div className="font-extrabold capitalize">{current?.price_monthly ? a.billing : 'Free'}</div></div>
-            <div className="col-span-2 sm:col-span-1"><div className="text-[11px] text-brand-100/70">Price</div><div className="flex items-center font-extrabold"><IndianRupee size={14} strokeWidth={2.6} />{(a.billing === 'yearly' ? current?.price_yearly ?? 0 : current?.price_monthly ?? 0).toLocaleString('en-IN')}<span className="ml-1 text-xs font-semibold text-brand-100/70">/{a.billing === 'yearly' ? 'year' : 'month'}</span></div></div>
+            <div><div className="text-[11px] text-brand-100/70">Billing</div><div className="font-extrabold">{!current?.price_monthly ? 'Free' : lastPaid ? termLabel(lastPaid.months ?? (lastPaid.cycle === 'yearly' ? 12 : 1)) : a.status === 'trial' ? `${trialDays}-day trial` : 'Yearly'}</div></div>
+            <div className="col-span-2 sm:col-span-1"><div className="text-[11px] text-brand-100/70">Price</div><div className="flex items-center font-extrabold"><IndianRupee size={14} strokeWidth={2.6} />{(current ? yearPrice(current) : 0).toLocaleString('en-IN')}<span className="ml-1 text-xs font-semibold text-brand-100/70">/year</span></div></div>
           </div>
           {left !== null && (current?.price_monthly || a.status === 'trial') ? (
             <div className="relative mt-4">
@@ -140,7 +143,7 @@ export default function Subscription() {
           ) : null}
           {isOwner && current && current.price_monthly > 0 && (
             <div className="relative mt-5 flex flex-wrap gap-2">
-              <button disabled={!!busy || !a.platform.payments} onClick={() => pay(current)} className="flex h-10 items-center gap-2 rounded-xl bg-saffron-400 px-4 text-sm font-extrabold text-ink-900 transition hover:bg-saffron-300 disabled:opacity-60">{busy === current.id ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} {a.status === 'trial' ? `Pay for ${current.name}` : `Renew ${cycle}`}</button>
+              <button disabled={!!busy || !a.platform.payments} onClick={() => pay(current)} className="flex h-10 items-center gap-2 rounded-xl bg-saffron-400 px-4 text-sm font-extrabold text-ink-900 transition hover:bg-saffron-300 disabled:opacity-60">{busy === current.id ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} {a.status === 'trial' ? `Pay for ${current.name} · ${months} months` : `Renew for ${months} months`}</button>
             </div>
           )}
         </motion.div>
@@ -159,16 +162,9 @@ export default function Subscription() {
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <div className="mr-auto">
           <div className="text-lg font-extrabold">Plans</div>
-          <div className="text-xs text-ink-500">{isOwner ? 'Upgrade any time. The new plan starts as soon as the payment goes through.' : 'Only the owner can change the plan.'} Prices include GST at checkout.</div>
+          <div className="text-xs text-ink-500">{isOwner ? `Plans are bought for ${terms.months.join(', ')} months. Paid time starts after your trial or current plan.` : 'Only the owner can change the plan.'} GST is added at checkout.</div>
         </div>
-        <div className="flex rounded-xl bg-ink-100/70 p-1">
-          {(['monthly', 'yearly'] as const).map((c) => (
-            <button key={c} onClick={() => setCycle(c)} className={cn('relative h-9 rounded-lg px-4 text-sm font-bold capitalize', cycle === c ? 'text-ink-900' : 'text-ink-500')}>
-              {cycle === c && <motion.span layoutId="sub-cycle" className="absolute inset-0 rounded-lg bg-white shadow-sm ring-1 ring-ink-100" />}
-              <span className="relative">{c}</span>
-            </button>
-          ))}
-        </div>
+        <TermPicker value={months} onChange={setMonths} className="w-full sm:w-auto" />
       </div>
 
       {!plans ? (
@@ -176,7 +172,7 @@ export default function Subscription() {
       ) : (
         <div className={cn('mt-3 grid gap-3', list.length >= 4 ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-3')}>
           {list.map((p, i) => {
-            const price = cycle === 'yearly' ? p.price_yearly : p.price_monthly
+            const t = termPrice(p, months, terms)
             const isCurrent = p.id === current?.id
             const free = p.price_monthly <= 0
             const up = rank(p) > currentRank
@@ -186,11 +182,14 @@ export default function Subscription() {
                 {(isCurrent || p.tag) && <span className={cn('absolute -top-2.5 left-5 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold', isCurrent ? 'bg-brand-500 text-white' : 'bg-saffron-400 text-ink-900')}>{isCurrent ? 'Current plan' : p.tag}</span>}
                 <div className="text-lg font-extrabold">{p.name}</div>
                 <div className="text-xs text-ink-500">{p.blurb}</div>
-                <div className="mt-3 flex items-baseline gap-1"><span className="flex items-center text-3xl font-extrabold tracking-tight"><IndianRupee size={22} strokeWidth={2.6} />{price.toLocaleString('en-IN')}</span><span className="text-xs font-semibold text-ink-400">{free ? 'forever' : `/${cycle === 'yearly' ? 'year' : 'month'}`}</span></div>
-                {cycle === 'yearly' && !free && p.price_monthly * 12 > p.price_yearly && <div className="text-xs font-bold text-brand-600">Save {inr(p.price_monthly * 12 - p.price_yearly)} a year</div>}
-                <ul className="mt-4 flex-1 space-y-1.5 text-[13px] text-ink-600">
-                  {[...limitLines(p), ...p.features].slice(0, 10).map((f) => <li key={f} className="flex gap-1.5"><Check size={14} className="mt-0.5 shrink-0 text-brand-500" />{f}</li>)}
+                <div className="mt-3 flex items-baseline gap-1"><span className="flex items-center text-3xl font-extrabold tracking-tight"><IndianRupee size={22} strokeWidth={2.6} />{(free ? 0 : t.perMonth).toLocaleString('en-IN')}</span><span className="text-xs font-semibold text-ink-400">{free ? 'forever' : '/month'}</span></div>
+                {!free && <div className="text-xs font-semibold text-ink-500">{inr(t.base)} for {termLabel(months)} + GST{t.save > 0 ? <span className="font-bold text-brand-600"> · save {inr(t.save)}</span> : null}</div>}
+                <ul className="mt-4 space-y-1.5 text-[13px] text-ink-600">
+                  {limitLines(p).map((f) => <li key={f} className="flex gap-1.5"><Check size={14} className="mt-0.5 shrink-0 text-brand-500" />{f}</li>)}
                 </ul>
+                <div className="mt-3 border-t border-ink-100 pt-3 text-[11px] font-bold uppercase tracking-wide text-ink-400">Features</div>
+                <PlanFeatures plan={p} all className="mt-2 flex-1" />
+                {p.features.length > 0 && <ul className="mt-3 space-y-1 text-xs text-ink-500">{p.features.slice(0, 6).map((f) => <li key={f}>• {f}</li>)}</ul>}
                 {isOwner && (
                   <Button
                     tone={isCurrent || up ? 'primary' : 'secondary'}
@@ -217,7 +216,7 @@ export default function Subscription() {
           <div className="divide-y divide-ink-100">
             {payments.map((p) => (
               <div key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-sm">
-                <span className="font-bold capitalize">{(plans ?? []).find((x) => x.id === p.plan_id)?.name ?? p.plan_id} · {p.cycle}</span>
+                <span className="font-bold capitalize">{(plans ?? []).find((x) => x.id === p.plan_id)?.name ?? p.plan_id} · {p.months ? termLabel(p.months) : p.cycle}</span>
                 <Badge tone={p.status === 'paid' ? 'green' : p.status === 'pending' ? 'amber' : 'gray'}>{p.status}</Badge>
                 <span className="text-ink-400">{fmt(p.paid_at ?? p.created_at)}{p.period_end ? ` · valid till ${fmt(p.period_end)}` : ''}</span>
                 <span className="ml-auto font-extrabold tabular">{inr(p.amount)}</span>

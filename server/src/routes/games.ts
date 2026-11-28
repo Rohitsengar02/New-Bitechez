@@ -7,6 +7,7 @@ import { requireUser } from '../lib/auth.js'
 import { hmac, normMobile, safeEqual } from '../lib/security.js'
 import { config } from '../config.js'
 import { outletOpen } from './public.js'
+import { requireModule } from '../lib/platform.js'
 
 // Game Zone. A guest who ordered from a table QR plays mini games while the food is cooked and earns
 // points that are spent as a discount at that restaurant. Everything that decides points runs here:
@@ -71,6 +72,7 @@ async function findOrder(outletId: string, ref: string, phone: string) {
 
 async function guestContext(outletId: string, phoneRaw: string, token?: string) {
   const o = await outletOpen(outletId)
+  await requireModule(o.restaurant_id, 'games')
   const s = await gameSettings(outletId)
   if (!s.on) throw forbidden('The Game Zone is switched off at this restaurant.', 'games_off')
   const phone = normMobile(phoneRaw)

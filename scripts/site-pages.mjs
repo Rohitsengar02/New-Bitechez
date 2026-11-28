@@ -202,7 +202,7 @@ pages.push({
 <h2>2. Your account</h2>
 <ul><li>You must be 18 or older and able to enter a contract for your business.</li><li>Give correct details, including GSTIN where you print GST bills. You are responsible for the bills and tax returns of your business.</li><li>Keep passwords and staff PINs secret. You are responsible for what happens under your logins. Tell us at once if you suspect misuse.</li></ul>
 <h2>3. Plans, trial and payment</h2>
-<ul><li>Plans, prices and limits are shown on our website and in the app. Prices are in Indian rupees and GST is added where it applies.</li><li>Paid plans start with a free trial. No payment is taken during the trial.</li><li>Subscriptions are prepaid for a month or a year. They do not renew automatically: you renew by paying again from the app.</li><li>If a plan ends without renewal the account becomes read-only after a short grace period. Your data is not deleted because of a lapsed plan.</li><li>Refunds follow our <a href="/refund-policy/">refund policy</a>. Cancelling follows our <a href="/cancellation-policy/">cancellation policy</a>.</li></ul>
+<ul><li>Plans, prices and limits are shown on our website and in the app. Prices are in Indian rupees and GST is added where it applies.</li><li>Plans start with a 5-day free trial. No payment is taken during the trial.</li><li>Subscriptions are prepaid for 12 months or longer (12, 24, 36 or 48 months). They do not renew automatically: you renew by paying again from the app.</li><li>If a plan ends without renewal the account becomes read-only after a short grace period. Your data is not deleted because of a lapsed plan.</li><li>Refunds follow our <a href="/refund-policy/">refund policy</a>. Cancelling follows our <a href="/cancellation-policy/">cancellation policy</a>.</li></ul>
 <h2>4. Online payments from your guests</h2>
 <p>When you connect your own Cashfree or Razorpay account, guest payments go straight to that account. ${BRAND} is not a party to those payments and does not hold the money. Refunds, chargebacks and disputes with your guests are between you, your guest and your payment provider.</p>
 <h2>5. Your data</h2>
@@ -255,7 +255,7 @@ pages.push({
   description: `${BRAND} cancellation policy: subscriptions do not renew automatically, cancel any time, what happens to your data, and how to delete your account.`,
   body: `
 <h2>1. No automatic renewal</h2>
-<p>${BRAND} plans are prepaid for a month or a year and do not renew automatically. To cancel, simply do not renew. There is no cancellation fee and no notice period.</p>
+<p>${BRAND} plans are prepaid for 12 months or longer and do not renew automatically. To cancel, simply do not renew. There is no cancellation fee and no notice period.</p>
 <h2>2. What happens when a plan ends</h2>
 <ul><li>You get a short grace period to renew.</li><li>After that, the account becomes read-only: you can still sign in, see reports and export data, but you cannot create new bills on paid features.</li><li>You can switch to the free Starter plan at any time, if it is available, from More tools → Subscription.</li></ul>
 <h2>3. Cancelling during a trial</h2>

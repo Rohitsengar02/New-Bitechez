@@ -49,13 +49,18 @@ test('v2 features', { skip }, async (t) => {
     assert.equal(r.status, 201, JSON.stringify(r.body))
     token = r.body.token
     outletId = r.body.outlets[0].id
-    const c = await call('POST', '/api/billing/checkout', { planId: 'pro', cycle: 'monthly' }, token)
+    const monthly = await call('POST', '/api/billing/checkout', { planId: 'pro', cycle: 'monthly' }, token)
+    assert.equal(monthly.status, 400, 'monthly is not sold')
+    assert.equal(monthly.body.error, 'bad_term')
+    assert.equal((await call('POST', '/api/billing/checkout', { planId: 'pro', months: 6 }, token)).status, 400, 'only 12/24/36/48')
+    const c = await call('POST', '/api/billing/checkout', { planId: 'pro', months: 24 }, token)
     assert.equal(c.status, 200, JSON.stringify(c.body))
     await fetch(`${MOCK}/__pay/${c.body.orderId}`)
     const p = await call('POST', '/api/billing/verify', { orderId: c.body.orderId }, token)
     assert.equal(p.body.status, 'paid')
     const me = await call('GET', '/api/me', null, token)
-    assert.ok(me.body.restaurant.current_period_end > me.body.restaurant.trial_ends_at + 20 * 86400_000, 'paid month starts after the trial')
+    assert.ok(me.body.restaurant.current_period_end > me.body.restaurant.trial_ends_at + 700 * 86400_000, '24 paid months start after the trial')
+    assert.ok(me.body.restaurant.trial_ends_at - Date.now() < 5.1 * 86400_000, '5-day trial')
     const o2 = await call('POST', '/api/me/outlets', { name: 'Second Outlet', area: 'Baner' }, token)
     assert.ok([200, 201].includes(o2.status), JSON.stringify(o2.body))
     outlet2 = o2.body.created

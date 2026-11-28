@@ -9,6 +9,7 @@ import { useOps } from '@/store/ops'
 import { Modal, Field, inputCls, Toggle } from '@/components/ui'
 import { can, rolePerms, permLabel, roleScreens, allPerms, permsOf, screensOf, type Perm, type Role } from '@/lib/roles'
 import { buttonGroups, roleHidden, useShow } from '@/lib/access'
+import { useModule, screenAllowed } from '@/lib/modules'
 import { nav } from '@/components/nav'
 import { Page, Badge, Avatar, SectionTitle, Segmented, Button } from '@/components/ui'
 import { cn, inr } from '@/lib/format'
@@ -38,13 +39,16 @@ export default function Staff() {
   const me = staff.find((s) => s.id === staffId)
   const [tab, setTab] = useTab<Tab>('staff', 'team')
   const salaryOk = useShow('staff.salary') && !!me && can(me, 'staff.salary')
+  // Tabs follow the restaurant's plan: advanced access, attendance and salary are plan features.
+  const accessOk = useModule('access')
+  const attendanceOk = useModule('attendance')
   const tabs: { value: Tab; label: React.ReactNode }[] = [
     { value: 'team', label: <><Users size={14} /> Team</> },
-    { value: 'access', label: <><ShieldCheck size={14} /> Access & security</> },
-    { value: 'attendance', label: <><CalendarCheck size={14} /> Attendance</> },
+    ...(accessOk ? [{ value: 'access' as Tab, label: <><ShieldCheck size={14} /> Access & security</> }] : []),
+    ...(attendanceOk ? [{ value: 'attendance' as Tab, label: <><CalendarCheck size={14} /> Attendance</> }] : []),
     ...(salaryOk ? [{ value: 'salary' as Tab, label: <><Wallet size={14} /> Salary</> }] : [])
   ]
-  const cur = tab === 'salary' && !salaryOk ? 'team' : tab
+  const cur = tabs.some((t) => t.value === tab) ? tab : 'team'
   return (
     <Page title="Staff" toolbar={<Segmented id="staff-tab" value={cur} onChange={setTab} options={tabs} />} actions={<Button tone="primary" onClick={() => usePos.getState().lock()}><KeyRound size={16} /> Switch staff</Button>}>
       <AnimatePresence mode="wait">
@@ -262,7 +266,9 @@ function StaffEditor({ member, onClose, startTab }: { member: StaffMember | null
   const { toast, log, staffId } = usePos()
   const me = staff.find((s) => s.id === staffId)
   const salaryOk = !!me && can(me, 'staff.salary')
-  const [tab, setTab] = useState<EditTab>(startTab ?? 'profile')
+  const accessOk = useModule('access')
+  const [tab0, setTab] = useState<EditTab>(startTab ?? 'profile')
+  const tab = tab0 === 'access' && !accessOk ? 'profile' : tab0
   const [name, setName] = useState(member?.name ?? '')
   const [role, setRole] = useState<Role>(member?.role ?? 'Cashier')
   const [phone, setPhone] = useState(member?.phone ?? '')
@@ -326,7 +332,7 @@ function StaffEditor({ member, onClose, startTab }: { member: StaffMember | null
   }
   const tabs: { value: EditTab; label: React.ReactNode }[] = [
     { value: 'profile', label: <><UserCog size={14} /> Profile & PIN</> },
-    { value: 'access', label: <><ShieldCheck size={14} /> Access</> },
+    ...(accessOk ? [{ value: 'access' as EditTab, label: <><ShieldCheck size={14} /> Access</> }] : []),
     { value: 'pay', label: <><Wallet size={14} /> {salaryOk ? 'Pay & shift' : 'Shift'}</> }
   ]
   return (
@@ -390,7 +396,7 @@ function StaffEditor({ member, onClose, startTab }: { member: StaffMember | null
                 <div>
                   <div className="mb-1 text-[11px] font-bold tracking-wide text-ink-400 uppercase">Can open</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {nav.map((n) => (
+                    {nav.filter((n) => screenAllowed(n.id)).map((n) => (
                       <button key={n.id} type="button" onClick={() => setScreens(flip(screens, n.id))} className={cn('rounded-lg px-2.5 py-1.5 text-[12px] font-semibold ring-1', screens.includes(n.id) ? 'bg-brand-50 text-brand-800 ring-brand-200' : 'bg-white text-ink-400 ring-ink-100')}>{n.label}</button>
                     ))}
                   </div>
@@ -406,7 +412,7 @@ function StaffEditor({ member, onClose, startTab }: { member: StaffMember | null
                 </div>
               </div>
               <div className="scroll-thin max-h-[52dvh] space-y-3 overflow-y-auto pr-1">
-                {buttonGroups.map((g) => {
+                {buttonGroups.filter((g) => screenAllowed(g.screen)).map((g) => {
                   const canOpen = shownScreens.has(g.screen)
                   const ids = g.buttons.map((b) => b.id)
                   const allOff = ids.every((id) => hide.includes(id))

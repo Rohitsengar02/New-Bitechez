@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { q, one } from '../db.js'
 import { parse, bad, notFound } from '../lib/http.js'
 import { requireAdmin, requireUser } from '../lib/auth.js'
-import { audit, bustRestaurant, settings, planById } from '../lib/platform.js'
+import { audit, bustRestaurant, settings, planById, planTerms } from '../lib/platform.js'
 import { getSetting, putSetting } from '../lib/kv.js'
 import { enqueueWa, getWa, PLATFORM } from '../lib/wa.js'
 
@@ -37,12 +37,26 @@ async function couponFor(code: string, planId: string) {
   return c
 }
 
-/** Price for a restaurant: its custom price if the admin set one, then any coupon, then GST. */
-export async function quoteFor(restaurantId: string, plan: { id: string; price_monthly: number; price_yearly: number }, cycle: 'monthly' | 'yearly', couponCode?: string | null) {
+/** The price of 12 months: the plan's yearly price when the admin set one, otherwise 12 × the monthly price. */
+export const yearPrice = (plan: { price_monthly: number; price_yearly: number }) => (plan.price_yearly > 0 ? plan.price_yearly : plan.price_monthly * 12)
+
+/** Months asked for, checked against the terms on sale (12 months minimum). Old apps that send cycle 'yearly' get 12. */
+export async function termFor(months: number | undefined, cycle: string | undefined) {
+  const t = await planTerms()
+  const m = months ?? (cycle === 'yearly' ? 12 : undefined)
+  if (!m || !t.months.includes(m)) throw bad(`Plans are sold for ${t.months.join(', ')} months. Please pick one of these.`, 'bad_term')
+  return { months: m, termDiscountPct: Math.max(0, Math.min(90, Number(t.discounts[String(m)] ?? 0))) }
+}
+
+/** Price for a restaurant: list price for the term (or the admin's custom monthly price), term discount, coupon, then GST. */
+export async function quoteFor(restaurantId: string, plan: { id: string; price_monthly: number; price_yearly: number }, months: number, couponCode?: string | null) {
   const r = await one<{ custom_price: number | null; plan_id: string; coupon: string | null }>('SELECT custom_price, plan_id, coupon FROM restaurants WHERE id = $1', [restaurantId])
-  const list = cycle === 'yearly' ? plan.price_yearly : plan.price_monthly
-  const custom = r?.custom_price !== null && r?.custom_price !== undefined && r.plan_id === plan.id && cycle === 'monthly' ? r.custom_price : null
-  let base = custom ?? list
+  const { termDiscountPct } = await termFor(months, undefined)
+  const years = months / 12
+  const list = Math.round(yearPrice(plan) * years)
+  const custom = r?.custom_price !== null && r?.custom_price !== undefined && r.plan_id === plan.id ? r.custom_price * months : null
+  const termDiscount = Math.round(((custom ?? list) * termDiscountPct) / 100)
+  let base = (custom ?? list) - termDiscount
   let discount = 0
   let extraDays = 0
   let coupon: Coupon | null = null
@@ -60,7 +74,7 @@ export async function quoteFor(restaurantId: string, plan: { id: string; price_m
   base -= discount
   const gstPct = (await settings()).gstOnSubscription ?? 18
   const gst = Math.round((base * gstPct) / 100)
-  return { list, custom, base, discount, extraDays, coupon: coupon?.code ?? null, gstPct, gst, total: base + gst }
+  return { months, list, custom, termDiscountPct, termDiscount, base, discount, extraDays, coupon: coupon?.code ?? null, gstPct, gst, total: base + gst, perMonth: Math.round(base / months) }
 }
 
 export async function useCoupon(code: string | null, c?: pg.PoolClient) {
@@ -96,7 +110,7 @@ h1{margin:0;font-size:26px;color:#0b4d31}.muted{color:#66746f}.row{display:flex;
 <div class="row" style="margin-top:28px"><div><div class="muted">Billed to</div><b>${esc(p.rname)}</b><div>${esc([p.address, p.city, p.state, p.pincode].filter(Boolean).join(', '))}</div>${gstin ? `<div>GSTIN ${esc(gstin)}</div>` : ''}</div>
 <div style="text-align:right"><div class="muted">Service period</div><div>${d(p.period_start)} to ${d(p.period_end)}</div><div class="muted">Place of supply: ${esc(p.state || '-')}</div></div></div>
 <table><thead><tr><th>Description</th><th>SAC</th><th class="n">Amount</th></tr></thead><tbody>
-<tr><td>BiteChez POS, ${esc(p.plan_name)} plan (${esc(p.cycle)})${p.coupon ? `<div class="muted">Coupon ${esc(p.coupon)}</div>` : ''}</td><td>${esc(b.seller.sac)}</td><td class="n">${rs(taxable)}</td></tr>
+<tr><td>BiteChez POS, ${esc(p.plan_name)} plan (${p.months ? `${p.months} months` : esc(p.cycle)})${p.coupon ? `<div class="muted">Coupon ${esc(p.coupon)}</div>` : ''}</td><td>${esc(b.seller.sac)}</td><td class="n">${rs(taxable)}</td></tr>
 ${same ? `<tr><td>CGST @ ${gstPct / 2}%</td><td></td><td class="n">${rs(tax / 2)}</td></tr><tr><td>SGST @ ${gstPct / 2}%</td><td></td><td class="n">${rs(tax / 2)}</td></tr>` : `<tr><td>IGST @ ${gstPct}%</td><td></td><td class="n">${rs(tax)}</td></tr>`}
 <tr class="tot"><td>Total</td><td></td><td class="n">${rs(total)}</td></tr></tbody></table>
 <p class="muted" style="margin-top:28px">Paid by ${esc(p.method)}${p.gateway_payment_id ? `, reference ${esc(p.gateway_payment_id)}` : ''}. This is a computer-generated invoice.</p>
@@ -319,9 +333,10 @@ export default async function subsRoutes(app: FastifyInstance) {
   /** Price with the restaurant's custom price and a coupon, before paying. */
   app.post('/api/billing/quote', async (req) => {
     const user = await requireUser(req)
-    const b = parse(z.object({ planId: z.string(), cycle: z.enum(['monthly', 'yearly']), coupon: z.string().max(40).optional() }), req.body)
+    const b = parse(z.object({ planId: z.string(), months: z.number().int().optional(), cycle: z.enum(['monthly', 'yearly']).optional(), coupon: z.string().max(40).optional() }), req.body)
     const plan = await planById(b.planId)
     if (!plan || plan.archived) throw bad('That plan is not available')
-    return quoteFor(user.restaurantId, plan, b.cycle, b.coupon)
+    const { months } = await termFor(b.months, b.cycle)
+    return quoteFor(user.restaurantId, plan, months, b.coupon)
   })
 }
