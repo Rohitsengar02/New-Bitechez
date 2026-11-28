@@ -7,7 +7,7 @@ import {
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
 import { payForPlan } from '@/components/Cloud'
-import { TermPicker, PlanFeatures } from '@/components/PlanTerms'
+import { TermPicker, PlanFeatures, StartChoice, useOneMonth } from '@/components/PlanTerms'
 import { useAccount, usePlans, usePlansFailed, useTrialDays, useOnlinePayments, usePlanTerms, termPrice, valid, states, plans as fallbackPlans, passwordScore, errMsg, type Account, type RestaurantType, type Plan } from '@/store/account'
 import { api, ApiError, needsServerAddress, setServerAddress, apiBase } from '@/lib/api'
 import { BrandMark } from './brand'
@@ -436,7 +436,8 @@ export function Register() {
     } catch {
       /* private mode */
     }
-    return { ...blank, ...saved, password: '', pin: '', pin2: '', mobileVerified: false, ...(planParam ? { plan: planParam.toLowerCase() } : {}) }
+    const startMonth = new URLSearchParams(location.hash.split('?')[1] ?? '').get('start') === 'month'
+    return { ...blank, ...saved, password: '', pin: '', pin2: '', mobileVerified: false, ...(planParam ? { plan: planParam.toLowerCase() } : {}), ...(startMonth ? { months: 1 } : {}) }
   })
   const pickedPaid = (plans.find((p) => p.id === d.plan)?.price ?? 0) > 0
   const months = terms.months.includes(d0Months(d)) || (d0Months(d) === 1 && terms.oneMonth?.enabled) ? d0Months(d) : (terms.months[0] ?? 12)
@@ -444,6 +445,21 @@ export function Register() {
   const [busy, setBusy] = useState(false)
   const payOnline = useOnlinePayments()
   const [payNow, setPayNow] = useState(true)
+  // New restaurants choose: the free trial, or the one-month plan (paid now, once).
+  const oneMonth = useOneMonth()
+  const showStart = oneMonth && payOnline
+  const pickStart = (v: 'trial' | 'month') => {
+    if (v === 'month') {
+      // A free plan has nothing to pay for: move to the first paid plan (the tagged one if there is one).
+      const paid = plans.filter((p) => p.price > 0)
+      const cur = plans.find((p) => p.id === d.plan)
+      setD((x) => ({ ...x, months: 1, ...(cur && cur.price > 0 ? {} : { plan: (paid.find((p) => p.tag) ?? paid[0])?.id ?? x.plan }) }))
+      setPayNow(true)
+    } else {
+      setD((x) => ({ ...x, months: terms.months[0] ?? 12 }))
+      setPayNow(false)
+    }
+  }
   const [paid, setPaid] = useState<'paid' | 'skipped' | null>(null)
   const [payErr, setPayErr] = useState('')
   const [created, setCreated] = useState<Account | null>(null)
@@ -803,7 +819,13 @@ export function Register() {
             {step === 5 && (
               <section className="space-y-4">
                 <Heading title="Pick a plan" body={payOnline ? `Start with ${trialDays} days free, then plans are bought for ${terms.months.join(', ')} months. Pay securely with Cashfree (UPI, cards, netbanking).` : `Start with ${trialDays} days free, then plans are bought for ${terms.months.join(', ')} months.`} />
-                <TermPicker value={months} onChange={(m) => set('months', m)} />
+                {showStart && (
+                  <div>
+                    <div className="mb-2 text-sm font-bold text-ink-700">How do you want to start?</div>
+                    <StartChoice trialDays={trialDays} value={months === 1 ? 'month' : 'trial'} onPick={pickStart} />
+                  </div>
+                )}
+                <TermPicker value={months} onChange={(m) => (set('months', m), m === 1 && setPayNow(true))} />
                 <div className="space-y-2.5">
                   {!plans.length && [0, 1, 2].map((i) => <div key={i} className="h-[76px] animate-pulse rounded-2xl bg-ink-100" />)}
                   {plans.map((p) => {
@@ -835,7 +857,7 @@ export function Register() {
                     )
                   })}
                 </div>
-                {payOnline && pickedPaid && (
+                {payOnline && pickedPaid && months !== 1 && (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {([
                       [true, `Pay now for ${monthsTxt(months)}`, `Your ${months === 1 ? 'paid month starts' : `${months} paid months start`} after the ${trialDays} free days, so you lose nothing.`],

@@ -61,7 +61,7 @@ export async function quoteFor(restaurantId: string, plan: { id: string; price_m
   const r = await one<{ custom_price: number | null; plan_id: string; coupon: string | null }>('SELECT custom_price, plan_id, coupon FROM restaurants WHERE id = $1', [restaurantId])
   const { termDiscountPct } = await termFor(months, undefined, restaurantId)
   // The one-month pass has one flat price for every plan, set in Admin › Plans.
-  const flat = months === 1 ? (await planTerms()).oneMonth.price : null
+  const flat = months === 1 ? (plan.price_monthly > 0 || plan.price_yearly > 0 ? (await planTerms()).oneMonth.price : 0) : null
   const list = flat ?? Math.round(yearPrice(plan) * (months / 12))
   const custom = flat === null && r?.custom_price !== null && r?.custom_price !== undefined && r.plan_id === plan.id ? r.custom_price * months : null
   const termDiscount = Math.round(((custom ?? list) * termDiscountPct) / 100)
