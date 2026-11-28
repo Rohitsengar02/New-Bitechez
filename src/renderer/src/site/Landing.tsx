@@ -11,7 +11,7 @@ import {
 import { cn } from '@/lib/format'
 import { goTo } from '@/lib/route'
 import { useAccount, plans as fallbackPlans, usePlans, usePlansFailed, useTrialDays, usePlanTerms, termPrice } from '@/store/account'
-import { TermPicker, PlanFeatures } from '@/components/PlanTerms'
+import { TermPicker, PlanFeatures, StartChoice } from '@/components/PlanTerms'
 import { RELEASES_URL } from '@/components/DeviceSettings'
 import { BrandMark } from './brand'
 import { OrderDemo, KitchenDemo, QrDemo, PayDemo, OutletsDemo, HeroTerminal, HeroPhone, HeroPrinter, Phone } from './landing/Demos'
@@ -781,8 +781,14 @@ function Pricing() {
           <h2 data-rise className="serif mt-4 text-[clamp(34px,5vw,58px)] leading-[1] text-ink-900">One app, every plan. <em className="text-brand-600">Choose yours.</em></h2>
           <p data-rise className="mt-4 text-lg text-ink-500">Every plan starts with a {trialDays}-day free trial, then is bought for {terms.months.join(', ')} months{terms.oneMonth?.enabled ? ` (or 1 month once for ₹${terms.oneMonth.price}, to try it longer)` : ''}. Prices are per outlet and exclude GST.</p>
         </div>
-        <div data-rise className="mt-8 flex justify-center">
-          <TermPicker value={months} onChange={setMonths} />
+        <div data-rise className="mt-8 flex flex-col items-center">
+          {terms.oneMonth?.enabled && (terms.oneMonth.price ?? 0) > 0 && (
+            <div className="w-full max-w-2xl">
+              <div className="mb-2 text-sm font-bold text-ink-700">New restaurant? Start your way</div>
+              <StartChoice trialDays={trialDays} onPick={(v) => goTo(v === 'month' ? '/register?start=month' : '/register')} />
+            </div>
+          )}
+          <TermPicker value={months} onChange={setMonths} className="mt-6" />
         </div>
         {!plans.length && <div className="mt-10 grid gap-5 lg:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-[460px] animate-pulse rounded-[28px] bg-white ring-1 ring-ink-100" />)}</div>}
         <div className={cn('mt-10 grid items-stretch gap-5', plans.length === 4 ? 'md:grid-cols-2 lg:grid-cols-4' : plans.length === 2 ? 'mx-auto max-w-4xl md:grid-cols-2' : 'md:grid-cols-3')}>

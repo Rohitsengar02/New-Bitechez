@@ -318,7 +318,7 @@ export const yearPrice = (p: { price_monthly: number; price_yearly: number }) =>
 export function termPrice(p: { price_monthly: number; price_yearly: number }, months: number, terms: PlanTerms = defaultTerms) {
   // The one-month pass costs the same for every plan.
   if (months === 1) {
-    const base = terms.oneMonth?.price ?? 600
+    const base = p.price_monthly > 0 || p.price_yearly > 0 ? (terms.oneMonth?.price ?? 600) : 0
     return { months, list: base, pct: 0, off: 0, base, perMonth: base, save: 0 }
   }
   const list = Math.round((yearPrice(p) * months) / 12)

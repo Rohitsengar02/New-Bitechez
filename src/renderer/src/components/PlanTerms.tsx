@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'motion/react'
-import { Check, X, Info } from 'lucide-react'
+import { Check, X, Info, Gift, CalendarCheck } from 'lucide-react'
 import { MODULES, moduleInfo, type Module } from '@/lib/modules'
 import { usePlanTerms, useAccount } from '@/store/account'
 import { cn } from '@/lib/format'
@@ -89,5 +89,51 @@ export function PlanFeatures({ plan, all, max, className, dark }: { plan: { limi
         </li>
       ))}
     </ul>
+  )
+}
+
+/**
+ * How a new restaurant starts: the free trial, or the one-month plan (paid once, then 12+ months).
+ * Shown on the landing page and the sign-up plan step when the one-month plan is on.
+ */
+export function StartChoice({ value, onPick, trialDays, dark, className }: { value?: 'trial' | 'month'; onPick: (v: 'trial' | 'month') => void; trialDays: number; dark?: boolean; className?: string }) {
+  const terms = usePlanTerms()
+  const price = terms.oneMonth?.price ?? 0
+  const opts = [
+    { v: 'trial' as const, Icon: Gift, title: `${trialDays}-day free trial`, price: '₹0', note: 'Every feature of your plan. No payment needed to start.', tag: 'Free' },
+    { v: 'month' as const, Icon: CalendarCheck, title: '1-month plan', price: `₹${price.toLocaleString('en-IN')}`, note: `One month on any plan, + GST. One time only, then plans start at ${terms.months[0] ?? 12} months.`, tag: 'One time' }
+  ]
+  return (
+    <div className={cn('grid gap-3 sm:grid-cols-2', className)}>
+      {opts.map(({ v, Icon, title, price: pr, note, tag }) => {
+        const on = value === v
+        return (
+          <motion.button
+            key={v}
+            type="button"
+            whileHover={{ y: -2 }}
+            whileTap={{ scale: 0.98 }}
+            onClick={() => onPick(v)}
+            className={cn(
+              'relative flex w-full items-start gap-3 rounded-2xl p-4 text-left ring-1 transition',
+              dark ? (on ? 'bg-white/15 ring-2 ring-saffron-300' : 'bg-white/5 ring-white/15 hover:bg-white/10') : on ? 'bg-brand-50 ring-2 ring-brand-400' : 'bg-white ring-ink-200 hover:ring-ink-300'
+            )}
+          >
+            <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl', v === 'trial' ? 'bg-brand-100 text-brand-700' : 'bg-saffron-100 text-saffron-700')}><Icon size={21} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className={cn('text-[15px] font-extrabold', dark ? 'text-white' : 'text-ink-900')}>{title}</span>
+                <span className={cn('rounded-md px-1.5 py-0.5 text-[10px] font-extrabold', v === 'trial' ? 'bg-brand-100 text-brand-700' : 'bg-saffron-100 text-saffron-700')}>{tag}</span>
+              </span>
+              <span className={cn('mt-0.5 block text-2xl font-extrabold tracking-tight', dark ? 'text-white' : 'text-ink-900')}>{pr}</span>
+              <span className={cn('mt-0.5 block text-xs', dark ? 'text-white/70' : 'text-ink-500')}>{note}</span>
+            </span>
+            {value !== undefined && (
+              <span className={cn('mt-1 grid size-5 shrink-0 place-items-center rounded-full ring-2', on ? 'bg-brand-500 ring-brand-500' : dark ? 'ring-white/40' : 'ring-ink-300')}>{on && <span className="size-2 rounded-full bg-white" />}</span>
+            )}
+          </motion.button>
+        )
+      })}
+    </div>
   )
 }
