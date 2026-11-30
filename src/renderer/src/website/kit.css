@@ -159,4 +159,111 @@ textarea.bz-input { height: auto; padding-top: 0.7rem; padding-bottom: 0.7rem; r
 .bz-outline-text { -webkit-text-stroke: 2px currentColor; color: transparent; }
 @keyframes bz-pop { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
 .bz-pop { animation: bz-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* ---------- Classic template: soft rounded cards, peach hero, giant headline, deep green banner */
+.bz-cl-accent { color: var(--bz-p); }
+.bz-cl-banner .bz-cl-accent, .bz-cl-mood .bz-cl-accent { color: var(--bz-a); }
+.bz-cl-card {
+  background: var(--bz-card);
+  border-radius: calc(var(--bz-r) + 10px);
+  box-shadow: 0 1px 0 var(--bz-line), 0 18px 40px -30px rgb(0 0 0 / 0.35);
+  border: 1px solid color-mix(in srgb, var(--bz-line) 70%, transparent);
+}
+.bz-cl-hero {
+  border-radius: calc(var(--bz-r) + 22px);
+  background:
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--bz-a) 28%, transparent) 0, transparent 60%),
+    radial-gradient(90% 80% at 0% 100%, color-mix(in srgb, var(--bz-p) 14%, transparent) 0, transparent 60%),
+    color-mix(in srgb, var(--bz-a) 13%, var(--bz-bg));
+}
+.bz-cl-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--bz-fg) 14%, transparent) 1px, transparent 1.4px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(80% 80% at 70% 40%, #000 0, transparent 75%);
+  -webkit-mask-image: radial-gradient(80% 80% at 70% 40%, #000 0, transparent 75%);
+}
+.bz-cl-blob {
+  border-radius: 46% 54% 42% 58% / 52% 44% 56% 48%;
+  background: color-mix(in srgb, var(--bz-a) 30%, var(--bz-card));
+  animation: bz-cl-morph 14s ease-in-out infinite;
+}
+@keyframes bz-cl-morph {
+  0%, 100% { border-radius: 46% 54% 42% 58% / 52% 44% 56% 48%; }
+  50% { border-radius: 56% 44% 58% 42% / 44% 56% 46% 54%; }
+}
+.bz-cl-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 3.4rem;
+  padding: 0 0.45rem 0 1.6rem;
+  border-radius: 999px;
+  background: var(--bz-p);
+  color: var(--bz-p-fg);
+  font-weight: 700;
+  box-shadow: 0 16px 30px -16px var(--bz-p);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s;
+}
+.bz-cl-cta > :last-child {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.2);
+  transition: transform 0.3s ease;
+}
+.bz-cl-cta:active { transform: scale(0.97); }
+.bz-cl-arrow {
+  background: var(--bz-card);
+  color: var(--bz-fg);
+  box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.4), inset 0 0 0 1px var(--bz-line);
+}
+.bz-cl-arrow:hover:not(:disabled) { background: var(--bz-p); color: var(--bz-p-fg); }
+.bz-cl-band {
+  border-radius: calc(var(--bz-r) + 14px);
+  background: color-mix(in srgb, var(--bz-p) 7%, var(--bz-bg));
+  border: 1px solid color-mix(in srgb, var(--bz-p) 14%, transparent);
+}
+.bz-cl-giant {
+  font-size: clamp(2.6rem, 11cqw, 9.5rem);
+  line-height: 0.88;
+  letter-spacing: -0.035em;
+}
+.bz-cl-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 2.3rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  background: var(--bz-card);
+  color: var(--bz-fg);
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 12px 26px -14px rgb(0 0 0 / 0.45), inset 0 0 0 1px var(--bz-line);
+}
+.bz-cl-tile {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  height: 100%;
+  min-height: 19rem;
+  border-radius: calc(var(--bz-r) + 14px);
+  background: var(--bz-soft);
+}
+.bz-cl-tile-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 35%, rgb(0 0 0 / 0.72) 100%); }
+.bz-cl-mood {
+  border-radius: calc(var(--bz-r) + 14px);
+  background: var(--bz-fg);
+  color: var(--bz-bg);
+}
+.bz-cl-banner {
+  border-radius: calc(var(--bz-r) + 22px);
+  background:
+    radial-gradient(70% 90% at 50% 0%, color-mix(in srgb, var(--bz-a) 22%, transparent) 0, transparent 70%),
+    color-mix(in srgb, var(--bz-p) 62%, #06140b);
+}
+@media (prefers-reduced-motion: reduce) { .bz-cl-blob { animation: none; } }
+.bz-calm .bz-cl-blob { animation: none; }
 }

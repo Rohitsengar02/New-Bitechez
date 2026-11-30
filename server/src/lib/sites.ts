@@ -30,6 +30,19 @@ const hexOr = z.string().regex(/^(#[0-9a-fA-F]{6})?$/).default('')
 const Block = z.object({ on: z.boolean().default(true), title: text(80), sub: text(200) })
 const Slide = z.object({ word: text(14), title: text(80), text: text(240), image: url, item: text(64), color: hexOr })
 
+const Point = z.object({ icon: z.enum(ICONS).default('star'), title: text(40), text: text(140) })
+const Classic = z.object({
+  offer: z.object({ title: text(30), text: text(80), image: url }).prefault({}),
+  s1: z.object({ on: z.boolean().default(true), kicker: text(40), title: text(90), text: text(240), button: text(30) }).prefault({}),
+  s2: z.object({ on: z.boolean().default(true), kicker: text(40), title: text(90), text: text(240), source: z.enum(['dishes', 'categories']).default('dishes'), tags: z.array(text(24)).max(4).default([]) }).prefault({}),
+  s3: z.object({ on: z.boolean().default(true), kicker: text(40), title: text(90), text: text(800), image: url, badge: text(60), button: text(30), points: z.array(text(60)).max(5).default([]) }).prefault({}),
+  s4: z.object({ on: z.boolean().default(true), kicker: text(40), title: text(90), text: text(400), image: url, special: text(64) }).prefault({}),
+  banner: z.object({ on: z.boolean().default(true), title: text(90), text: text(200), button: text(30), image: url }).prefault({}),
+  story: z.object({ kicker: text(40), title: text(90), text: text(3000), image: url, image2: url, quote: text(240), quoteBy: text(60), values: z.array(Point).max(4).default([]) }).prefault({}),
+  shop: z.object({ title: text(90), text: text(240), image: url }).prefault({}),
+  contact: z.object({ title: text(90), text: text(240), image: url }).prefault({})
+})
+
 export const SiteConfig = z.object({
   template: z.enum(TEMPLATES).default('classic'),
   home: z.object({
@@ -41,7 +54,8 @@ export const SiteConfig = z.object({
     stats: z.array(z.object({ value: text(12), label: text(40) })).max(4).default([]),
     cta: z.object({ title: text(90), text: text(200), button: text(30) }).prefault({})
   }).prefault({}),
-  pages: z.object({ reviews: z.boolean().default(true), contact: z.boolean().default(true) }).prefault({}),
+  pages: z.object({ reviews: z.boolean().default(true), contact: z.boolean().default(true), story: z.boolean().default(true) }).prefault({}),
+  classic: Classic.prefault({}),
   motion: z.object({ level: z.enum(['off', 'subtle', 'rich']).default('rich'), smooth: z.boolean().default(true) }).prefault({}),
   name: text(80),
   tagline: text(160),
@@ -494,13 +508,13 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 
 /** The site page with its title, description, social preview, structured data and first data already inside. */
 /** The pages a restaurant website has, by path. */
-export const SITE_PAGES = ['menu', 'reviews', 'contact'] as const
+export const SITE_PAGES = ['menu', 'story', 'reviews', 'contact'] as const
 export type SitePage = '' | (typeof SITE_PAGES)[number]
 export const sitePage = (path: string): SitePage | null => {
   const p = path.replace(/^\/+|\/+$/g, '')
   return p === '' ? '' : (SITE_PAGES as readonly string[]).includes(p) ? (p as SitePage) : null
 }
-export const sitePages = (c: SiteConfig): SitePage[] => ['', 'menu', ...(c.pages.reviews ? (['reviews'] as const) : []), ...(c.pages.contact ? (['contact'] as const) : [])]
+export const sitePages = (c: SiteConfig): SitePage[] => ['', 'menu', ...(c.template === 'classic' && c.pages.story ? (['story'] as const) : []), ...(c.pages.reviews ? (['reviews'] as const) : []), ...(c.pages.contact ? (['contact'] as const) : [])]
 
 export function renderSiteHtml(b: (SiteBundle & { canonical?: string }) | null, canonical: string, page: SitePage = ''): string | null {
   const html = loadShell()
@@ -510,9 +524,10 @@ export function renderSiteHtml(b: (SiteBundle & { canonical?: string }) | null, 
   const name = c.name || b.restaurant.name
   const city = b.restaurant.city
   const home = c.seo.title || `${name}${c.tagline ? ` | ${c.tagline}` : b.outlet?.address ? ` | ${city || 'Order online'}` : ''}`
-  const title = page === 'menu' ? `Menu | ${name}${b.ordering.available ? ' · Order online' : ''}` : page === 'reviews' ? `Reviews | ${name}` : page === 'contact' ? `Contact & hours | ${name}` : home
+  const title = page === 'menu' ? `${c.template === 'classic' ? 'Shop' : 'Menu'} | ${name}${b.ordering.available ? ' · Order online' : ''}` : page === 'story' ? `Our story | ${name}` : page === 'reviews' ? `Reviews | ${name}` : page === 'contact' ? `Contact & hours | ${name}` : home
   const desc =
     page === 'menu' ? `See the full menu of ${name}${city ? ` in ${city}` : ''} with prices${b.ordering.available ? ', and order online for delivery or pickup' : ''}.`
+    : page === 'story' ? (c.classic.story.text || c.about || `The story of ${name}${city ? ` in ${city}` : ''}.`).slice(0, 160)
     : page === 'reviews' ? `What guests say about ${name}${b.reviews ? `: rated ${b.reviews.rating.toFixed(1)} from ${b.reviews.total} Google reviews` : ''}.`
     : page === 'contact' ? `Address, opening hours, phone and directions for ${name}${city ? ` in ${city}` : ''}.`
     : c.seo.description || c.tagline || `${name}: see the menu, order online and read reviews.${city ? ` ${city}.` : ''}`

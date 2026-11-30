@@ -5,11 +5,12 @@ import './kit.css'
 import { type SiteData, type SiteItem, themeVars, ensureFonts, openState, orderHours, inr, normalizeConfig } from './types'
 import { useCart, cartTotals, linePrice } from './cart'
 import { Instagram, Facebook, Youtube, WhatsApp } from './icons'
-import { Ctx, useSite as useSiteCtx, PageLink, PAGE_LABEL, telHref, waHref, type PageId, type SiteCtx, type CatInfo } from './ctx'
+import { Ctx, useSite as useSiteCtx, PageLink, PAGE_LABEL, pageLabel, telHref, waHref, type PageId, type SiteCtx, type CatInfo } from './ctx'
 import { useSiteMotion, useSmoothScroll, effectiveLevel, scrollToTarget } from './motion'
 import { ItemSheet, Sheet, Dish, Stars } from './blocks'
 import HomePage from './home'
 import { MenuPage, ReviewsPage, ContactPage } from './pages'
+import { ClassicHome, ClassicNav, ClassicFooter, StoryPage, ClassicContact } from './classic'
 import Checkout from './Checkout'
 import Track from './Track'
 
@@ -17,7 +18,7 @@ import Track from './Track'
 // The same component is the live site and the preview in More tools › Website. Layout follows the width of the
 // page (container queries), so the phone preview in the editor looks exactly like a real phone.
 
-const PAGES: PageId[] = ['home', 'menu', 'reviews', 'contact']
+const PAGES: PageId[] = ['home', 'menu', 'story', 'reviews', 'contact']
 const basePath = () => (typeof location === 'undefined' ? '' : (location.pathname.match(/^\/s\/[a-z0-9-]+/)?.[0] ?? ''))
 const pageFromPath = (): PageId => {
   if (typeof location === 'undefined') return 'home'
@@ -46,7 +47,8 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
 
   const name = c.name || data.restaurant.name
   const reviews = c.reviews.show && data.reviews && data.reviews.total > 0 ? data.reviews : null
-  const pages = PAGES.filter((p) => p === 'home' || p === 'menu' || (p === 'reviews' ? c.pages.reviews && !!reviews : c.pages.contact))
+  const classic = c.template === 'classic'
+  const pages = PAGES.filter((p) => p === 'home' || p === 'menu' || (p === 'story' ? classic && c.pages.story : p === 'reviews' ? c.pages.reviews && !!reviews : c.pages.contact))
   const wanted = pageProp ?? ownPage
   const page = pages.includes(wanted) ? wanted : 'home'
   const level = effectiveLevel(c.motion.level)
@@ -72,8 +74,8 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
   useEffect(() => {
     if (preview) return
     const title = c.seo.title || name
-    document.title = page === 'home' ? title : `${PAGE_LABEL[page]} | ${name}`
-  }, [page, preview, name, c.seo.title])
+    document.title = page === 'home' ? title : `${pageLabel(c.template, page)} | ${name}`
+  }, [page, preview, name, c.seo.title, c.template])
 
   const href = useCallback((p: PageId) => `${basePath()}/${p === 'home' ? '' : p}`, [])
   const go = useCallback(
@@ -142,13 +144,13 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
           <div className="px-4 py-2 text-center text-[13px] font-semibold" style={{ background: 'var(--bz-a)', color: 'var(--bz-a-fg)' }}>{c.announcement.text}</div>
         )}
         {c.template === 'market' && <InfoStrip />}
-        <Nav navOpen={navOpen} setNavOpen={setNavOpen} />
+        {classic ? <ClassicNav /> : <Nav navOpen={navOpen} setNavOpen={setNavOpen} />}
 
         <motion.main key={page} initial={level === 'off' ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.35 }}>
-          {page === 'menu' ? <MenuPage /> : page === 'reviews' ? <ReviewsPage /> : page === 'contact' ? <ContactPage /> : <HomePage />}
+          {page === 'menu' ? <MenuPage /> : page === 'story' ? <StoryPage /> : page === 'reviews' ? <ReviewsPage /> : page === 'contact' ? (classic ? <ClassicContact /> : <ContactPage />) : classic ? <ClassicHome /> : <HomePage />}
         </motion.main>
 
-        <Footer />
+        {classic ? <ClassicFooter /> : <Footer />}
 
         {/* floating cart bar (phones) */}
         <AnimatePresence>
