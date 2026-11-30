@@ -10,18 +10,21 @@ import { Words, lockScroll, scrollToTarget } from './motion'
 import { Dish, Icon, Stars } from './blocks'
 import { highlightsOf, statsOf, HoursList, MapCard, directionsUrl, ReviewCard } from './home'
 import { Instagram, Facebook, Youtube, WhatsApp, GoogleG } from './icons'
+import { BoldBanner } from './bold'
+import { MarketBanner } from './market'
+import { CafeBanner } from './cafe'
 
 // The Classic template: a soft, rounded, fresh-market look. A big hero card with the restaurant's dishes, four
 // centre sections, a sidebar menu, and its own Shop, Our story and Contact pages. Every text and photo can be
 // changed in More tools › Website › Content; anything left empty is filled from the restaurant's real menu,
 // photos, hours, reviews and contact details.
 
-const fromPrice = (m: SiteItem) => (m.variants.length ? Math.min(...m.variants.map((v) => v.price)) : m.price)
-const tint = (hue: number, l = 92) => `hsl(${hue} 80% ${l}%)`
-const W = 'mx-auto max-w-7xl px-4 @3xl:px-6'
+export const fromPrice = (m: SiteItem) => (m.variants.length ? Math.min(...m.variants.map((v) => v.price)) : m.price)
+export const tint = (hue: number, l = 92) => `hsl(${hue} 80% ${l}%)`
+export const W = 'mx-auto max-w-7xl px-4 @3xl:px-6'
 
 /** "Good food. Good mood." → the part after the first full stop (or a new line) is drawn in the accent colour. */
-function TwoTone({ text, className, as = 'h2' }: { text: string; className?: string; as?: 'h1' | 'h2' }) {
+export function TwoTone({ text, className, as = 'h2' }: { text: string; className?: string; as?: 'h1' | 'h2' }) {
   const m = text.match(/^(.+?[.!?])\s+(.+)$/s) ?? text.match(/^(.+?)\n(.+)$/s)
   const Tag = as
   if (!m) return <Words as={as} text={text} className={`bz-h block ${className ?? ''}`} />
@@ -33,7 +36,7 @@ function TwoTone({ text, className, as = 'h2' }: { text: string; className?: str
   )
 }
 
-function Kicker({ children, light }: { children: ReactNode; light?: boolean }) {
+export function Kicker({ children, light }: { children: ReactNode; light?: boolean }) {
   return (
     <div data-a="up" className="mb-3 inline-flex items-center gap-2 text-[12px] font-bold tracking-[0.16em] uppercase" style={{ color: light ? 'inherit' : 'var(--bz-p)' }}>
       <Leaf size={14} style={{ color: 'var(--bz-a)' }} /> {children}
@@ -42,7 +45,7 @@ function Kicker({ children, light }: { children: ReactNode; light?: boolean }) {
 }
 
 /** The real things that make this place worth ordering from, as small icon points. */
-const points = (s: SiteCtx) => highlightsOf(s)
+export const points = (s: SiteCtx) => highlightsOf(s)
 
 // ------------------------------------------------------------------ content with real-data defaults
 
@@ -56,7 +59,7 @@ export function classicText(s: SiteCtx) {
   return {
     hero: {
       kicker: h.kicker || (cuisines.length ? cuisines.slice(0, 3).join(' · ') : 'Fresh from our kitchen'),
-      title: h.title || (s.c.tagline ? `${s.name}. ${s.c.tagline}` : `${s.name}. Made fresh, every day.`),
+      title: h.title || (s.tpl !== 'classic' && s.c.tagline ? s.c.tagline : s.c.tagline ? `${s.name}. ${s.c.tagline}` : `${s.name}. Made fresh, every day.`),
       text: h.text || (s.c.tagline && !h.title ? firstSentence(s.c.about) : s.c.tagline || firstSentence(s.c.about)) || `Discover the dishes our guests love${s.canOrder ? ', and order online in a few taps' : ''}.`,
       cta: h.cta || (s.canOrder ? 'Order now' : 'See the menu'),
       badge: h.badge || (s.minPrice ? `From ${inr(s.minPrice)}` : ''),
@@ -101,7 +104,7 @@ export function classicText(s: SiteCtx) {
     }
   }
 }
-const firstSentence = (t: string) => (t.trim().match(/^[^.!?]*[.!?]?/)?.[0] ?? '').slice(0, 200)
+export const firstSentence = (t: string) => (t.trim().match(/^[^.!?]*[.!?]?/)?.[0] ?? '').slice(0, 200)
 
 // ------------------------------------------------------------------ dish card
 
@@ -136,7 +139,7 @@ export function ClassicCard({ m, wide }: { m: SiteItem; wide?: boolean }) {
   )
 }
 
-function CatCard({ g }: { g: CatInfo }) {
+export function CatCard({ g }: { g: CatInfo }) {
   const s = useSite()
   const from = Math.min(...g.items.map(fromPrice).filter((p) => p > 0))
   const hue = g.sample?.hue ?? 30
@@ -159,7 +162,7 @@ function CatCard({ g }: { g: CatInfo }) {
 }
 
 /** A row that scrolls sideways, with round arrow buttons on wide screens. */
-function Rail({ children, label, itemClass, arrows = 'side' }: { children: ReactNode[]; label: string; itemClass: string; arrows?: 'side' | 'top' | 'none' }) {
+export function Rail({ children, label, itemClass, arrows = 'side' }: { children: ReactNode[]; label: string; itemClass: string; arrows?: 'side' | 'top' | 'none' }) {
   const ref = useRef<HTMLDivElement>(null)
   const [edge, setEdge] = useState({ start: true, end: false })
   const by = (d: number) => {
@@ -195,7 +198,7 @@ function Rail({ children, label, itemClass, arrows = 'side' }: { children: React
   )
 }
 
-function MainCta({ label, light }: { label: string; light?: boolean }) {
+export function MainCta({ label, light }: { label: string; light?: boolean }) {
   const s = useSite()
   return (
     <PageLink data-h="magnet" to="menu" className="bz-cl-cta group" style={light ? { background: 'var(--bz-a)', color: 'var(--bz-a-fg)' } : undefined}>
@@ -336,7 +339,7 @@ function Bestsellers() {
 
 // ------------------------------------------------------------------ centre 2: big headline + carousel
 
-function Showcase() {
+export function Showcase() {
   const s = useSite()
   const x = classicText(s).s2
   const k = s.c.classic.s2
@@ -395,7 +398,7 @@ const TAG_SPOTS: CSSProperties[] = [
   { right: '16%', bottom: '-20px', rotate: '-6deg' }
 ]
 
-function DishTile({ m }: { m: SiteItem }) {
+export function DishTile({ m }: { m: SiteItem }) {
   const s = useSite()
   const qty = s.qtyOf(m.id)
   return (
@@ -506,7 +509,7 @@ function Mosaic({ src }: { src: string }) {
   )
 }
 
-function Goodness() {
+export function Goodness() {
   const s = useSite()
   const x = classicText(s).s4
   if (!s.c.classic.s4.on) return null
@@ -621,7 +624,7 @@ export function ClassicNav() {
   )
 }
 
-function Brand({ big }: { big?: boolean }) {
+export function Brand({ big }: { big?: boolean }) {
   const s = useSite()
   const size = big ? 'size-11' : 'size-10'
   return (
@@ -632,7 +635,7 @@ function Brand({ big }: { big?: boolean }) {
   )
 }
 
-function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const s = useSite()
   const [top, setTop] = useState(0)
   useEffect(() => {
@@ -719,18 +722,36 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
 
 // ------------------------------------------------------------------ footer with the order banner
 
+/** The restaurant's social and WhatsApp links, for footers. */
+export function socialLinks(s: SiteCtx) {
+  const c = s.c.contact
+  return [
+    c.instagram && { href: c.instagram, icon: <Instagram />, label: 'Instagram' },
+    c.facebook && { href: c.facebook, icon: <Facebook />, label: 'Facebook' },
+    c.youtube && { href: c.youtube, icon: <Youtube />, label: 'YouTube' },
+    c.whatsapp && { href: waHref(c.whatsapp), icon: <WhatsApp />, label: 'WhatsApp' }
+  ].filter(Boolean) as { href: string; icon: ReactNode; label: string }[]
+}
+
+/** Loads a handwriting font once, for the small script words in the Fresh market and Café templates. */
+export function useScriptFont() {
+  useEffect(() => {
+    const href = 'https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&display=swap'
+    if (typeof document === 'undefined' || document.querySelector(`link[href="${href}"]`)) return
+    const l = document.createElement('link')
+    l.rel = 'stylesheet'
+    l.href = href
+    document.head.appendChild(l)
+  }, [])
+}
+
 export function ClassicFooter() {
   const s = useSite()
   const c = s.c
   const x = classicText(s).banner
   const pics = [x.image, ...s.featured.filter((m) => m.image).map((m) => m.image)].filter(Boolean)
   const emo = s.featured.slice(0, 2)
-  const socials = [
-    c.contact.instagram && { href: c.contact.instagram, icon: <Instagram />, label: 'Instagram' },
-    c.contact.facebook && { href: c.contact.facebook, icon: <Facebook />, label: 'Facebook' },
-    c.contact.youtube && { href: c.contact.youtube, icon: <Youtube />, label: 'YouTube' },
-    c.contact.whatsapp && { href: waHref(c.contact.whatsapp), icon: <WhatsApp />, label: 'WhatsApp' }
-  ].filter(Boolean) as { href: string; icon: ReactNode; label: string }[]
+  const socials = socialLinks(s)
   const feats = highlightsOf(s).slice(0, 3)
   return (
     <footer className="mt-24 @3xl:mt-32">
@@ -788,7 +809,14 @@ function FootCol({ title, children }: { title: string; children: ReactNode }) {
 
 // ------------------------------------------------------------------ page banner
 
-export function ClassicBanner({ page, title, sub, image }: { page: PageId; title: string; sub?: string; image?: string }) {
+type BannerProps = { page: PageId; title: string; sub?: string; image?: string }
+/** The top of an inner page (Shop, Our story, Reviews, Contact) in the site's template. */
+export function PageBanner(p: BannerProps) {
+  const { tpl } = useSite()
+  return tpl === 'bold' ? <BoldBanner {...p} /> : tpl === 'market' ? <MarketBanner {...p} /> : tpl === 'cafe' ? <CafeBanner {...p} /> : <ClassicBanner {...p} />
+}
+
+export function ClassicBanner({ page, title, sub, image }: BannerProps) {
   const s = useSite()
   return (
     <section className={`${W} pt-4 @3xl:pt-6`}>
@@ -827,7 +855,7 @@ export function StoryPage() {
   const span = (i: number) => (i === 0 ? 'col-span-2 row-span-2' : (pics.length === 3 && i > 0) || (pics.length === 4 && i === 1) ? 'col-span-2' : '')
   return (
     <>
-      <ClassicBanner page="story" title={k.title || `Our story. Made with love.`} sub={k.kicker || s.c.tagline || (s.data.restaurant.city ? `${s.name}, ${s.data.restaurant.city}` : '')} image={img} />
+      <PageBanner page="story" title={k.title || `Our story. Made with love.`} sub={k.kicker || s.c.tagline || (s.data.restaurant.city ? `${s.name}, ${s.data.restaurant.city}` : '')} image={img} />
       <section className={`${W} pt-16 @3xl:pt-24`}>
         <div className="grid items-start gap-10 @4xl:grid-cols-[1.1fr_1fr] @5xl:gap-16">
           <div>
@@ -923,7 +951,7 @@ export function ClassicContact() {
   const img = k.image || s.gallery[2] || s.gallery[0] || s.c.cover || ''
   return (
     <>
-      <ClassicBanner page="contact" title={k.title || "Let's talk. We'd love to hear from you."} sub={k.text || [s.hours.label, s.address].filter(Boolean).join(' · ')} image={img} />
+      <PageBanner page="contact" title={k.title || "Let's talk. We'd love to hear from you."} sub={k.text || [s.hours.label, s.address].filter(Boolean).join(' · ')} image={img} />
       <section className={`${W} pt-12`}>
         {ways.length > 0 && (
           <div data-a="stagger" className="grid gap-3 @md:grid-cols-2 @5xl:grid-cols-4">
@@ -966,7 +994,7 @@ export function ClassicContact() {
                 {s.c.ordering.delivery && <div className="bz-muted flex items-center gap-2"><Bike size={15} /> Delivery{s.c.ordering.area ? `: ${s.c.ordering.area}` : ''}</div>}
                 {s.c.ordering.pickup && <div className="bz-muted flex items-center gap-2"><Store size={15} /> Pickup from the restaurant</div>}
                 <div className="bz-muted flex items-center gap-2"><ShieldCheck size={15} /> Secure online payment</div>
-                <PageLink to="menu" className="bz-arrow mt-2 inline-flex items-center gap-1.5 font-bold" style={{ color: 'var(--bz-p)' }}>Go to the shop <ArrowRight size={15} /></PageLink>
+                <PageLink to="menu" className="bz-arrow mt-2 inline-flex items-center gap-1.5 font-bold" style={{ color: 'var(--bz-p)' }}>{s.canOrder ? "Order online" : `See the ${pageLabel(s.tpl, "menu").toLowerCase()}`} <ArrowRight size={15} /></PageLink>
               </div>
             )}
           </div>

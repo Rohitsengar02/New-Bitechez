@@ -514,7 +514,7 @@ export const sitePage = (path: string): SitePage | null => {
   const p = path.replace(/^\/+|\/+$/g, '')
   return p === '' ? '' : (SITE_PAGES as readonly string[]).includes(p) ? (p as SitePage) : null
 }
-export const sitePages = (c: SiteConfig): SitePage[] => ['', 'menu', ...(c.template === 'classic' && c.pages.story ? (['story'] as const) : []), ...(c.pages.reviews ? (['reviews'] as const) : []), ...(c.pages.contact ? (['contact'] as const) : [])]
+export const sitePages = (c: SiteConfig): SitePage[] => ['', 'menu', ...(c.pages.story ? (['story'] as const) : []), ...(c.pages.reviews ? (['reviews'] as const) : []), ...(c.pages.contact ? (['contact'] as const) : [])]
 
 export function renderSiteHtml(b: (SiteBundle & { canonical?: string }) | null, canonical: string, page: SitePage = ''): string | null {
   const html = loadShell()
@@ -524,7 +524,7 @@ export function renderSiteHtml(b: (SiteBundle & { canonical?: string }) | null, 
   const name = c.name || b.restaurant.name
   const city = b.restaurant.city
   const home = c.seo.title || `${name}${c.tagline ? ` | ${c.tagline}` : b.outlet?.address ? ` | ${city || 'Order online'}` : ''}`
-  const title = page === 'menu' ? `${c.template === 'classic' ? 'Shop' : 'Menu'} | ${name}${b.ordering.available ? ' · Order online' : ''}` : page === 'story' ? `Our story | ${name}` : page === 'reviews' ? `Reviews | ${name}` : page === 'contact' ? `Contact & hours | ${name}` : home
+  const title = page === 'menu' ? `${c.template === 'classic' || c.template === 'bold' ? 'Shop' : 'Menu'} | ${name}${b.ordering.available ? ' · Order online' : ''}` : page === 'story' ? `Our story | ${name}` : page === 'reviews' ? `Reviews | ${name}` : page === 'contact' ? `Contact & hours | ${name}` : home
   const desc =
     page === 'menu' ? `See the full menu of ${name}${city ? ` in ${city}` : ''} with prices${b.ordering.available ? ', and order online for delivery or pickup' : ''}.`
     : page === 'story' ? (c.classic.story.text || c.about || `The story of ${name}${city ? ` in ${city}` : ''}.`).slice(0, 160)
