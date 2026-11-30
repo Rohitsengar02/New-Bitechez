@@ -6,7 +6,7 @@ import type { SiteConfig, SiteData, SiteItem, SiteCategory, Theme, TemplateId, R
 export type PageId = 'home' | 'menu' | 'story' | 'reviews' | 'contact'
 export const PAGE_LABEL: Record<PageId, string> = { home: 'Home', menu: 'Menu', story: 'Our story', reviews: 'Reviews', contact: 'Contact' }
 /** The Classic template calls its menu page the shop. */
-export const pageLabel = (tpl: TemplateId, p: PageId) => (tpl === 'classic' && p === 'menu' ? 'Shop' : PAGE_LABEL[p])
+export const pageLabel = (tpl: TemplateId, p: PageId) => ((tpl === 'classic' || tpl === 'bold') && p === 'menu' ? 'Shop' : PAGE_LABEL[p])
 
 export type CatInfo = { cat: SiteCategory; items: SiteItem[]; image: string; sample: SiteItem }
 

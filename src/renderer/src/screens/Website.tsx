@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  Globe, Palette, Type, LayoutTemplate, Image as ImageIcon, Plus, Trash2, ArrowUp, ArrowDown, Check, Copy, Loader2, RefreshCw, ExternalLink, Smartphone, Monitor, Eye,
+  Globe, Palette, Type, LayoutTemplate, Image as ImageIcon, Plus, Trash2, Check, Copy, Loader2, RefreshCw, ExternalLink, Smartphone, Monitor, Eye,
   ShieldCheck, AlertCircle, Clock, Bike, Store, Search, Star, Wand2, Link2, Sparkles, CircleDot, ShoppingBag, Megaphone, Save, X, Info,
   Home as HomeIcon, ChevronDown, Zap, BarChart3, Heart, Truck, Leaf, ChefHat, Flame, Gift, Award, Coffee, Smile, Images, FileText
 } from 'lucide-react'
@@ -14,10 +14,10 @@ import { WebOrderingSwitch } from '@/components/WebOrderingSwitch'
 import { cn } from '@/lib/format'
 import SiteView from '@/website/SiteView'
 import {
-  type SiteConfig, type SiteData, type Harmony, type HomeBlock, type IconKey, PRESETS, HEADING_FONTS, BODY_FONTS, HARMONIES, DAY_NAMES, harmonyAccent, harmonySurface,
-  ensureFonts, contrast, onColor, inr, TEMPLATES, HOME_BLOCK_LABEL, ICONS, normalizeConfig
+  type SiteConfig, type SiteData, type Harmony, type IconKey, PRESETS, HEADING_FONTS, BODY_FONTS, HARMONIES, DAY_NAMES, harmonyAccent, harmonySurface,
+  ensureFonts, contrast, onColor, inr, TEMPLATES, ICONS, normalizeConfig
 } from '@/website/types'
-import { type PageId, PAGE_LABEL, pageLabel } from '@/website/ctx'
+import { type PageId, pageLabel } from '@/website/ctx'
 
 // More tools › Website. The owner designs the restaurant's own website (colours, fonts, logo, photos, sections),
 // sets up online ordering, connects a domain and Google reviews, and sees it change live in the preview.
@@ -179,7 +179,7 @@ export default function Website() {
               <Eye size={16} className="text-brand-600" /><span className="flex-1 text-sm font-bold">Preview</span>
               <Button size="sm" onClick={() => setMobilePreview(false)}><X size={14} /> Close</Button>
             </div>
-            <PagePills page={previewPage} setPage={setPreviewPage} classic={draft.template === 'classic'} className="border-b border-ink-100 px-3 py-2" />
+            <PagePills page={previewPage} setPage={setPreviewPage} tpl={draft.template} className="border-b border-ink-100 px-3 py-2" />
             <div className="relative min-h-0 flex-1 overflow-y-auto [transform:translateZ(0)]"><SiteView data={preview} preview page={previewPage} onPage={setPreviewPage} /></div>
           </motion.div>
         )}
@@ -217,11 +217,11 @@ function StatusCard({ data, liveUrl }: { data: SiteResp; liveUrl: string }) {
   )
 }
 
-function PagePills({ page, setPage, className, classic }: { page: PageId; setPage: (p: PageId) => void; className?: string; classic?: boolean }) {
+function PagePills({ page, setPage, className, tpl }: { page: PageId; setPage: (p: PageId) => void; className?: string; tpl: SiteConfig['template'] }) {
   return (
     <div className={cn('flex gap-1', className)}>
-      {(['home', 'menu', ...(classic ? ['story'] : []), 'reviews', 'contact'] as PageId[]).map((p) => (
-        <button key={p} onClick={() => setPage(p)} className={cn('rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap transition', page === p ? 'bg-brand-50 text-brand-700' : 'text-ink-500 hover:bg-ink-50')}>{classic ? pageLabel('classic', p) : PAGE_LABEL[p]}</button>
+      {(['home', 'menu', 'story', 'reviews', 'contact'] as PageId[]).map((p) => (
+        <button key={p} onClick={() => setPage(p)} className={cn('rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap transition', page === p ? 'bg-brand-50 text-brand-700' : 'text-ink-500 hover:bg-ink-50')}>{pageLabel(tpl, p)}</button>
       ))}
     </div>
   )
@@ -246,7 +246,7 @@ function PreviewFrame({ data, device, setDevice, url, page, setPage }: { data: S
       <div className="flex items-center gap-2 border-b border-ink-100 px-3 py-2">
         <div className="flex gap-1.5"><span className="size-2.5 rounded-full bg-rose-300" /><span className="size-2.5 rounded-full bg-amber-300" /><span className="size-2.5 rounded-full bg-emerald-300" /></div>
         <div className="mx-2 flex min-w-0 flex-1 items-center gap-1.5 rounded-lg bg-ink-50 px-3 py-1 text-xs text-ink-500"><ShieldCheck size={12} className="text-brand-600" /><span className="truncate">{url.replace(/^https?:\/\//, '')}{page === 'home' ? '' : `/${page}`}</span></div>
-        <PagePills page={page} setPage={setPage} classic={data.config.template === 'classic'} className="hidden 2xl:flex" />
+        <PagePills page={page} setPage={setPage} tpl={data.config.template} className="hidden 2xl:flex" />
         <Segmented id="website-device" size="sm" value={device} onChange={setDevice} options={[{ value: 'desktop', label: <Monitor size={14} /> }, { value: 'phone', label: <Smartphone size={14} /> }]} />
       </div>
       <div ref={box} className="relative min-h-0 flex-1 overflow-hidden bg-[repeating-linear-gradient(45deg,#f6f8f7,#f6f8f7_10px,#f1f4f3_10px,#f1f4f3_20px)]">
@@ -426,7 +426,7 @@ function DesignTab({ c, set }: { c: SiteConfig; set: (fn: (c: SiteConfig) => Sit
       <Card icon={<LayoutTemplate size={17} />} title="Layout & style">
         <div className="grid gap-3">
           {c.template === 'classic' && <Field label="Top of the page" group><Pills value={t.hero} options={[['image', 'Big photo'], ['split', 'Text + photo'], ['minimal', 'Simple']]} onChange={(hero) => theme({ hero })} /></Field>}
-          {c.template === 'classic' && <Field label="Menu" group><Pills value={t.menuLayout} options={[['grid', 'Photo cards'], ['list', 'Compact list']]} onChange={(menuLayout) => theme({ menuLayout })} /></Field>}
+          {<Field label="Menu" group><Pills value={t.menuLayout} options={[['grid', 'Photo cards'], ['list', 'Compact list']]} onChange={(menuLayout) => theme({ menuLayout })} /></Field>}
           <Field label="Corners" group><Pills value={t.radius} options={[['sharp', 'Sharp'], ['soft', 'Soft'], ['round', 'Round']]} onChange={(radius) => theme({ radius })} /></Field>
           <Field label="Buttons" group><Pills value={t.buttons} options={[['pill', 'Pill'], ['solid', 'Solid'], ['outline', 'Outline']]} onChange={(buttons) => theme({ buttons })} /></Field>
         </div>
@@ -503,7 +503,7 @@ function ContentTab({ c, set, menu, onSee }: { c: SiteConfig; set: Setter; menu:
   const [gal, setGal] = useState(false)
   return (
     <>
-      {c.template === 'classic' && <ClassicSections c={c} set={set} menu={menu} onSee={onSee} />}
+      <ClassicSections c={c} set={set} menu={menu} onSee={onSee} />
       <Card icon={<Store size={17} />} title="Name & brand">
         <div className="grid gap-3">
           <Field label="Restaurant name"><input value={c.name} onChange={(e) => set((x) => ((x.name = e.target.value.slice(0, 80)), x))} className={inputCls} /></Field>
@@ -911,48 +911,16 @@ type Setter = (fn: (c: SiteConfig) => SiteConfig) => void
 
 function HomeTab({ c, set, menu, onSee }: { c: SiteConfig; set: Setter; menu: SiteData['menu']; onSee: (p: PageId) => void }) {
   const h = c.home.hero
-  const [open, setOpen] = useState<HomeBlock | null>(null)
   const [dishQ, setDishQ] = useState('')
   const hero = (patch: Partial<SiteConfig['home']['hero']>) => set((x) => ((x.home.hero = { ...x.home.hero, ...patch }), x))
-  const move = (k: HomeBlock, d: -1 | 1) => set((x) => {
-    const o = x.home.order
-    const i = o.indexOf(k)
-    const j = i + d
-    if (j < 0 || j >= o.length) return x
-    ;[o[i], o[j]] = [o[j], o[i]]
-    return x
-  })
   const dishes = menu.filter((m) => !dishQ.trim() || m.name.toLowerCase().includes(dishQ.trim().toLowerCase())).slice(0, 40)
   useEffect(() => onSee('home'), []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      {c.template === 'classic' && (
-        <div className="card flex items-start gap-3 bg-brand-50/60 p-4 text-sm">
+      <div className="card flex items-start gap-3 bg-brand-50/60 p-4 text-sm">
           <FileText size={17} className="mt-0.5 shrink-0 text-brand-600" />
-          <span>The Classic template's hero, four home sections, footer banner and the Shop, Our story and Contact pages are edited in the <b>Content</b> tab. Here you choose the popular dishes, the “why choose us” points and the numbers they show.</span>
-        </div>
-      )}
-      {c.template !== 'classic' && <>
-      <Card icon={<Sparkles size={17} />} title="Top of the page" sub="Leave a box empty to use your name, tagline and menu automatically">
-        <div className="grid gap-3">
-          <Field label="Small line above the title"><input value={h.kicker} onChange={(e) => hero({ kicker: e.target.value.slice(0, 60) })} className={inputCls} placeholder="North Indian · Mughlai · Tandoor" /></Field>
-          <Field label="Big title"><input value={h.title} onChange={(e) => hero({ title: e.target.value.slice(0, 90) })} className={inputCls} placeholder={c.tagline || 'Fresh food, delivered daily'} /></Field>
-          <Field label="Text under the title"><textarea rows={2} value={h.text} onChange={(e) => hero({ text: e.target.value.slice(0, 260) })} className={cn(inputCls, 'h-auto py-2')} placeholder="One or two lines about your food" /></Field>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Main button"><input value={h.cta} onChange={(e) => hero({ cta: e.target.value.slice(0, 30) })} className={inputCls} placeholder="Order online" /></Field>
-            <Field label="Second button">
-              <select value={h.cta2} onChange={(e) => hero({ cta2: e.target.value as typeof h.cta2 })} className={inputCls}>
-                <option value="call">Call us</option><option value="menu">Full menu</option><option value="contact">Visit us</option><option value="none">None</option>
-              </select>
-            </Field>
-          </div>
-          {(c.template === 'market' || c.template === 'cafe') && <Field label="Badge" hint="Like “From ₹99” or “20% off today”"><input value={h.badge} onChange={(e) => hero({ badge: e.target.value.slice(0, 30) })} className={inputCls} placeholder="From your lowest price" /></Field>}
-          {c.template === 'market' && (
-            <label className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 ring-1 ring-ink-200"><span className="text-sm font-semibold">Show a dish search box</span><Toggle on={h.search} onChange={(v) => hero({ search: v })} /></label>
-          )}
-          {c.template !== 'bold' && <ImagePick label="Photo (empty uses your cover photo)" value={h.image} onChange={(v) => hero({ image: v })} />}
-        </div>
-      </Card>
+          <span>The hero, the four home sections, the footer banner and the Shop, Our story and Contact pages are edited in the <b>Content</b> tab, in every template. Here you choose the popular dishes, the “why choose us” points and the numbers they show.</span>
+      </div>
 
       {c.template === 'bold' && (
         <Card icon={<Images size={17} />} title="Slides" sub="Each slide shows one dish with a giant word behind it. Empty uses your popular dishes." right={<Button size="sm" disabled={h.slides.length >= 6} onClick={() => hero({ slides: [...h.slides, { word: '', title: '', text: '', image: '', item: menu[h.slides.length]?.id ?? '', color: '' }] })}><Plus size={13} /> Add</Button>}>
@@ -983,40 +951,7 @@ function HomeTab({ c, set, menu, onSee }: { c: SiteConfig; set: Setter; menu: Si
         </Card>
       )}
 
-      <Card icon={<LayoutTemplate size={17} />} title="Home page sections" sub="Switch on or off, change the order, and rename any section">
-        <div className="space-y-1.5">
-          {c.home.order.map((k, i) => {
-            const b = c.home.blocks[k]
-            return (
-              <div key={k} className="rounded-xl bg-ink-50">
-                <div className="flex items-center gap-2 px-3 py-2">
-                  <button onClick={() => setOpen(open === k ? null : k)} className="flex flex-1 items-center gap-1.5 text-left text-sm font-semibold">
-                    <ChevronDown size={14} className={cn('text-ink-400 transition', open === k && 'rotate-180')} />
-                    {b.title || HOME_BLOCK_LABEL[k]}
-                  </button>
-                  <button onClick={() => move(k, -1)} disabled={i === 0} className="grid size-7 place-items-center rounded-lg text-ink-500 hover:bg-white disabled:opacity-30" aria-label="Move up"><ArrowUp size={14} /></button>
-                  <button onClick={() => move(k, 1)} disabled={i === c.home.order.length - 1} className="grid size-7 place-items-center rounded-lg text-ink-500 hover:bg-white disabled:opacity-30" aria-label="Move down"><ArrowDown size={14} /></button>
-                  <Toggle on={b.on} onChange={(v) => set((x) => ((x.home.blocks[k].on = v), x))} />
-                </div>
-                <AnimatePresence initial={false}>
-                  {open === k && (
-                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-                      <div className="grid gap-2 px-3 pb-3">
-                        {k !== 'highlights' && k !== 'stats' && <input value={b.title} onChange={(e) => set((x) => ((x.home.blocks[k].title = e.target.value.slice(0, 80)), x))} className={inputCls} placeholder={`Title (${HOME_BLOCK_LABEL[k]})`} />}
-                        {k !== 'highlights' && k !== 'stats' && k !== 'cta' && <input value={b.sub} onChange={(e) => set((x) => ((x.home.blocks[k].sub = e.target.value.slice(0, 200)), x))} className={inputCls} placeholder="Line under the title (optional)" />}
-                        {(k === 'about' || k === 'gallery' || k === 'promos' || k === 'visit') && <p className="text-xs text-ink-500">Edit the {k === 'about' ? 'story text' : k === 'gallery' ? 'photos' : k === 'promos' ? 'offers' : 'address and hours'} in the Content tab.</p>}
-                        {k === 'reviews' && <p className="text-xs text-ink-500">Reviews come from Google. Link your place in Reviews & SEO.</p>}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            )
-          })}
-        </div>
-      </Card>
 
-      </>}
 
       <Card icon={<Heart size={17} />} title="Popular dishes" sub={c.home.featured.length ? `${c.home.featured.length} of 12 chosen` : 'Automatic: dishes with a tag (like Bestseller) and photos first'} right={c.home.featured.length > 0 && <Button size="sm" tone="ghost" onClick={() => set((x) => ((x.home.featured = []), x))}>Automatic</Button>}>
         <div className="relative mb-2"><Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-400" /><input value={dishQ} onChange={(e) => setDishQ(e.target.value)} className={cn(inputCls, 'pl-9')} placeholder="Find a dish" /></div>
@@ -1063,19 +998,11 @@ function HomeTab({ c, set, menu, onSee }: { c: SiteConfig; set: Setter; menu: Si
         </div>
       </Card>
 
-{c.template !== 'classic' && (
-      <Card icon={<Megaphone size={17} />} title="Order banner" sub="The big coloured banner near the bottom">
-        <div className="grid gap-2">
-          <input value={c.home.cta.title} onChange={(e) => set((x) => ((x.home.cta.title = e.target.value.slice(0, 90)), x))} className={inputCls} placeholder="Hungry already?" />
-          <input value={c.home.cta.text} onChange={(e) => set((x) => ((x.home.cta.text = e.target.value.slice(0, 200)), x))} className={inputCls} placeholder="Order online. Pay securely and we start cooking right away." />
-          <input value={c.home.cta.button} onChange={(e) => set((x) => ((x.home.cta.button = e.target.value.slice(0, 30)), x))} className={inputCls} placeholder="Order now" />
-        </div>
-      </Card>
-      )}
 
-      <Card icon={<FileText size={17} />} title="Pages" sub={c.template === 'classic' ? 'Home and Shop are always on' : 'Home and Menu are always on'}>
+
+      <Card icon={<FileText size={17} />} title="Pages" sub={`Home and ${pageLabel(c.template, 'menu')} are always on`}>
         <div className="grid gap-2">
-          {(c.template === 'classic' ? (['story', 'reviews', 'contact'] as const) : (['reviews', 'contact'] as const)).map((p) => (
+          {(['story', 'reviews', 'contact'] as const).map((p) => (
             <div key={p} className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 ring-1 ring-ink-200">
               <span><span className="block text-sm font-semibold">{p === 'story' ? 'Our story page' : p === 'reviews' ? 'Reviews page' : 'Contact page'}</span><span className="block text-xs text-ink-500">{p === 'story' ? 'Your story, values, photos and numbers (edit it in Content)' : p === 'reviews' ? 'All your Google reviews (needs Google linked)' : 'Address, hours, map, call, WhatsApp and a message form'}</span></span>
               <div className="flex items-center gap-2"><Button size="sm" tone="ghost" onClick={() => onSee(p)}><Eye size={13} /></Button><Toggle on={c.pages[p]} onChange={(v) => set((x) => ((x.pages[p] = v), x))} /></div>
@@ -1132,7 +1059,7 @@ function ClassicSections({ c, set, menu, onSee }: { c: SiteConfig; set: Setter; 
     </div>
   )
   return (
-    <Card icon={<LayoutTemplate size={17} />} title="Website sections" sub="Classic template. Leave a box empty and it fills itself from your menu, photos and details.">
+    <Card icon={<LayoutTemplate size={17} />} title="Website sections" sub={`${TEMPLATES.find((x) => x.id === c.template)?.name ?? 'Your'} template. Leave a box empty and it fills itself from your menu, photos and details.`}>
       <div className="space-y-2">
         {sec('hero', 'Hero', 'The big card at the top of the home page', 'home', <>
           <Field label="Small line above the title">{txt(h.kicker, 60, (v) => hero({ kicker: v }), 'North Indian · Mughlai · Tandoor')}</Field>

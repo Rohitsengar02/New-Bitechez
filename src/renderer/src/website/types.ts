@@ -17,9 +17,9 @@ export type Theme = {
 }
 export const TEMPLATES = [
   { id: 'classic', name: 'Classic', note: 'Big photo, calm and elegant', preset: 'fresh' },
-  { id: 'bold', name: 'Bold slider', note: 'Giant words, a dish slider, colours that change', preset: 'saffron' },
-  { id: 'market', name: 'Fresh market', note: 'Rounded cards, quick add, colourful offer tiles', preset: 'mint' },
-  { id: 'cafe', name: 'Café', note: 'Warm and dark, rich photos, deal banners', preset: 'mocha' }
+  { id: 'bold', name: 'Bold slider', note: 'Big uppercase type, a dish slider, sharp lines', preset: 'spice' },
+  { id: 'market', name: 'Fresh market', note: 'Bright cards, quick add, table booking', preset: 'grill' },
+  { id: 'cafe', name: 'Café', note: 'Green curves, round plates, healthy and calm', preset: 'garden' }
 ] as const
 export type TemplateId = (typeof TEMPLATES)[number]['id']
 
@@ -109,6 +109,9 @@ export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'
 export type Preset = { id: string; name: string; note: string; primary: string; accent: string; background: string; text: string; mode: 'light' | 'dark'; headingFont: HeadingFont; bodyFont: BodyFont }
 export const PRESETS: Preset[] = [
   { id: 'fresh', name: 'Fresh basil', note: 'Green and saffron, calm and fresh', primary: '#15803d', accent: '#f59e0b', background: '#fbfaf5', text: '#14231a', mode: 'light', headingFont: 'Fraunces', bodyFont: 'DM Sans' },
+  { id: 'spice', name: 'Spice studio', note: 'Bold orange and lime, modern and loud', primary: '#ea580c', accent: '#bef264', background: '#f6f4ef', text: '#111111', mode: 'light', headingFont: 'Bricolage Grotesque', bodyFont: 'Inter' },
+  { id: 'grill', name: 'Grill house', note: 'Sunny yellow, bright and friendly', primary: '#f5b301', accent: '#e23d28', background: '#ffffff', text: '#161616', mode: 'light', headingFont: 'Poppins', bodyFont: 'Poppins' },
+  { id: 'garden', name: 'Garden green', note: 'Deep green on cream, healthy food', primary: '#1f6b37', accent: '#e4572e', background: '#fcf9f3', text: '#1b2a1f', mode: 'light', headingFont: 'DM Serif Display', bodyFont: 'Poppins' },
   { id: 'saffron', name: 'Saffron spice', note: 'Warm and appetising', primary: '#c2410c', accent: '#eab308', background: '#fff8f1', text: '#2b1a10', mode: 'light', headingFont: 'Playfair Display', bodyFont: 'Manrope' },
   { id: 'royal', name: 'Royal maroon', note: 'Fine dining, maroon and gold', primary: '#7f1d1d', accent: '#c99a2e', background: '#fdf8f2', text: '#2a1414', mode: 'light', headingFont: 'Cormorant Garamond', bodyFont: 'Lato' },
   { id: 'coastal', name: 'Coastal teal', note: 'Seafood and breezy cafés', primary: '#0f766e', accent: '#f97316', background: '#f4fbfa', text: '#0f2a2a', mode: 'light', headingFont: 'DM Serif Display', bodyFont: 'Nunito' },

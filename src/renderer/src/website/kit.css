@@ -162,6 +162,7 @@ textarea.bz-input { height: auto; padding-top: 0.7rem; padding-bottom: 0.7rem; r
 
 /* ---------- Classic template: soft rounded cards, peach hero, giant headline, deep green banner */
 .bz-cl-accent { color: var(--bz-p); }
+.bz-script { font-family: 'Caveat', 'Segoe Script', cursive; font-weight: 700; letter-spacing: 0; }
 .bz-cl-banner .bz-cl-accent, .bz-cl-mood .bz-cl-accent { color: var(--bz-a); }
 .bz-cl-card {
   background: var(--bz-card);
