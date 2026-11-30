@@ -31,6 +31,7 @@ export function PinLock() {
   const [shake, setShake] = useState(0)
   const [mode, setMode] = useState<Mode>('open')
   const [wait, setWait] = useState(0)
+  const [askOut, setAskOut] = useState(false)
   const account = useAccount((s) => s.current())
   const demo = useAccount((s) => s.demo)
   const logout = useAccount((s) => s.logout)
@@ -50,8 +51,24 @@ export function PinLock() {
     setPin('')
     setFirst('')
     setMode('open')
+    setAskOut(false)
     setWho(team.length === 1 ? team[0].id : team.some((m) => m.id === staffId) && window.innerWidth >= 768 ? staffId : null)
   }, [locked]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The lock screen stays put: nothing behind it scrolls while it is showing.
+  useEffect(() => {
+    if (!locked) return
+    const el = document.documentElement
+    const prev = [el.style.overflow, document.body.style.overflow, document.body.style.overscrollBehavior]
+    el.style.overflow = 'hidden'
+    document.body.style.overflow = 'hidden'
+    document.body.style.overscrollBehavior = 'none'
+    return () => {
+      el.style.overflow = prev[0]
+      document.body.style.overflow = prev[1]
+      document.body.style.overscrollBehavior = prev[2]
+    }
+  }, [locked])
 
   useEffect(() => {
     if (!wait) return
@@ -130,14 +147,22 @@ export function PinLock() {
   useEffect(() => {
     if (!locked) return
     const k = (e: KeyboardEvent) => {
-      if (!who) return
+      if (askOut && e.key === 'Escape') return setAskOut(false)
+      if (!who || askOut) return
       if (/^\d$/.test(e.key)) setPin((p) => (p.length < 4 ? p + e.key : p))
       if (e.key === 'Backspace') setPin((p) => p.slice(0, -1))
       if (e.key === 'Escape' && team.length > 1) (setWho(null), setPin(''))
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [locked, who, team.length])
+  }, [locked, who, team.length, askOut])
+
+  const signOut = () => {
+    setAskOut(false)
+    void logout()
+    location.hash = account || isDesktop ? '/login' : '/'
+  }
+  const canSignOut = !!account || demo
 
   const press = (k: string) => setPin((p) => (k === 'del' ? p.slice(0, -1) : p.length < 4 ? p + k : p))
   const restaurant = account?.restaurant.name ?? 'BiteChez'
@@ -226,17 +251,24 @@ export function PinLock() {
   return (
     <AnimatePresence>
       {locked && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[70] flex flex-col items-center justify-center overflow-y-auto bg-gradient-to-br from-brand-700 via-brand-800 to-ink-900 p-4">
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[70] flex h-dvh touch-none flex-col items-center justify-center overflow-hidden overscroll-none bg-gradient-to-br from-brand-700 via-brand-800 to-ink-900 p-4">
           <div className="pointer-events-none absolute -top-40 -left-40 size-[480px] rounded-full bg-brand-400/30 blur-3xl" />
           <div className="pointer-events-none absolute -right-32 -bottom-32 size-[420px] rounded-full bg-saffron-400/20 blur-3xl" />
-          <div className="relative mb-4 text-center text-white">
+          <div className="relative mb-4 text-center text-white [@media(max-height:620px)]:hidden">
             <div className="text-4xl font-extrabold tracking-tight tabular md:text-5xl">{date.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</div>
             <div className="mt-1 text-sm font-medium text-white/70">{date.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} · {restaurant}</div>
           </div>
-          <motion.div initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={softSpring} className="relative w-full max-w-[400px] rounded-[28px] bg-white/95 p-5 shadow-2xl backdrop-blur md:max-w-[760px] md:p-6">
+          <motion.div initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={softSpring} className="relative w-full max-w-[400px] touch-auto rounded-[28px] bg-white/95 p-5 shadow-2xl backdrop-blur md:max-w-[760px] md:p-6">
             <div className="mb-4 flex items-center justify-between">
               <Logo />
-              <span className="flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700"><ShieldCheck size={13} /> Locked</span>
+              <div className="flex items-center gap-2">
+                <span className="hidden items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700 sm:flex"><ShieldCheck size={13} /> Locked</span>
+                {canSignOut && (
+                  <button onClick={() => setAskOut(true)} className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold text-rose-600 ring-1 ring-rose-200 transition-colors hover:bg-rose-50">
+                    <LogOut size={14} /> {account ? 'Log out' : 'Leave demo'}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="md:grid md:grid-cols-[1.25fr_1fr] md:gap-6">
               <div className={cn(person && 'hidden md:block')}>{picker}</div>
@@ -250,11 +282,21 @@ export function PinLock() {
                 )}
               </div>
             </div>
-            {(account || (demo && !isDesktop)) && (
-              <button onClick={() => (logout(), (location.hash = account ? '/login' : '/'))} className="mx-auto mt-4 flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-ink-500 hover:bg-ink-50 hover:text-ink-800">
-                <LogOut size={13} /> {account ? `Sign out of ${account.restaurant.name}` : 'Leave demo'}
-              </button>
-            )}
+            <AnimatePresence>
+              {askOut && (
+                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-10 grid place-items-center rounded-[28px] bg-white/90 p-5 backdrop-blur-sm">
+                  <motion.div initial={{ y: 12, scale: 0.97 }} animate={{ y: 0, scale: 1 }} transition={spring} className="w-full max-w-[320px] rounded-2xl bg-white p-5 text-center shadow-xl ring-1 ring-ink-100">
+                    <span className="mx-auto mb-3 grid size-11 place-items-center rounded-full bg-rose-50 text-rose-600"><LogOut size={20} /></span>
+                    <div className="font-extrabold">{account ? `Log out of ${restaurant}?` : 'Leave the demo?'}</div>
+                    <p className="mt-1 text-xs text-ink-500">{account ? 'This counter goes back to the login page. Bills not yet synced are uploaded first.' : 'You will go back to the start page.'}</p>
+                    <div className="mt-4 grid grid-cols-2 gap-2">
+                      <button onClick={() => setAskOut(false)} className="h-10 rounded-xl text-sm font-bold text-ink-700 ring-1 ring-ink-200 hover:bg-ink-50">Cancel</button>
+                      <button onClick={signOut} className="h-10 rounded-xl bg-rose-600 text-sm font-bold text-white hover:bg-rose-700">Log out</button>
+                    </div>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </motion.div>
         </motion.div>
       )}
