@@ -4,6 +4,7 @@ import { inr } from './types'
 import { useSite, PageLink, telHref, waHref, PAGE_LABEL, type PageId } from './ctx'
 import { Words, scrollToTarget } from './motion'
 import { ItemCard, Wrap, Stars } from './blocks'
+import { ClassicBanner, ClassicCard } from './classic'
 import { ReviewCard, HoursList, MapCard, directionsUrl } from './home'
 import { Instagram, Facebook, Youtube, WhatsApp, GoogleG } from './icons'
 
@@ -11,6 +12,7 @@ import { Instagram, Facebook, Youtube, WhatsApp, GoogleG } from './icons'
 
 function Banner({ page, title, sub }: { page: PageId; title: string; sub?: string }) {
   const s = useSite()
+  if (s.tpl === 'classic') return <ClassicBanner page={page} title={title} sub={sub} />
   const dark = s.tpl === 'cafe'
   const bold = s.tpl === 'bold'
   return (
@@ -75,7 +77,11 @@ export function MenuPage() {
   const how = s.canOrder ? `Pay online${o.delivery ? ', get it delivered' : ''}${o.pickup ? `${o.delivery ? ' or' : ','} pick it up` : ''}.` : s.phone ? `Call ${s.phone} to order.` : ''
   return (
     <>
-      <Banner page="menu" title={s.canOrder ? 'Order online' : 'Our menu'} sub={`${s.data.menu.length} dishes from ${s.name}. ${how}`.trim()} />
+      {s.tpl === 'classic' ? (
+        <ClassicBanner page="menu" title={s.c.classic.shop.title || (s.canOrder ? 'Shop our menu. Fresh, every day.' : 'Our menu. Fresh, every day.')} sub={s.c.classic.shop.text || `${s.data.menu.length} dishes from ${s.name}. ${how}`.trim()} image={s.c.classic.shop.image || s.featured.find((m) => m.image)?.image} />
+      ) : (
+        <Banner page="menu" title={s.canOrder ? 'Order online' : 'Our menu'} sub={`${s.data.menu.length} dishes from ${s.name}. ${how}`.trim()} />
+      )}
       <Wrap className="pt-6 pb-8">
         {s.canOrder && (o.minOrder > 0 || o.freeDeliveryAbove > 0 || o.deliveryFee > 0) && (
           <div data-a="up" className="mb-4 flex flex-wrap gap-2 text-[13px] font-semibold">
@@ -97,7 +103,7 @@ export function MenuPage() {
             </div>
           </aside>
           <div className="min-w-0">
-            <div className="sticky top-16 z-20 -mx-4 mb-6 px-4 py-3 @3xl:mx-0 @3xl:px-0" style={{ background: 'color-mix(in srgb, var(--bz-bg) 92%, transparent)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)' }}>
+            <div className={`sticky ${s.tpl === 'classic' ? 'top-[4.5rem]' : 'top-16'} z-20 -mx-4 mb-6 px-4 py-3 @3xl:mx-0 @3xl:px-0`} style={{ background: 'color-mix(in srgb, var(--bz-bg) 92%, transparent)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)' }}>
               <div className="flex items-center gap-2">
                 <div className="relative min-w-0 flex-1 @3xl:max-w-sm">
                   <Search size={16} className="bz-faint absolute top-1/2 left-3.5 -translate-y-1/2" />
@@ -118,8 +124,8 @@ export function MenuPage() {
               {groups.map((g) => (
                 <div key={g.cat.id} ref={(el) => { refs.current[g.cat.id] = el }} data-cat={g.cat.id}>
                   <h2 className={`bz-h mb-5 flex items-baseline gap-3 text-[1.8rem] font-semibold ${s.tpl === 'bold' ? 'font-extrabold uppercase' : ''}`}>{g.cat.name}<span className="bz-faint font-sans text-sm font-semibold normal-case">{g.items.length} item{g.items.length > 1 ? 's' : ''}</span></h2>
-                  <div data-a="stagger" className={s.tpl === 'classic' && s.t.menuLayout === 'list' ? 'grid gap-x-8 @4xl:grid-cols-2' : s.tpl === 'market' || s.tpl === 'cafe' ? 'grid grid-cols-2 gap-4 @3xl:grid-cols-3 @6xl:grid-cols-4' : 'grid gap-4 @xl:grid-cols-2 @6xl:grid-cols-3'}>
-                    {g.items.map((m) => <ItemCard key={m.id} m={m} />)}
+                  <div data-a="stagger" className={s.tpl === 'classic' && s.t.menuLayout !== 'list' ? 'grid grid-cols-2 gap-3 @3xl:grid-cols-3 @3xl:gap-5 @6xl:grid-cols-4' : s.tpl === 'classic' ? 'grid gap-x-8 @4xl:grid-cols-2' : s.tpl === 'market' || s.tpl === 'cafe' ? 'grid grid-cols-2 gap-4 @3xl:grid-cols-3 @6xl:grid-cols-4' : 'grid gap-4 @xl:grid-cols-2 @6xl:grid-cols-3'}>
+                    {g.items.map((m) => (s.tpl === 'classic' && s.t.menuLayout !== 'list' ? <ClassicCard key={m.id} m={m} /> : <ItemCard key={m.id} m={m} />))}
                   </div>
                 </div>
               ))}

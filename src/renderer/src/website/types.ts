@@ -39,13 +39,39 @@ export type Home = {
   stats: { value: string; label: string }[]
   cta: { title: string; text: string; button: string }
 }
+/** The Classic template's own sections. Every empty text or photo falls back to the restaurant's real data. */
+export type ClassicPoint = { icon: IconKey; title: string; text: string }
+export type Classic = {
+  offer: { title: string; text: string; image: string }
+  s1: { on: boolean; kicker: string; title: string; text: string; button: string }
+  s2: { on: boolean; kicker: string; title: string; text: string; source: 'dishes' | 'categories'; tags: string[] }
+  s3: { on: boolean; kicker: string; title: string; text: string; image: string; badge: string; button: string; points: string[] }
+  s4: { on: boolean; kicker: string; title: string; text: string; image: string; special: string }
+  banner: { on: boolean; title: string; text: string; button: string; image: string }
+  story: { kicker: string; title: string; text: string; image: string; image2: string; quote: string; quoteBy: string; values: ClassicPoint[] }
+  shop: { title: string; text: string; image: string }
+  contact: { title: string; text: string; image: string }
+}
+export const defaultClassic = (): Classic => ({
+  offer: { title: '', text: '', image: '' },
+  s1: { on: true, kicker: '', title: '', text: '', button: '' },
+  s2: { on: true, kicker: '', title: '', text: '', source: 'dishes', tags: [] },
+  s3: { on: true, kicker: '', title: '', text: '', image: '', badge: '', button: '', points: [] },
+  s4: { on: true, kicker: '', title: '', text: '', image: '', special: '' },
+  banner: { on: true, title: '', text: '', button: '', image: '' },
+  story: { kicker: '', title: '', text: '', image: '', image2: '', quote: '', quoteBy: '', values: [] },
+  shop: { title: '', text: '', image: '' },
+  contact: { title: '', text: '', image: '' }
+})
+
 export type Offer = { title: string; text: string; code: string; image: string; color: string; cta: string }
 
 export type SiteConfig = {
   name: string; tagline: string; about: string; logo: string; cover: string; gallery: string[]
   template: TemplateId
   home: Home
-  pages: { reviews: boolean; contact: boolean }
+  pages: { reviews: boolean; contact: boolean; story: boolean }
+  classic: Classic
   motion: { level: 'off' | 'subtle' | 'rich'; smooth: boolean }
   theme: Theme
   sections: Record<SectionKey, boolean>
@@ -102,7 +128,8 @@ export function defaultConfig(name = ''): SiteConfig {
     name, tagline: '', about: '', logo: '', cover: '', gallery: [],
     template: 'classic',
     home: defaultHome(),
-    pages: { reviews: true, contact: true },
+    pages: { reviews: true, contact: true, story: true },
+    classic: defaultClassic(),
     motion: { level: 'rich', smooth: true },
     theme: { preset: p.id, primary: p.primary, accent: p.accent, background: p.background, text: p.text, mode: p.mode, headingFont: p.headingFont, bodyFont: p.bodyFont, radius: 'round', hero: 'image', buttons: 'pill', menuLayout: 'grid' },
     sections: { offers: true, menu: true, about: true, gallery: true, reviews: true, visit: true },
@@ -141,6 +168,7 @@ export function normalizeConfig(c: SiteConfig): SiteConfig {
       order: [...order, ...HOME_BLOCKS.filter((k) => !order.includes(k))]
     },
     pages: { ...d.pages, ...(c.pages ?? {}) },
+    classic: Object.fromEntries(Object.entries(d.classic).map(([k, v]) => [k, { ...v, ...((c.classic as Record<string, object> | undefined)?.[k] ?? {}) }])) as Classic,
     ordering: { ...d.ordering, ...(c.ordering ?? {}) },
     motion: { ...d.motion, ...(c.motion ?? {}) },
     offers: (c.offers ?? []).map((o) => ({ ...o, image: o.image ?? '', color: o.color ?? '', cta: o.cta ?? '' }))
