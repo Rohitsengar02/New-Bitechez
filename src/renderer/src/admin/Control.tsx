@@ -13,6 +13,7 @@ import { uploadFile, fmtBytes } from '@/lib/media'
 import { MediaLibrary } from '@/components/MediaLibrary'
 import { useAdmin, useQuery, useDebounced, aapi, act, can, date, rel, rupees, Loading, ErrorBox, PageHead, DataTable, adminGo } from './kit'
 import { usePlansList } from './Restaurants'
+import { DownloadResources } from './Resources'
 
 // Admin control center: desktop app updates, maintenance mode, security center with the kill switch,
 // subscriptions and coupons, guest referrals and the R2 media storage.
@@ -430,37 +431,6 @@ type Sec = {
 type SecTab = 'sessions' | 'devices' | 'ips' | 'activity' | 'alerts' | 'locked' | 'keys'
 
 /** Download links for the latest desktop and Android apps, shown in the POS (Contact & help, Subscription) and on the website. */
-type Dl = { url: string; version: string; note: string }
-function DownloadLinks() {
-  const { data, reload } = useQuery<{ desktop: Dl; android: Dl }>('/downloads')
-  const [f, setF] = useState<{ desktop: Dl; android: Dl } | null>(null)
-  useEffect(() => { if (data) setF(data) }, [data])
-  if (!f) return null
-  const mgr = can('manager')
-  const row = (k: 'desktop' | 'android', label: string, icon: ReactNode, hint: string) => (
-    <div className="rounded-xl bg-ink-50/70 p-3 ring-1 ring-ink-100">
-      <div className="mb-2 flex items-center gap-2 text-sm font-bold">{icon} {label}{f[k].url && <a href={f[k].url} target="_blank" rel="noreferrer" className="ml-auto text-xs font-semibold text-brand-700 underline">Open link</a>}</div>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_7rem]">
-        <Field label="Download link"><input value={f[k].url} onChange={(e) => setF({ ...f, [k]: { ...f[k], url: e.target.value } })} placeholder={hint} className={inputCls} disabled={!mgr} /></Field>
-        <Field label="Version"><input value={f[k].version} onChange={(e) => setF({ ...f, [k]: { ...f[k], version: e.target.value } })} placeholder="1.0.8" className={inputCls} disabled={!mgr} /></Field>
-      </div>
-      <Field label="Note for users (optional)"><input value={f[k].note} onChange={(e) => setF({ ...f, [k]: { ...f[k], note: e.target.value } })} placeholder="e.g. Faster printing and a new help chat" maxLength={200} className={cn(inputCls, 'mt-1')} disabled={!mgr} /></Field>
-    </div>
-  )
-  return (
-    <div className="card mb-4 p-4">
-      <div className="flex flex-wrap items-center gap-2 text-sm font-bold"><MonitorDown size={16} className="text-brand-600" /> App download links
-        <span className="text-xs font-normal text-ink-500">Shown to every restaurant in More tools › Contact &amp; help and Subscription, so they can download the latest app.</span>
-      </div>
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        {row('desktop', 'Windows desktop app', <Monitor size={15} className="text-ink-500" />, 'https://… link to the .exe installer')}
-        {row('android', 'Android app', <Smartphone size={15} className="text-ink-500" />, 'https://… link to the .apk or Play Store')}
-      </div>
-      {mgr && <div className="mt-3 flex justify-end"><Button size="sm" tone="primary" onClick={() => void act(() => aapi('PUT', '/downloads', f), 'Download links saved').then((ok) => { if (ok) void reload() })}><Check size={14} /> Save links</Button></div>}
-    </div>
-  )
-}
-
 export function SecurityPage() {
   const { data, error, loading, reload } = useQuery<Sec>('/security')
   const [tab, setTab] = useState<SecTab>('sessions')
@@ -507,7 +477,7 @@ export function SecurityPage() {
         </div>
       </div>
 
-      <DownloadLinks />
+      <DownloadResources />
 
       <Tabs value={tab} onChange={setTab} items={[['sessions', 'Sessions', data.sessions.length], ['devices', 'Devices', data.devices.length], ['ips', 'IP blocks', data.ips.length], ['activity', 'Login activity'], ['alerts', 'Suspicious', data.suspicious.length], ['locked', 'Locked', data.locked.length], ['keys', 'API keys', data.keys.length]]} />
       <div className="card overflow-hidden">

@@ -21,11 +21,13 @@ export const contactDefaults: Contact = {
   mapUrl: '', instagram: '', facebook: '', youtube: '', note: ''
 }
 
-export type Downloads = {
-  desktop: { url: string; version: string; note: string }
-  android: { url: string; version: string; note: string }
-}
-export const downloadsDefaults: Downloads = { desktop: { url: '', version: '', note: '' }, android: { url: '', version: '', note: '' } }
+// Download resources: the three fixed links (desktop app, Android app, documentation) plus any extra
+// items the team adds (videos, price lists, drivers...). Links are usually Google Drive share links.
+export type DlLink = { url: string; version: string; note: string }
+export type DlExtra = { id: string; title: string; kind: 'desktop' | 'android' | 'docs' | 'video' | 'file' | 'link'; url: string; note: string }
+export type Downloads = { desktop: DlLink; android: DlLink; docs: DlLink; extra: DlExtra[]; updatedAt: string | null }
+const emptyLink: DlLink = { url: '', version: '', note: '' }
+export const downloadsDefaults: Downloads = { desktop: emptyLink, android: emptyLink, docs: emptyLink, extra: [], updatedAt: null }
 
 /** Contact details, filling empty phone and email from the platform support settings. */
 export async function contactInfo(): Promise<Contact> {
@@ -61,9 +63,18 @@ const ContactBody = z.object({
   address: str(300), hours: str(120), mapUrl: str(400), instagram: str(200), facebook: str(200), youtube: str(200), note: str(500)
 })
 const link = z.string().trim().max(600).refine((v) => !v || /^https:\/\/\S+$/i.test(v), 'Use a full https:// link').default('')
+const DlLinkBody = z.object({ url: link, version: str(20), note: str(200) })
 const DownloadsBody = z.object({
-  desktop: z.object({ url: link, version: str(20), note: str(200) }),
-  android: z.object({ url: link, version: str(20), note: str(200) })
+  desktop: DlLinkBody,
+  android: DlLinkBody,
+  docs: DlLinkBody.default({ url: '', version: '', note: '' }),
+  extra: z.array(z.object({
+    id: z.string().trim().min(1).max(40),
+    title: z.string().trim().min(1, 'Give every resource a name').max(80),
+    kind: z.enum(['desktop', 'android', 'docs', 'video', 'file', 'link']).default('link'),
+    url: link.refine((v) => !!v, 'Every resource needs a link'),
+    note: str(200)
+  })).max(30).default([])
 })
 const QaBody = z.object({
   parentId: z.string().uuid().nullable().default(null),
@@ -182,8 +193,8 @@ export default async function supportRoutes(app: FastifyInstance) {
   app.put('/api/admin/downloads', async (req) => {
     const a = await requireAdmin(req, 'manager')
     const b = parse(DownloadsBody, req.body)
-    await putSetting('downloads', b)
-    await log(a, req, 'downloads.update', undefined, { desktop: b.desktop.version, android: b.android.version })
+    await putSetting('downloads', { ...b, updatedAt: new Date().toISOString() })
+    await log(a, req, 'downloads.update', undefined, { desktop: b.desktop.version, android: b.android.version, docs: !!b.docs.url, extra: b.extra.length })
     return { ok: true }
   })
 

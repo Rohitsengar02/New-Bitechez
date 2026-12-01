@@ -36,6 +36,7 @@ const Settings = lazy(() => import('@/screens/Settings'))
 const Ai = lazy(() => import('@/screens/Ai'))
 const KeyboardSettings = lazy(() => import('@/screens/KeyboardSettings'))
 const ContactScreen = lazy(() => import('@/screens/Contact'))
+const DownloadsScreen = lazy(() => import('@/screens/Downloads'))
 const Website = lazy(() => import('@/screens/Website'))
 import { ApprovalModal, PrintArea, AutoPrint } from '@/components/Global'
 import { LiveAlerts } from '@/components/LiveAlerts'
@@ -79,6 +80,7 @@ const screens: Record<ScreenId, ComponentType> = {
   marketing: Marketing,
   keyboard: KeyboardSettings,
   contact: ContactScreen,
+  downloads: DownloadsScreen,
   attendance: Attendance,
   drawer: Drawer,
   settings: Settings,

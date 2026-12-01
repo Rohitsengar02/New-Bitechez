@@ -73,7 +73,7 @@ export const can = (who: Who | undefined, p: Perm) => (!!who && typeof who !== '
 export const canSee = (who: Who | undefined, s: ScreenId) => {
   if (!screenAllowed(s)) return false // not in the restaurant's plan, for everyone including the owner
   if (who && typeof who !== 'string' && who.role === 'Owner') return true
-  if (who && (s === 'keyboard' || s === 'contact')) return true // per-device setting, open to everyone signed in
+  if (who && (s === 'keyboard' || s === 'contact' || s === 'downloads')) return true // per-device setting, open to everyone signed in
   const r = screensOf(who)
   return r === 'all' || r.includes(s)
 }
