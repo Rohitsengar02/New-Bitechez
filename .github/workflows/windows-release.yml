@@ -56,6 +56,23 @@ jobs:
             git push origin "refs/tags/$TAG"
           fi
 
+      # electron-builder uploads the setup exe and the portable exe in parallel, and each upload
+      # creates the release if it can't find one. Two creates at once either make duplicate releases
+      # or fail with 422 "already_exists" (losing the installer). Making the release first avoids the race.
+      - name: Make sure the release exists
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="${TAG#v}" >/dev/null
+            echo "Created release $TAG"
+          fi
+
       - name: Build and publish release
         if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
         run: npm run release:win
