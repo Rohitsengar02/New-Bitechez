@@ -171,7 +171,13 @@ export default async function siteRoutes(app: FastifyInstance) {
       domainsOf(user.restaurantId), q<{ id: string; name: string }>('SELECT id, name FROM outlets WHERE restaurant_id = $1 ORDER BY created_at', [user.restaurantId]),
       siteBundle(user.restaurantId), googleKey(), customDomainAllowed(user.restaurantId), serverIps()
     ])
-    const stats = await one<{ n: number; amount: number }>("SELECT count(*)::int AS n, COALESCE(sum(total),0)::int AS amount FROM site_orders WHERE restaurant_id = $1 AND status = 'paid' AND created_at > now() - interval '30 days'", [user.restaurantId])
+    const stats = await one<{ n: number; amount: number; running: number }>(
+      `SELECT count(*)::int AS n, COALESCE(sum(s.total),0)::int AS amount,
+         count(*) FILTER (WHERE COALESCE(c.status, 'new') IN ('new', 'accepted', 'preparing', 'ready', 'dispatched'))::int AS running
+       FROM site_orders s LEFT JOIN channel_orders c ON c.id = s.channel_order_id
+       WHERE s.restaurant_id = $1 AND s.status = 'paid' AND s.created_at > now() - interval '30 days'`,
+      [user.restaurantId]
+    )
     return {
       site: { slug: s.slug, url: siteUrl(s.slug), published: s.published, blocked: s.blocked, blockedReason: s.blocked_reason, outletId: s.outlet_id, placeId: s.place_id, config: readConfig(s.config), updatedAt: s.updated_at },
       domains: await Promise.all(domains.map(domainView)),
@@ -179,7 +185,7 @@ export default async function siteRoutes(app: FastifyInstance) {
       preview: bundle,
       google: { enabled: !!key },
       customDomains: { allowed, max: MAX_DOMAINS, cname: cnameTarget(), ip: ips[0] ?? '', main: mainDomain() },
-      stats: stats ?? { n: 0, amount: 0 }
+      stats: stats ?? { n: 0, amount: 0, running: 0 }
     }
   })
 
@@ -300,15 +306,63 @@ export default async function siteRoutes(app: FastifyInstance) {
     return { ok: true, reviews }
   })
 
+  // Every order placed on the website, including ones whose payment never finished, so the owner sees them all.
+  // stage: paying (payment window open) · unpaid (payment failed or abandoned) · then the kitchen's status.
+  const STAGE_SQL = `CASE WHEN s.status = 'failed' THEN 'unpaid'
+    WHEN s.status = 'awaiting_payment' THEN (CASE WHEN s.created_at < now() - interval '30 minutes' THEN 'unpaid' ELSE 'paying' END)
+    ELSE COALESCE(c.status, 'new') END`
+  const VIEWS: Record<string, string[]> = {
+    active: ['new', 'accepted', 'preparing', 'ready', 'dispatched'],
+    done: ['delivered'],
+    cancelled: ['rejected', 'cancelled'],
+    unpaid: ['paying', 'unpaid']
+  }
   app.get('/api/me/site/orders', async (req) => {
     const user = await requireUser(req)
-    const rows = await q(
-      `SELECT s.id, s.code, s.mode, s.customer, s.items, s.total, s.status, s.created_at, s.paid_at, c.status AS kitchen
-       FROM site_orders s LEFT JOIN channel_orders c ON c.id = s.channel_order_id
-       WHERE s.restaurant_id = $1 AND s.status <> 'awaiting_payment' ORDER BY s.created_at DESC LIMIT 60`,
-      [user.restaurantId]
+    const f = parse(
+      z.object({
+        view: z.enum(['all', 'active', 'done', 'cancelled', 'unpaid']).default('all'),
+        range: z.enum(['today', '7d', '30d', 'all']).default('30d'),
+        q: z.string().trim().max(60).default(''),
+        before: z.string().datetime({ offset: true }).optional()
+      }),
+      req.query
     )
-    return { orders: rows }
+    // "Today" is the restaurant's day in India, not the server's.
+    const since =
+      f.range === 'today' ? "date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'" : f.range === '7d' ? "now() - interval '7 days'" : f.range === '30d' ? "now() - interval '30 days'" : "'-infinity'::timestamptz"
+    const term = f.q.replace(/[%_\\]/g, '')
+    const digits = term.replace(/\D/g, '')
+    const base = `FROM site_orders s LEFT JOIN channel_orders c ON c.id = s.channel_order_id LEFT JOIN outlets ol ON ol.id = s.outlet_id
+      WHERE s.restaurant_id = $1 AND s.created_at >= ${since}
+        AND ($2 = '' OR s.code ILIKE $2 || '%' OR s.customer->>'name' ILIKE '%' || $2 || '%' OR ($3 <> '' AND s.customer->>'phone' LIKE '%' || $3 || '%'))`
+    const args = [user.restaurantId, term, digits.length >= 3 ? digits : '']
+    const [rows, counts, summary] = await Promise.all([
+      q(
+        `SELECT * FROM (SELECT s.id, s.code, s.mode, s.customer, s.items, s.subtotal, s.delivery_fee, s.gst::float AS gst, s.total, s.note, s.status AS payment,
+            s.created_at, s.paid_at, s.channel_order_id, c.status AS kitchen, c.updated_at, ol.name AS outlet, ${STAGE_SQL} AS stage ${base}) x
+         WHERE ($4::text[] IS NULL OR x.stage = ANY($4)) AND ($5::timestamptz IS NULL OR x.created_at < $5)
+         ORDER BY x.created_at DESC LIMIT 50`,
+        [...args, f.view === 'all' ? null : VIEWS[f.view], f.before ?? null]
+      ),
+      q<{ stage: string; n: number }>(`SELECT ${STAGE_SQL} AS stage, count(*)::int AS n ${base} GROUP BY 1`, args),
+      one<{ n: number; amount: number; today_n: number; today_amount: number }>(
+        `SELECT count(*)::int AS n, COALESCE(sum(s.total), 0)::int AS amount,
+           count(*) FILTER (WHERE s.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')::int AS today_n,
+           COALESCE(sum(s.total) FILTER (WHERE s.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'), 0)::int AS today_amount
+         FROM site_orders s LEFT JOIN channel_orders c ON c.id = s.channel_order_id
+         WHERE s.restaurant_id = $1 AND s.status = 'paid' AND COALESCE(c.status, 'new') NOT IN ('rejected', 'cancelled') AND s.created_at >= ${since}`,
+        [user.restaurantId]
+      )
+    ])
+    const by = Object.fromEntries(counts.map((c) => [c.stage, c.n]))
+    const sum = (k: string[]) => k.reduce((s, x) => s + (by[x] ?? 0), 0)
+    return {
+      orders: rows,
+      counts: { all: counts.reduce((s, c) => s + c.n, 0), active: sum(VIEWS.active), done: sum(VIEWS.done), cancelled: sum(VIEWS.cancelled), unpaid: sum(VIEWS.unpaid), new: by.new ?? 0 },
+      summary: { orders: summary?.n ?? 0, revenue: summary?.amount ?? 0, todayOrders: summary?.today_n ?? 0, todayRevenue: summary?.today_amount ?? 0 },
+      more: rows.length === 50
+    }
   })
 
   // ---------------------------------------------------------------- public: the site itself
@@ -416,6 +470,30 @@ export default async function siteRoutes(app: FastifyInstance) {
       await settleBill(o.bill_payment_id).catch(() => {})
     }
     return trackView(o)
+  })
+
+  /** "My orders" on the website: the orders this browser placed here (each proven by its private token). */
+  app.post('/api/site/orders/mine', async (req) => {
+    if (!(await allow(`sitemine:ip:${req.ip}`, 120, 600))) throw tooMany()
+    const hs = await siteOfRequest(req)
+    if (!hs) throw notFound('No website here')
+    const b = parse(z.object({ slug: z.string().max(60).optional(), orders: z.array(z.object({ id: z.string().uuid(), token: z.string().min(10).max(60) })).max(20) }), req.body)
+    if (!b.orders.length) return { orders: [] }
+    const rows = await q<{ id: string; token: string; code: string; mode: string; items: { name: string; variant?: string; qty: number }[]; total: number; payment: string; kitchen: string | null; created_at: Date; updated_at: Date | null; paid_at: Date | null }>(
+      `SELECT s.id, s.token, s.code, s.mode, s.items, s.total, s.status AS payment, c.status AS kitchen, s.created_at, c.updated_at, s.paid_at
+       FROM site_orders s LEFT JOIN channel_orders c ON c.id = s.channel_order_id
+       WHERE s.id = ANY($1::uuid[]) AND s.restaurant_id = $2 ORDER BY s.created_at DESC`,
+      [b.orders.map((o) => o.id), hs.restaurantId]
+    )
+    const tokens = new Map(b.orders.map((o) => [o.id, o.token]))
+    return {
+      orders: rows
+        .filter((r) => safeEqual(r.token, tokens.get(r.id) ?? ''))
+        .map((r) => ({
+          id: r.id, code: r.code, mode: r.mode, total: r.total, payment: r.payment, kitchen: r.kitchen, createdAt: r.created_at, updatedAt: r.updated_at ?? r.paid_at ?? r.created_at,
+          items: r.items.map((i) => ({ name: i.variant ? `${i.name} (${i.variant})` : i.name, qty: i.qty }))
+        }))
+    }
   })
 
   /** The same as above, pushed to the guest's browser the moment the restaurant changes it (Server-Sent Events). */

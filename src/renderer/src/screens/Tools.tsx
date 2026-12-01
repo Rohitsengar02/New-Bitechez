@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Star, Clock4, UserCog, CalendarCheck, Wallet, FileBarChart, Boxes, Truck, ClipboardEdit, ChefHat, BarChart3, Receipt, Percent, Users, Megaphone,
-  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, Globe, Gamepad2, PackageOpen, Bike, ArrowRight, Images, Keyboard, Headset, FolderDown, type LucideIcon
+  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, Globe, Gamepad2, PackageOpen, Bike, ShoppingBag, ArrowRight, Images, Keyboard, Headset, FolderDown, type LucideIcon
 } from 'lucide-react'
 import { usePos, type ScreenId } from '@/store/pos'
 import { Page, Badge, Button, Modal, inputCls } from '@/components/ui'
@@ -29,6 +29,7 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
       { id: 'outlets', name: 'Outlets', desc: 'Add outlets and switch in one click', icon: Building2, screen: 'outlets', isNew: true },
       { id: 'supplies', name: 'Order supplies', desc: 'Packaging, paper rolls and more from BiteChez', icon: PackageOpen, screen: 'supplies', isNew: true },
       { id: 'website', name: 'Website', desc: 'Your own restaurant website with online ordering and your domain', icon: Globe, screen: 'website', isNew: true },
+      { id: 'weborders', name: 'Website orders', desc: 'Every order from your website, live, with guest and payment', icon: ShoppingBag, screen: 'website', tab: 'orders', isNew: true },
       { id: 'channels', name: 'Swiggy, Zomato & apps', desc: 'Connect delivery apps and see their orders', icon: Bike, screen: 'channels', isNew: true },
       { id: 'games', name: 'Game Zone', desc: 'Guests play while food cooks and earn discounts', icon: Gamepad2, screen: 'games', isNew: true },
       { id: 'onlinepay', name: 'Online payments', desc: 'Connect Cashfree or Razorpay', icon: Globe, screen: 'payments', isNew: true },

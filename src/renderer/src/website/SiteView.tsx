@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ShoppingBag, ArrowRight } from 'lucide-react'
+import { ShoppingBag, ArrowRight, Receipt } from 'lucide-react'
 import './kit.css'
 import { type SiteData, type SiteItem, themeVars, ensureFonts, openState, orderHours, inr, normalizeConfig } from './types'
-import { useCart, cartTotals, linePrice } from './cart'
+import { useCart, cartTotals, linePrice, myOrders } from './cart'
 import { Ctx, pageLabel, type PageId, type SiteCtx, type CatInfo } from './ctx'
 import { useSiteMotion, useSmoothScroll, effectiveLevel, scrollToTarget } from './motion'
 import { ItemSheet, Sheet, Dish, Stars } from './blocks'
@@ -14,6 +14,7 @@ import { MarketHome, MarketNav, MarketFooter } from './market'
 import { CafeHome, CafeNav, CafeFooter } from './cafe'
 import Checkout from './Checkout'
 import Track from './Track'
+import MyOrders, { useMyOrders, isRunning, orderState } from './MyOrders'
 
 // One restaurant's website: home, menu, reviews and contact pages in one of four templates.
 // The same component is the live site and the preview in More tools › Website. Layout follows the width of the
@@ -40,6 +41,8 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
   const [item, setItem] = useState<SiteItem | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [track, setTrack] = useState<{ id: string; token: string } | null>(null)
+  const [ordersOpen, setOrdersOpen] = useState(false)
+  const mine = useMyOrders(raw.slug, !preview)
   const [ownPage, setOwnPage] = useState<PageId>(() => (preview ? 'home' : pageFromPath()))
   const [menuQuery, setMenuQuery] = useState<{ q: string; cat: string }>({ q: '', cat: '' })
   const [scroller, setScroller] = useState<HTMLElement | null>(null)
@@ -64,6 +67,7 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
     const read = () => {
       const m = location.hash.match(/^#\/order\/([0-9a-f-]{36})\?t=([\w-]+)/)
       setTrack(m ? { id: m[1], token: m[2] } : null)
+      setOrdersOpen(location.hash === '#/orders')
     }
     read()
     window.addEventListener('popstate', onPop)
@@ -117,6 +121,12 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
   )
   const prices = data.menu.map((m) => (m.variants.length ? Math.min(...m.variants.map((v) => v.price)) : m.price)).filter((p) => p > 0)
 
+  const liveOrder = mine.orders?.find(isRunning) ?? null
+  const openTrack = (id: string) => {
+    const m = myOrders(data.slug).find((x) => x.id === id)
+    if (m) location.hash = `#/order/${m.id}?t=${m.token}`
+  }
+
   const ctx: SiteCtx = {
     data, c, t, tpl: c.template, preview, name,
     phone: data.outlet?.phone || c.contact.phone,
@@ -165,8 +175,43 @@ export default function SiteView({ data: raw, preview = false, page: pageProp, o
         <Checkout open={cartOpen} onClose={() => setCartOpen(false)} data={data} preview={preview} hoursOpen={orderOpen.open} hoursLabel={orderOpen.label} onPlaced={(o) => {
           setCartOpen(false)
           if (!preview) location.hash = `#/order/${o.id}?t=${o.token}`
+          mine.reload()
         }} />
-        <AnimatePresence>{track && <Track key={track.id} id={track.id} token={track.token} data={data} phone={ctx.phone} onClose={() => (history.replaceState(null, '', location.pathname + location.search), setTrack(null))} />}</AnimatePresence>
+        {/* My orders: the guest's running order (live) or their past orders, one tap away on every page */}
+        <AnimatePresence>
+          {!preview && liveOrder && !cartOpen && !track && !ordersOpen && (
+            <motion.button
+              key="live"
+              initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              onClick={() => openTrack(liveOrder.id)}
+              className={`bz-card fixed left-3 z-40 flex max-w-[calc(100%-1.5rem)] items-center gap-2.5 rounded-full py-2 pr-4 pl-2 text-left shadow-xl @3xl:bottom-5 @3xl:left-5 ${canOrder && totals.count > 0 ? 'bottom-[5.5rem]' : 'bottom-4'}`}
+              aria-label={`Track order ${liveOrder.code}`}
+            >
+              <span className="relative grid size-9 shrink-0 place-items-center rounded-full" style={{ background: 'var(--bz-p)', color: 'var(--bz-p-fg)' }}>
+                <span className="absolute inset-0 animate-ping rounded-full opacity-25" style={{ background: 'var(--bz-p)' }} />
+                <Receipt size={16} />
+              </span>
+              <span className="min-w-0">
+                <span className="bz-faint block text-[11px] leading-tight font-semibold">Order #{liveOrder.code}</span>
+                <span className="block truncate text-sm leading-tight font-bold">{orderState(liveOrder).label}</span>
+              </span>
+            </motion.button>
+          )}
+          {!preview && !liveOrder && !!mine.orders?.length && !cartOpen && !track && !ordersOpen && (
+            <motion.button
+              key="all"
+              initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              onClick={() => (location.hash = '#/orders')}
+              className={`bz-card fixed left-3 z-40 flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold shadow-lg @3xl:bottom-5 @3xl:left-5 ${canOrder && totals.count > 0 ? 'bottom-[5.5rem]' : 'bottom-4'}`}
+            >
+              <Receipt size={16} style={{ color: 'var(--bz-p)' }} /> My orders
+            </motion.button>
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {ordersOpen && !track && <MyOrders key="orders" data={data} onTrack={openTrack} onClose={() => (history.replaceState(null, '', location.pathname + location.search), setOrdersOpen(false))} />}
+        </AnimatePresence>
+        <AnimatePresence>{track && <Track key={track.id} id={track.id} token={track.token} data={data} phone={ctx.phone} onAll={() => (location.hash = '#/orders')} onClose={() => (history.replaceState(null, '', location.pathname + location.search), setTrack(null), mine.reload())} />}</AnimatePresence>
       </div>
     </Ctx.Provider>
   )
