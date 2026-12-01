@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, ChevronDown, Search, Wifi, WifiOff, Lock, Store, Check, Building2, Plus, CornerDownLeft, Maximize2, CheckCircle2, Info, AlertTriangle } from 'lucide-react'
 import { useAccount } from '@/store/account'
@@ -234,6 +234,7 @@ export function BottomBar() {
   const { screen, go, kots, staffId } = usePos()
   const role = staff.find((s) => s.id === staffId)!
   const [more, setMore] = useState(false)
+  const sheetDrag = useDragControls()
   const visible = nav.filter((n) => canSee(role, n.id))
   const items = visible.filter((n) => bottomBar.includes(n.id))
   const inMore = !items.some((n) => n.id === screen)
@@ -271,9 +272,15 @@ export function BottomBar() {
         {more && (
           <div className="fixed inset-0 z-40 flex items-end lg:hidden">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMore(false)} className="absolute inset-0 bg-ink-900/40 backdrop-blur-[2px]" />
-            <motion.div drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.6 }} onDragEnd={(_, i) => i.offset.y > 80 && setMore(false)} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={softSpring} className="relative w-full rounded-t-[28px] bg-white px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl">
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-ink-200" />
-              <div className="mb-3 px-1 text-sm font-bold text-ink-500">All screens</div>
+            <motion.div drag="y" dragControls={sheetDrag} dragListener={false} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.6 }} onDragEnd={(_, i) => (i.offset.y > 80 || i.velocity.y > 500) && setMore(false)} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={softSpring} className="relative flex h-[52dvh] min-h-[320px] w-full flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl">
+              <div onPointerDown={(e) => sheetDrag.start(e)} className="shrink-0 cursor-grab touch-none px-5 pt-2 pb-2 active:cursor-grabbing">
+                <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-ink-200" />
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-sm font-bold text-ink-500">All screens</span>
+                  <span className="text-[11px] font-semibold text-ink-400">{visible.length} screens</span>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-[max(1.25rem,env(safe-area-inset-bottom))] [-webkit-overflow-scrolling:touch] [mask-image:linear-gradient(to_bottom,transparent,black_10px,black_calc(100%-14px),transparent)]">
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {visible.map((n, i) => {
                   const Icon = n.icon
@@ -283,7 +290,7 @@ export function BottomBar() {
                       key={n.id}
                       initial={{ opacity: 0, y: 14 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ ...softSpring, delay: i * 0.025 }}
+                      transition={{ ...softSpring, delay: Math.min(i, 9) * 0.025 }}
                       whileTap={{ scale: 0.94 }}
                       onClick={() => (go(n.id), setMore(false))}
                       className={cn('flex flex-col items-center gap-2 rounded-2xl p-3 text-center ring-1', active ? 'bg-brand-50 text-brand-700 ring-brand-200' : 'bg-ink-50 text-ink-700 ring-ink-100')}
@@ -295,6 +302,7 @@ export function BottomBar() {
                     </motion.button>
                   )
                 })}
+              </div>
               </div>
             </motion.div>
           </div>
