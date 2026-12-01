@@ -13,9 +13,10 @@ import { MediaPicker } from '@/components/MediaLibrary'
 import { WebOrderingSwitch } from '@/components/WebOrderingSwitch'
 import { cn } from '@/lib/format'
 import SiteView from '@/website/SiteView'
+import WebOrders from './WebOrders'
 import {
   type SiteConfig, type SiteData, type Harmony, type IconKey, PRESETS, HEADING_FONTS, BODY_FONTS, HARMONIES, DAY_NAMES, harmonyAccent, harmonySurface,
-  ensureFonts, contrast, onColor, inr, TEMPLATES, ICONS, normalizeConfig
+  ensureFonts, contrast, onColor, TEMPLATES, ICONS, normalizeConfig
 } from '@/website/types'
 import { type PageId, pageLabel } from '@/website/ctx'
 
@@ -30,7 +31,7 @@ type SiteResp = {
   preview: SiteData
   google: { enabled: boolean }
   customDomains: { allowed: boolean; max: number; cname: string; ip: string; main: string }
-  stats: { n: number; amount: number }
+  stats: { n: number; amount: number; running?: number }
 }
 type Tab = 'design' | 'home' | 'content' | 'ordering' | 'domain' | 'google' | 'orders'
 
@@ -126,18 +127,18 @@ export default function Website() {
           onChange={setTab}
           options={[
             { value: 'design', label: <><Palette size={14} /> Design</> },
+            { value: 'orders', label: <><Bike size={14} /> Orders</>, count: data.stats.running || undefined },
             { value: 'home', label: <><HomeIcon size={14} /> Home page</> },
             { value: 'content', label: <><LayoutTemplate size={14} /> Content</> },
             { value: 'ordering', label: <><ShoppingBag size={14} /> Ordering</> },
             { value: 'domain', label: <><Globe size={14} /> Domain</> },
-            { value: 'google', label: <><Star size={14} /> Reviews & SEO</> },
-            { value: 'orders', label: <><Bike size={14} /> Orders</>, count: data.stats.n || undefined }
+            { value: 'google', label: <><Star size={14} /> Reviews & SEO</> }
           ]}
         />
       }
       actions={
         <>
-          <Button className="xl:hidden" onClick={() => setMobilePreview(true)}><Eye size={15} /> Preview</Button>
+          {tab !== 'orders' && <Button className="xl:hidden" onClick={() => setMobilePreview(true)}><Eye size={15} /> Preview</Button>}
           <a href={liveUrl} target="_blank" rel="noreferrer" className="hidden sm:block"><Button><ExternalLink size={15} /> Open site</Button></a>
           {dirty && <Button tone="soft" disabled={saving || !canEdit} onClick={() => save()}>{saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save</Button>}
           <Button tone={data.site.published ? 'secondary' : 'primary'} disabled={saving || !canEdit || data.site.blocked} onClick={() => save(!data.site.published)}>
@@ -146,6 +147,9 @@ export default function Website() {
         </>
       }
     >
+      {tab === 'orders' ? (
+        <WebOrders />
+      ) : (
       <div className="grid gap-4 xl:h-[calc(100%-3.25rem)] xl:grid-cols-[minmax(380px,460px)_minmax(0,1fr)]">
         <div className="scroll-thin min-h-0 space-y-3 xl:overflow-y-auto xl:pr-1">
           <StatusCard data={data} liveUrl={liveUrl} />
@@ -157,7 +161,6 @@ export default function Website() {
               {tab === 'ordering' && <OrderingTab c={draft} set={set} data={data} outletId={outletId} setOutletId={setOutletId} />}
               {tab === 'domain' && <DomainTab data={data} reload={load} />}
               {tab === 'google' && <GoogleTab c={draft} set={set} data={data} reload={load} />}
-              {tab === 'orders' && <OrdersTab />}
             </motion.div>
           </AnimatePresence>
           {dirty && (
@@ -171,6 +174,7 @@ export default function Website() {
           <PreviewFrame data={preview} device={device} setDevice={setDevice} url={liveUrl} page={previewPage} setPage={setPreviewPage} />
         </div>
       </div>
+      )}
 
       <AnimatePresence>
         {mobilePreview && (
@@ -865,42 +869,6 @@ function GoogleTab({ c, set, data, reload }: { c: SiteConfig; set: (fn: (c: Site
         </div>
       </Card>
     </>
-  )
-}
-
-// ------------------------------------------------------------------ Orders tab
-
-type WebOrder = { id: string; code: string; mode: 'delivery' | 'pickup'; customer: { name: string; phone: string; address: string }; items: { name: string; variant?: string; qty: number; amount: number }[]; total: number; status: string; created_at: string; kitchen: string | null }
-function OrdersTab() {
-  const a = useAccount((s) => s.account)!
-  const go = usePos((s) => s.go)
-  const [rows, setRows] = useState<WebOrder[] | null>(null)
-  useEffect(() => {
-    api<{ orders: WebOrder[] }>('GET', '/api/me/site/orders', { token: a.token }).then((r) => setRows(r.orders)).catch(() => setRows([]))
-  }, [a.token])
-  const label: Record<string, string> = { new: 'New', accepted: 'Accepted', ready: 'Ready', dispatched: 'On the way', delivered: 'Delivered', rejected: 'Rejected', cancelled: 'Cancelled' }
-  const sum = useMemo(() => (rows ?? []).filter((r) => r.status === 'paid').reduce((s, r) => s + r.total, 0), [rows])
-  return (
-    <Card icon={<Bike size={17} />} title="Website orders" sub={rows ? `${rows.length} recent · ${inr(sum)} paid` : 'Loading…'} right={<Button size="sm" onClick={() => go('channels')}>Manage</Button>}>
-      {!rows ? <div className="grid h-24 place-items-center"><Loader2 className="animate-spin text-brand-500" /></div> : !rows.length ? <p className="text-xs text-ink-500">No website orders yet. Share your website link on WhatsApp, Instagram and Google to get your first order.</p> : (
-        <div className="divide-y divide-ink-100">
-          {rows.map((o) => (
-            <div key={o.id} className="flex items-start gap-3 py-2.5">
-              <span className={cn('mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg', o.mode === 'pickup' ? 'bg-saffron-50 text-saffron-700' : 'bg-brand-50 text-brand-700')}>{o.mode === 'pickup' ? <Store size={14} /> : <Bike size={14} />}</span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-sm font-bold">{o.customer.name}<span className="font-mono text-[11px] text-ink-400">{o.code}</span></div>
-                <div className="truncate text-xs text-ink-500">{o.items.map((i) => `${i.qty}× ${i.name}${i.variant ? ` (${i.variant})` : ''}`).join(', ')}</div>
-                <div className="text-[11px] text-ink-400">{new Date(o.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</div>
-              </div>
-              <div className="text-right">
-                <div className="text-sm font-bold">{inr(o.total)}</div>
-                {o.status === 'failed' ? <Badge tone="red">Not paid</Badge> : <Badge tone={o.kitchen === 'delivered' ? 'green' : o.kitchen === 'rejected' || o.kitchen === 'cancelled' ? 'red' : 'amber'}>{label[o.kitchen ?? 'new'] ?? o.kitchen}</Badge>}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </Card>
   )
 }
 
