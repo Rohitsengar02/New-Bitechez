@@ -15,6 +15,7 @@
     "dist:win": "electron-vite build && electron-builder --win --publish never",
     "postinstall": "node scripts/postinstall.cjs",
     "release:win": "electron-vite build && electron-builder --win --publish always",
+    "test:menu": "rolldown tests/menu.test.ts --file out/tests/menu.test.mjs --format esm --platform node -e node:* && node --test out/tests/menu.test.mjs",
     "test:print": "rolldown tests/print.test.ts --file out/tests/print.test.mjs --format esm --platform node -e node:* && node --test out/tests/print.test.mjs"
   },
   "dependencies": {
