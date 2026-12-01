@@ -15,7 +15,7 @@ type OrderView = {
   payment: 'awaiting_payment' | 'paid' | 'failed'; kitchen: string | null; createdAt: string
 }
 
-export default function Track({ id, token, data, phone, onClose }: { id: string; token: string; data: SiteData; phone: string; onClose: () => void }) {
+export default function Track({ id, token, data, phone, onClose, onAll }: { id: string; token: string; data: SiteData; phone: string; onClose: () => void; onAll?: () => void }) {
   const [o, setO] = useState<OrderView | null>(null)
   const [err, setErr] = useState('')
   const [live, setLive] = useState(false)
@@ -128,6 +128,7 @@ export default function Track({ id, token, data, phone, onClose }: { id: string;
         {err && <p className="bz-muted mt-3 text-center text-sm">{err}</p>}
         {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className="bz-btn bz-btn-o mt-6 w-full"><Phone size={16} /> Call the restaurant</a>}
         <button onClick={onClose} className="bz-btn bz-btn-p mt-3 w-full">Back to the menu</button>
+        {onAll && <button onClick={onAll} className="bz-muted mt-4 flex w-full items-center justify-center gap-1.5 text-sm font-semibold underline-offset-4 hover:underline"><Receipt size={14} /> All my orders</button>}
       </div>
     </motion.div>
   )
