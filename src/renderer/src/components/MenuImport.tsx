@@ -237,7 +237,7 @@ export function MenuImport({ open, onClose }: { open: boolean; onClose: () => vo
             {[
               { icon: <Shapes size={18} />, n: menuFile.categories.length, l: 'Categories', sub: filePlan.newCats.length ? `${filePlan.newCats.length} new` : 'all exist' },
               { icon: <UtensilsCrossed size={18} />, n: menuFile.items.length, l: 'Items', sub: `${filePlan.adds.length} new${filePlan.updates.length ? ` · ${filePlan.updates.length} update` : ''}${filePlan.skipped ? ` · ${filePlan.skipped} skip` : ''}` },
-              { icon: <Images size={18} />, n: menuFile.items.filter((i) => i.image).length, l: 'Photos', sub: filePhotos ? `${filePhotos} to copy` : 'ready' }
+              { icon: <Images size={18} />, n: menuFile.items.filter((i) => i.image).length, l: 'Photos', sub: filePhotos && signedIn && copyPhotos ? `${filePhotos} to copy` : 'ready' }
             ].map((x) => (
               <div key={x.l} className="rounded-2xl p-3 ring-1 ring-ink-100">
                 <div className="text-brand-600">{x.icon}</div>
