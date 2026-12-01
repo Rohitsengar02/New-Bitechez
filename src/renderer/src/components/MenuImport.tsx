@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Upload, FileSpreadsheet, ClipboardPaste, Download, Loader2, ChevronDown, ArrowLeft, Check, AlertTriangle } from 'lucide-react'
+import { Upload, FileSpreadsheet, ClipboardPaste, Download, Loader2, ChevronDown, ArrowLeft, Check, AlertTriangle, Images, Shapes, UtensilsCrossed, PackageCheck } from 'lucide-react'
 import { usePos } from '@/store/pos'
 import { Modal, Button, Badge, Toggle, VegDot, Field, inputCls, Segmented } from '@/components/ui'
-import { ACCEPT, FORMATS, FIELDS, readMenuFile, readPasted, detectColumns, buildDrafts, planImport, templateCsv, type SheetIn, type Mapping, type Draft, type Field as F } from '@/lib/menuImport'
+import { ACCEPT, FORMATS, FIELDS, readAnyMenu, readPasted, parseMenuFile, detectColumns, buildDrafts, planImport, planMenuFile, photosToCopy, templateCsv, type SheetIn, type Mapping, type Draft, type MenuFile, type Field as F } from '@/lib/menuImport'
+import { copyPhotoFromLink } from '@/lib/media'
+import type { MenuItem } from '@/data/seed'
+import { apiBase } from '@/lib/api'
+import { useAccount } from '@/store/account'
 import { inr, cn } from '@/lib/format'
 
 const ALL = '__all__'
@@ -20,7 +24,12 @@ function downloadTemplate() {
 }
 
 export function MenuImport({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { menu, categories, importMenu, toast, requestApproval } = usePos()
+  const { menu, categories, importMenu, updateItem, toast, requestApproval } = usePos()
+  const signedIn = useAccount((s) => !!s.account)
+  const [menuFile, setMenuFile] = useState<MenuFile | null>(null)
+  const [copyPhotos, setCopyPhotos] = useState(true)
+  const [photos, setPhotos] = useState<{ total: number; done: number; failed: number; finished: boolean } | null>(null)
+  const stopRef = useRef<AbortController | null>(null)
   const [mode, setMode] = useState<'file' | 'paste'>('file')
   const [source, setSource] = useState('')
   const [sheets, setSheets] = useState<SheetIn[] | null>(null)
@@ -39,8 +48,12 @@ export function MenuImport({ open, onClose }: { open: boolean; onClose: () => vo
 
   useEffect(() => {
     if (!open) return
-    setSheets(null); setErr(''); setPaste(''); setSource(''); setEditing(null); setShowCols(false); setMode('file')
+    setSheets(null); setMenuFile(null); setPhotos(null); setErr(''); setPaste(''); setSource(''); setEditing(null); setShowCols(false); setMode('file')
   }, [open])
+  const close = () => {
+    stopRef.current?.abort()
+    onClose()
+  }
 
   const load = (list: SheetIn[], name: string) => {
     if (!list.length || !list.some((s) => s.rows.length > 1 || (s.rows.length === 1 && s.rows[0].length > 1)))
@@ -57,12 +70,20 @@ export function MenuImport({ open, onClose }: { open: boolean; onClose: () => vo
   const onFile = async (file?: File | null) => {
     if (!file) return
     setBusy(true); setErr('')
-    try { load(await readMenuFile(file), file.name) } catch (e) { setErr(e instanceof Error ? e.message : 'Could not read this file.') }
+    try {
+      const r = await readAnyMenu(file)
+      if ('menuFile' in r) (setMenuFile(r.menuFile), setSource(file.name))
+      else load(r.sheets, file.name)
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Could not read this file.') }
     setBusy(false)
     if (fileRef.current) fileRef.current.value = ''
   }
   const onPaste = () => {
-    try { load(readPasted(paste), 'Pasted menu') } catch (e) { setErr(e instanceof Error ? e.message : 'Could not read the text.') }
+    try {
+      const f = parseMenuFile(paste)
+      if (f) (setMenuFile(f), setSource('Pasted menu file'))
+      else load(readPasted(paste), 'Pasted menu')
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Could not read the text.') }
   }
 
   const active = useMemo(() => (sheets ? (sheet === ALL ? sheets : sheets.filter((s) => s.name === sheet)) : []), [sheets, sheet])
@@ -91,13 +112,61 @@ export function MenuImport({ open, onClose }: { open: boolean; onClose: () => vo
       return n
     }))
 
+  // A complete BiteChez menu file: everything is read as is, no column matching.
+  const filePlan = useMemo(() => (menuFile ? planMenuFile(menuFile, categories, menu, updateExisting) : null), [menuFile, categories, menu, updateExisting])
+  const ownHosts = useMemo(() => {
+    const h = [typeof location !== 'undefined' ? location.hostname : '']
+    try { if (apiBase()) h.push(new URL(apiBase()).hostname) } catch { /* ignore */ }
+    return h.filter(Boolean)
+  }, [])
+  const filePhotos = filePlan ? photosToCopy(filePlan.adds, filePlan.updates, ownHosts).length : 0
+  const fileTotal = filePlan ? filePlan.adds.length + filePlan.updates.length : 0
+
+  /** Copies photos from their links into this restaurant's storage, four at a time. A photo that can't be copied keeps its link. */
+  const runPhotos = async (list: { id: string; url: string }[]) => {
+    const ctrl = new AbortController()
+    stopRef.current = ctrl
+    let done = 0
+    let failed = 0
+    setPhotos({ total: list.length, done, failed, finished: false })
+    const queue = [...list]
+    const worker = async () => {
+      for (let job = queue.shift(); job && !ctrl.signal.aborted; job = queue.shift()) {
+        try {
+          const url = await copyPhotoFromLink(job.url, ctrl.signal)
+          if (!ctrl.signal.aborted) updateItem(job.id, { image: url })
+        } catch {
+          failed++
+        }
+        done++
+        setPhotos({ total: list.length, done, failed, finished: false })
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()])
+    if (ctrl.signal.aborted) return
+    setPhotos({ total: list.length, done, failed, finished: true })
+    toast({ title: 'Photos saved', body: `${done - failed} of ${list.length} copied to your media library${failed ? `. ${failed} kept as links` : ''}`, tone: failed ? 'info' : 'success' })
+  }
+
+  const finish = async (plan: { newCats: unknown[]; adds: MenuItem[]; updates: { id: string; patch: Partial<MenuItem> }[] }) => {
+    toast({ title: `Menu imported`, body: `${plan.adds.length} added${plan.updates.length ? `, ${plan.updates.length} updated` : ''}${plan.newCats.length ? `, ${plan.newCats.length} new ${plan.newCats.length === 1 ? 'category' : 'categories'}` : ''}`, tone: 'success' })
+    const list = copyPhotos && signedIn ? photosToCopy(plan.adds, plan.updates, ownHosts) : []
+    if (!list.length) return onClose()
+    await runPhotos(list)
+  }
+
   const doImport = async () => {
     if (!total) return
     if (!(await requestApproval('menu.edit', `Import ${total} menu items`))) return
     const plan = planImport(drafts, categories, menu, updateExisting)
     importMenu(plan.newCats, plan.adds, plan.updates)
-    toast({ title: `Menu imported`, body: `${plan.adds.length} added${plan.updates.length ? `, ${plan.updates.length} updated` : ''}${plan.newCats.length ? `, ${plan.newCats.length} new ${plan.newCats.length === 1 ? 'category' : 'categories'}` : ''}`, tone: 'success' })
-    onClose()
+    await finish(plan)
+  }
+  const doImportFile = async () => {
+    if (!filePlan || (!fileTotal && !filePlan.newCats.length)) return
+    if (!(await requestApproval('menu.edit', `Import full menu (${fileTotal} items)`))) return
+    importMenu(filePlan.newCats, filePlan.adds, filePlan.updates)
+    await finish(filePlan)
   }
 
   // One map shared by the selected sheet, or the first sheet when all are shown.
@@ -118,7 +187,17 @@ export function MenuImport({ open, onClose }: { open: boolean; onClose: () => vo
     })
   const found = FIELDS.filter((f) => cur?.map[f.key] !== undefined).map((f) => f.label)
 
-  const footer = sheets ? (
+  const footer = photos ? (
+    <div className="flex items-center justify-end gap-2">
+      {photos.finished ? <Button tone="primary" onClick={onClose}><Check size={16} /> Done</Button> : <Button onClick={close}>Stop and keep links</Button>}
+    </div>
+  ) : menuFile && filePlan ? (
+    <div className="flex items-center gap-2">
+      <Button onClick={() => setMenuFile(null)}><ArrowLeft size={16} /> <span className="hidden sm:inline">Choose another</span></Button>
+      <div className="flex-1" />
+      <Button tone="primary" disabled={!fileTotal && !filePlan.newCats.length} onClick={doImportFile}><Check size={16} /> Import full menu</Button>
+    </div>
+  ) : sheets ? (
     <div className="flex items-center gap-2">
       <Button onClick={() => setSheets(null)}><ArrowLeft size={16} /> <span className="hidden sm:inline">Choose another</span></Button>
       <div className="min-w-0 flex-1 truncate text-right text-xs text-ink-500">
@@ -131,8 +210,70 @@ export function MenuImport({ open, onClose }: { open: boolean; onClose: () => vo
   // Portaled so the dialog centres on the window rather than the animated page; z-45 keeps the manager PIN prompt above it.
   return createPortal(
     <div className="relative z-[45]">
-    <Modal open={open} onClose={onClose} wide title={sheets ? <span className="flex items-center gap-2"><FileSpreadsheet size={18} className="text-brand-600" /><span className="max-w-[16rem] truncate">{source}</span></span> : 'Import menu'} footer={footer}>
-      {!sheets ? (
+    <Modal open={open} onClose={close} wide title={photos ? 'Saving dish photos' : menuFile ? <span className="flex items-center gap-2"><PackageCheck size={18} className="text-brand-600" /><span className="max-w-[16rem] truncate">{source}</span></span> : sheets ? <span className="flex items-center gap-2"><FileSpreadsheet size={18} className="text-brand-600" /><span className="max-w-[16rem] truncate">{source}</span></span> : 'Import menu'} footer={footer}>
+      {photos ? (
+        <div className="space-y-4 py-2">
+          <div className="flex items-center gap-3">
+            <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-600">{photos.finished ? <Check size={22} /> : <Loader2 size={22} className="animate-spin" />}</div>
+            <div className="min-w-0 flex-1">
+              <div className="font-bold text-ink-800">{photos.finished ? 'All done' : `Copying photo ${Math.min(photos.done + 1, photos.total)} of ${photos.total}`}</div>
+              <div className="text-xs text-ink-500">Your menu is already imported. Photos are being copied from their links into your media library so they keep working.</div>
+            </div>
+          </div>
+          <div className="h-2.5 overflow-hidden rounded-full bg-ink-100"><motion.div className="h-full rounded-full bg-brand-500" animate={{ width: `${photos.total ? (photos.done / photos.total) * 100 : 100}%` }} transition={{ ease: 'easeOut', duration: 0.3 }} /></div>
+          <div className="flex flex-wrap gap-1.5">
+            <Badge tone="green">{photos.done - photos.failed} copied</Badge>
+            {photos.failed > 0 && <Badge tone="amber">{photos.failed} kept as links</Badge>}
+          </div>
+          {photos.finished && photos.failed > 0 && <div className="text-xs text-ink-500">Some links could not be downloaded (private, removed or not a photo). Those dishes still show the photo from its link. You can replace them from the item editor.</div>}
+        </div>
+      ) : menuFile && filePlan ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-100">
+            <div className="text-sm font-semibold text-brand-800">Complete BiteChez menu{menuFile.outlet ? ` from ${menuFile.outlet}` : ''}</div>
+            <div className="text-xs text-brand-700/80">Exported {new Date(menuFile.exportedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}. Categories, prices, variations, add-ons, photos, GST and stock come in exactly as they are.</div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { icon: <Shapes size={18} />, n: menuFile.categories.length, l: 'Categories', sub: filePlan.newCats.length ? `${filePlan.newCats.length} new` : 'all exist' },
+              { icon: <UtensilsCrossed size={18} />, n: menuFile.items.length, l: 'Items', sub: `${filePlan.adds.length} new${filePlan.updates.length ? ` · ${filePlan.updates.length} update` : ''}${filePlan.skipped ? ` · ${filePlan.skipped} skip` : ''}` },
+              { icon: <Images size={18} />, n: menuFile.items.filter((i) => i.image).length, l: 'Photos', sub: filePhotos ? `${filePhotos} to copy` : 'ready' }
+            ].map((x) => (
+              <div key={x.l} className="rounded-2xl p-3 ring-1 ring-ink-100">
+                <div className="text-brand-600">{x.icon}</div>
+                <div className="mt-1 text-xl font-extrabold tabular-nums text-ink-900">{x.n}</div>
+                <div className="text-xs font-semibold text-ink-700">{x.l}</div>
+                <div className="truncate text-[11px] text-ink-400">{x.sub}</div>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-1 rounded-2xl p-1 ring-1 ring-ink-100">
+            <label className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-ink-700">
+              <Toggle on={updateExisting} onChange={setUpdateExisting} label="Update existing items" />
+              <span className="min-w-0 flex-1"><span className="block font-semibold text-ink-800">Update dishes already on the menu</span><span className="block text-xs text-ink-500">Matched by name. Off adds only the new dishes.</span></span>
+            </label>
+            {signedIn && (
+              <label className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-ink-700">
+                <Toggle on={copyPhotos} onChange={setCopyPhotos} label="Copy photos" />
+                <span className="min-w-0 flex-1"><span className="block font-semibold text-ink-800">Copy photos into my media library</span><span className="block text-xs text-ink-500">Downloads each photo from its link so it keeps working even if the link goes away.</span></span>
+              </label>
+            )}
+          </div>
+          <div className="max-h-64 divide-y divide-ink-100 overflow-auto rounded-2xl ring-1 ring-ink-100">
+            {menuFile.items.slice(0, 200).map((it, i) => (
+              <div key={i} className="flex items-center gap-3 px-3 py-2">
+                {it.image ? <img src={it.image} alt="" loading="lazy" className="size-9 shrink-0 rounded-xl bg-ink-50 object-cover" /> : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-ink-50 text-lg">{it.emoji || '🍽️'}</div>}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 truncate text-sm font-semibold text-ink-800"><VegDot veg={it.veg !== false} className="shrink-0" />{it.name}</div>
+                  <div className="truncate text-xs text-ink-500">{menuFile.categories.find((c) => c.id === it.category)?.name ?? it.categoryName}{it.variants?.length ? ` · ${it.variants.map((v) => `${v.name} ${inr(v.price)}`).join(' / ')}` : ''}{it.addOns?.length ? ` · ${it.addOns.length} add-on${it.addOns.length > 1 ? 's' : ''}` : ''}</div>
+                </div>
+                <div className="shrink-0 text-sm font-bold tabular-nums">{inr(Number(it.price) || 0)}</div>
+              </div>
+            ))}
+            {menuFile.items.length > 200 && <div className="px-3 py-2 text-center text-xs text-ink-400">and {menuFile.items.length - 200} more</div>}
+          </div>
+        </div>
+      ) : !sheets ? (
         <div className="space-y-4">
           <Segmented id="menu-import-mode" value={mode} onChange={(v) => { setMode(v); setErr('') }} options={[{ value: 'file', label: <span className="flex items-center gap-1.5"><Upload size={14} /> Upload file</span> }, { value: 'paste', label: <span className="flex items-center gap-1.5"><ClipboardPaste size={14} /> Paste text</span> }]} />
           {mode === 'file' ? (
@@ -146,7 +287,7 @@ export function MenuImport({ open, onClose }: { open: boolean; onClose: () => vo
               <div className="grid size-12 place-items-center rounded-2xl bg-brand-50 text-brand-600">{busy ? <Loader2 size={22} className="animate-spin" /> : <Upload size={22} />}</div>
               <div className="font-bold text-ink-800">{busy ? 'Reading your menu…' : 'Drop your menu file here or tap to choose'}</div>
               <div className="flex flex-wrap justify-center gap-1.5">{FORMATS.filter((f) => f !== 'Paste').map((f) => <Badge key={f}>{f}</Badge>)}</div>
-              <div className="max-w-sm text-xs text-ink-400">Exports from Petpooja, Zomato, Swiggy or any other POS work too. Columns are matched automatically.</div>
+              <div className="max-w-sm text-xs text-ink-400">Exports from Petpooja, Zomato, Swiggy or any other POS work too, and a BiteChez menu export imports in one go with its photos.</div>
             </label>
           ) : (
             <div className="space-y-2">
@@ -204,6 +345,11 @@ export function MenuImport({ open, onClose }: { open: boolean; onClose: () => vo
               <Toggle on={updateExisting} onChange={setUpdateExisting} label="Update existing items" /> Update dishes already on the menu
             </label>
           </div>
+          {signedIn && drafts.some((d) => d.include && d.image) && (
+            <label className="flex items-center gap-2 rounded-xl px-1 text-sm text-ink-700">
+              <Toggle on={copyPhotos} onChange={setCopyPhotos} label="Copy photos" /> Copy photos from their links into my media library ({drafts.filter((d) => d.include && d.image).length})
+            </label>
+          )}
 
           <div className="flex flex-wrap gap-1.5">
             <Badge tone="green">{willAdd} new</Badge>

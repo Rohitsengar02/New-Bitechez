@@ -97,3 +97,26 @@ export function mediaSrc(src?: string) {
   if (src.startsWith('/api/')) return apiBase() + src
   return src
 }
+
+/** Copies a photo from a web link (or a photo kept on a device) into this restaurant's storage and returns the new address.
+ *  The BiteChez server downloads the link, because the browser is not allowed to fetch other sites. */
+export async function copyPhotoFromLink(src: string, signal?: AbortSignal): Promise<string> {
+  const a = useAccount.getState().account
+  if (!a) throw new Error('Sign in to copy photos.')
+  let blob: Blob
+  if (src.startsWith('data:')) blob = dataUrlToBlob(src)
+  else {
+    let r: Response
+    try {
+      r = await fetch(`${apiBase()}/api/menu/photo-from-link`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${a.token}` }, body: JSON.stringify({ url: src }), signal })
+    } catch {
+      throw new Error('Could not reach BiteChez servers.')
+    }
+    if (!r.ok) {
+      const d = await r.json().catch(() => null)
+      throw new ApiError(r.status, d?.error ?? 'error', d?.message ?? `Photo could not be copied (${r.status})`)
+    }
+    blob = await r.blob()
+  }
+  return uploadMenuPhoto(blob)
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown, Images, Upload } from 'lucide-react'
+import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown, Images, Upload, Download } from 'lucide-react'
 import { usePos, newId, sortedCategories } from '@/store/pos'
 import { Show } from '@/lib/access'
 import { GST_RATES } from '@/lib/taxRates'
@@ -9,6 +9,7 @@ import type { MenuItem, CategoryId, Category, Station } from '@/data/seed'
 import { Page, StatCard, Badge, Button, Toggle, VegDot, Drawer, Field, inputCls, Segmented, Modal, Empty } from '@/components/ui'
 import { ItemPhoto } from '@/components/ItemPhoto'
 import { MenuImport } from '@/components/MenuImport'
+import { MenuExport } from '@/components/MenuExport'
 import { uploadMenuPhoto } from '@/lib/media'
 import { apiBase } from '@/lib/api'
 import { MediaPicker } from '@/components/MediaLibrary'
@@ -329,6 +330,7 @@ export default function MenuScreen() {
   const [edit, setEdit] = useState<MenuItem | null>(null)
   const [editCat, setEditCat] = useState<Category | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const wide = useMedia('(min-width: 1280px)')
   useEffect(() => {
     if (cat !== 'all' && !categories.some((c) => c.id === cat)) setCat('all')
@@ -356,6 +358,7 @@ export default function MenuScreen() {
           actions={
             <>
               <Show id="menu.import"><Button aria-label="Import menu" onClick={() => setImporting(true)}><Upload size={16} /> <span className="hidden sm:inline">Import</span></Button></Show>
+              {menu.length > 0 && <Show id="menu.import"><Button aria-label="Export full menu" onClick={() => setExporting(true)}><Download size={16} /> <span className="hidden sm:inline">Export</span></Button></Show>}
               <Show id="menu.add"><Button onClick={() => setEditCat('new')}><FolderPlus size={16} /> <span className="hidden sm:inline">Add category</span></Button></Show>
               <Show id="menu.add"><Button tone="primary" onClick={() => (categories.length ? setEdit(blank()) : setEditCat('new'))}><Plus size={16} /> Add item</Button></Show>
             </>
@@ -449,6 +452,7 @@ export default function MenuScreen() {
       )}
       <CategoryModal cat={editCat} onClose={() => setEditCat(null)} />
       <MenuImport open={importing} onClose={() => setImporting(false)} />
+      <MenuExport open={exporting} onClose={() => setExporting(false)} />
     </div>
   )
 }
