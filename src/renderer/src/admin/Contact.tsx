@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { Button, Modal, Field, inputCls, Badge, Toggle, StatCard } from '@/components/ui'
 import { cn } from '@/lib/format'
+import { DownloadResources } from './Resources'
 import { useQuery, aapi, act, can, rel, date, Loading, ErrorBox, PageHead } from './kit'
 
 // Admin › Contact: the contact details every restaurant sees, the tap-only help chat (questions and
@@ -20,7 +21,7 @@ type Msg = { id: string; author: 'user' | 'admin' | 'bot'; name: string; text: s
 type Query = { id: string; restaurant_id: string; restaurant: string; owner_mobile: string | null; user_name: string | null; topic: string; path: string[]; status: 'open' | 'answered' | 'closed'; admin_unread: number; created_at: string; updated_at: string; messages: Msg[] }
 type Data = { contact: ContactInfo; qa: Qa[]; queries: Query[]; counts: Record<string, number> }
 
-type Tab = 'queries' | 'qa' | 'info'
+type Tab = 'queries' | 'qa' | 'info' | 'downloads'
 const QUICK = ['Thanks for reaching out. We are looking into this now.', 'This is fixed now. Please check and let us know.', 'We will call you in the next few minutes.', 'Please update the app to the latest version from the Downloads links, then try again.']
 const statusTone = { open: 'amber', answered: 'green', closed: 'gray' } as const
 
@@ -40,7 +41,7 @@ export default function ContactPage() {
         <StatCard index={3} label="Help topics" value={data.qa.filter((n) => n.active).length} icon={<Bot size={20} />} tone="violet" />
       </div>
       <div className="no-scrollbar mb-3 flex gap-1 overflow-x-auto rounded-xl bg-white p-1 ring-1 ring-ink-100">
-        {([['queries', 'Queries', open], ['qa', 'Questions & answers'], ['info', 'Contact details']] as [Tab, string, number?][]).map(([k, label, n]) => (
+        {([['queries', 'Queries', open], ['qa', 'Questions & answers'], ['info', 'Contact details'], ['downloads', 'Download resources']] as [Tab, string, number?][]).map(([k, label, n]) => (
           <button key={k} onClick={() => setTab(k)} className={cn('relative flex-1 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition', tab === k ? 'text-brand-700' : 'text-ink-500 hover:text-ink-800')}>
             {tab === k && <motion.span layoutId="contact-tab" className="absolute inset-0 rounded-lg bg-brand-50" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
             <span className="relative">{label}{n ? <span className="ml-1.5 rounded-full bg-saffron-500 px-1.5 text-[11px] text-white">{n}</span> : null}</span>
@@ -50,6 +51,7 @@ export default function ContactPage() {
       {tab === 'queries' && <Queries rows={data.queries} reload={reload} />}
       {tab === 'qa' && <QaEditor rows={data.qa} reload={reload} />}
       {tab === 'info' && <InfoEditor value={data.contact} reload={reload} />}
+      {tab === 'downloads' && <DownloadResources />}
     </>
   )
 }

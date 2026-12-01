@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Star, Clock4, UserCog, CalendarCheck, Wallet, FileBarChart, Boxes, Truck, ClipboardEdit, ChefHat, BarChart3, Receipt, Percent, Users, Megaphone,
-  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, Globe, Gamepad2, PackageOpen, Bike, ArrowRight, Images, Keyboard, Headset, type LucideIcon
+  MessageCircle, Gift, Settings, Plug, Database, Upload, Download, Printer, UtensilsCrossed, ShieldCheck, Sparkles, Store, Building2, Crown, Armchair, Globe, Gamepad2, PackageOpen, Bike, ArrowRight, Images, Keyboard, Headset, FolderDown, type LucideIcon
 } from 'lucide-react'
 import { usePos, type ScreenId } from '@/store/pos'
 import { Page, Badge, Button, Modal, inputCls } from '@/components/ui'
@@ -91,6 +91,7 @@ const groups: { name: string; color: string; tools: Tool[] }[] = [
       { id: 'sec', name: 'Security & audit log', desc: 'Who changed what', icon: ShieldCheck, screen: 'audit' },
       { id: 'ai', name: 'AI insights', desc: 'Forecasts and anomalies', icon: Sparkles, isNew: true, screen: 'ai' },
       { id: 'keyboard', name: 'Keyboard', desc: 'On-screen keyboard, layout, theme', icon: Keyboard, isNew: true, screen: 'keyboard' },
+      { id: 'downloads', name: 'Download resources', desc: 'Desktop app, Android app and user guide', icon: FolderDown, isNew: true, screen: 'downloads' },
       { id: 'contact', name: 'Contact & help', desc: 'Help chat, queries, app downloads', icon: Headset, isNew: true, screen: 'contact' },
       { id: 'pref', name: 'Preferences', desc: 'Theme, language, sounds', icon: Settings, screen: 'settings', tab: 'prefs' }
     ]

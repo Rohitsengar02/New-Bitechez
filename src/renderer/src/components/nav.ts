@@ -28,6 +28,7 @@ import {
   Images,
   Keyboard,
   Headset,
+  FolderDown,
   type LucideIcon
 } from 'lucide-react'
 import type { ScreenId } from '@/store/pos'
@@ -70,6 +71,7 @@ export const nav: NavItem[] = [
   { id: 'outlets', label: 'Outlets', short: 'Outlets', icon: Building2, desc: 'Add outlets, see each one today, switch in one click', hidden: true },
   { id: 'payments', label: 'Online payments', short: 'Payments', icon: Globe, desc: 'Connect Cashfree or Razorpay to take bills online', hidden: true },
   { id: 'contact', label: 'Contact & help', short: 'Help', icon: Headset, desc: 'Help chat, your queries, BiteChez contact and app downloads', hidden: true },
+  { id: 'downloads', label: 'Download resources', short: 'Downloads', icon: FolderDown, desc: 'Desktop app, Android app, user guide and other files from BiteChez', hidden: true },
   { id: 'keyboard', label: 'Keyboard', short: 'Keyboard', icon: Keyboard, desc: 'On-screen keyboard: on or off, layout, theme, shortcuts', hidden: true },
   { id: 'ai', label: 'AI Insights', short: 'AI', icon: Sparkles, desc: 'Menu engineering, forecasts, anomalies', hidden: true }
 ]

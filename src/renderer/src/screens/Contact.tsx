@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  Headset, Phone, Mail, Globe, MapPin, Clock, MessageCircle, Link2, Monitor, Smartphone, Download, Bot, Send, RotateCcw, ArrowLeft, RefreshCw, Inbox, CheckCircle2, Loader2,
+  Headset, Phone, Mail, Globe, MapPin, Clock, MessageCircle, Link2, Download, Bot, Send, RotateCcw, ArrowLeft, RefreshCw, Inbox, CheckCircle2, Loader2,
   ThumbsUp, CircleHelp, ChevronRight, WifiOff
 } from 'lucide-react'
 import { Page, Badge, Button } from '@/components/ui'
@@ -10,6 +10,7 @@ import { usePos } from '@/store/pos'
 import { api } from '@/lib/api'
 import { desktop } from '@/lib/platform'
 import { cn } from '@/lib/format'
+import { kinds, normDownloads, resourceList, type Downloads as Dls } from '@/lib/resources'
 
 // More tools › Contact & help. The BiteChez contact details and the latest app downloads (both set in Admin),
 // and a help chat with no typing: the owner taps options written by the BiteChez team, reads the answers,
@@ -20,10 +21,9 @@ type Contact = {
   title: string; subtitle: string; phone: string; whatsapp: string; email: string; website: string
   address: string; hours: string; mapUrl: string; instagram: string; facebook: string; youtube: string; note: string
 }
-type Dl = { url: string; version: string; note: string }
 type Msg = { id: string; author: 'user' | 'admin' | 'bot'; name: string; text: string; created_at: string }
 type Query = { id: string; topic: string; path: string[]; status: 'open' | 'answered' | 'closed'; user_unread: number; created_at: string; updated_at: string; messages: Msg[] }
-type Data = { contact: Contact; downloads: { desktop: Dl; android: Dl }; qa: Qa[]; queries: Query[] }
+type Data = { contact: Contact; downloads: Partial<Dls>; qa: Qa[]; queries: Query[] }
 
 type Line = { id: number; from: 'bot' | 'me'; text: string }
 type Opt = { key: string; label: string; icon?: string; tone?: 'brand' | 'soft' | 'ghost'; run: () => void }
@@ -342,30 +342,34 @@ function ContactCard({ c }: { c: Contact }) {
   )
 }
 
-function Downloads({ d }: { d: { desktop: Dl; android: Dl } }) {
+function Downloads({ d }: { d: Partial<Dls> }) {
+  const go = usePos((s) => s.go)
   const [mine, setMine] = useState('')
   useEffect(() => {
     desktop?.info().then((i) => setMine(i.version)).catch(() => {})
   }, [])
-  const apps = [
-    { key: 'desktop', name: 'Windows desktop app', icon: Monitor, ...d.desktop },
-    { key: 'android', name: 'Android app', icon: Smartphone, ...d.android }
-  ].filter((x) => x.url)
+  const all = resourceList(normDownloads(d))
+  const apps = all.slice(0, 4)
   if (!apps.length) return null
   return (
     <div className="card p-4">
-      <div className="mb-2 flex items-center gap-2 text-sm font-bold"><Download size={16} className="text-brand-600" /> Downloads</div>
+      <div className="mb-2 flex items-center gap-2 text-sm font-bold"><Download size={16} className="text-brand-600" /> Downloads
+        <button onClick={() => go('downloads')} className="ml-auto text-xs font-semibold text-brand-700 hover:underline">{all.length > apps.length ? `All ${all.length}` : 'Open page'}</button>
+      </div>
       <div className="grid gap-2">
-        {apps.map((x) => (
-          <a key={x.key} href={x.url} target="_blank" rel="noreferrer" className="group flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-ink-100 transition hover:bg-brand-50/50 hover:ring-brand-200">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700"><x.icon size={19} /></span>
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5 text-sm font-bold">{x.name}{x.version && <Badge tone="green">v{x.version}</Badge>}</span>
-              <span className="block truncate text-xs text-ink-500">{x.note || (x.key === 'desktop' && mine ? `You have v${mine}` : 'Tap to download the latest version')}</span>
-            </span>
-            <Download size={17} className="text-ink-400 transition group-hover:translate-y-0.5 group-hover:text-brand-600" />
-          </a>
-        ))}
+        {apps.map((x) => {
+          const K = kinds[x.kind].icon
+          return (
+            <a key={x.id} href={x.url} target="_blank" rel="noreferrer" className="group flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-ink-100 transition hover:bg-brand-50/50 hover:ring-brand-200">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700"><K size={19} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 text-sm font-bold">{x.title}{x.version && x.id !== 'docs' && <Badge tone="green">v{x.version.replace(/^v/i, '')}</Badge>}</span>
+                <span className="block truncate text-xs text-ink-500">{x.note || (x.id === 'desktop' && mine ? `You have v${mine}` : 'Tap to download the latest version')}</span>
+              </span>
+              <Download size={17} className="text-ink-400 transition group-hover:translate-y-0.5 group-hover:text-brand-600" />
+            </a>
+          )
+        })}
       </div>
     </div>
   )

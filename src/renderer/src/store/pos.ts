@@ -58,6 +58,7 @@ export type ScreenId =
   | 'media'
   | 'keyboard'
   | 'contact'
+  | 'downloads'
   | 'website'
 
 export type Channel = 'Dine In' | 'Takeaway' | 'Delivery' | 'Swiggy' | 'Zomato' | 'QR'
