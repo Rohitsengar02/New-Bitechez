@@ -98,7 +98,7 @@ export default async function waRoutes(app: FastifyInstance) {
       if (status) await setWaStatus(row.owner_key, status, (e.data?.phone as string) ?? null, (e.data?.pushName as string) ?? null)
       if (status === 'ready' || e.event === 'session.authenticated') void refreshWa(row.owner_key)
     }
-    if (e.event === 'message.received' && row.owner_key !== PLATFORM && e.sessionId)
+    if (e.event === 'message.received' && row.owner_key !== PLATFORM && row.owner_key !== 'field' && e.sessionId)
       void handleInbound(row.owner_key, e.sessionId, e.data as Parameters<typeof handleInbound>[2]).catch((err) => req.log.warn(err))
     if (e.event === 'message.failed' && e.data?.messageId) await q("UPDATE wa_messages SET status = 'failed', error = $2 WHERE openwa_msg_id = $1", [e.data.messageId, String(e.data.error ?? 'Failed')])
     return { ok: true }

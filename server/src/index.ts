@@ -30,6 +30,8 @@ import fileRoutes from './routes/files.js'
 import releaseRoutes from './routes/releases.js'
 import subsRoutes, { subscriptionJobs } from './routes/subs.js'
 import supportRoutes from './routes/support.js'
+import fieldRoutes from './routes/field.js'
+import { seedFieldAdmin, startFieldJobs, stopFieldJobs } from './lib/field.js'
 import siteRoutes, { startSiteJobs, stopSiteJobs } from './routes/sites.js'
 import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, siteCsp, inlineScriptHashes, isAppHost, sitePage, sitePages } from './lib/sites.js'
 import { initR2, setCors } from './lib/r2.js'
@@ -101,6 +103,7 @@ export async function buildApp() {
   await app.register(subsRoutes)
   await app.register(supportRoutes)
   await app.register(siteRoutes)
+  await app.register(fieldRoutes)
 
   // The built web app (landing page, POS, guest QR, admin) on the same domain.
   const web = config.webDir ? resolve(config.webDir) : ''
@@ -206,6 +209,7 @@ async function housekeeping() {
 async function main() {
   await migrate()
   await seedAdmin()
+  await seedFieldAdmin().catch((e) => console.error('[field] admin seed', e.message))
   const r2 = await initR2().catch((e) => { console.error('[r2]', e.message); return null })
   if (r2) void setCors(r2, ['*']).catch((e) => console.warn('[r2] CORS not set:', e.message))
   // If Cloudflare could not be reached at boot, keep trying so uploads come back without a restart.
@@ -216,6 +220,7 @@ async function main() {
   startWaWorker()
   startFlowJobs()
   startSiteJobs()
+  startFieldJobs()
   void housekeeping().catch(() => {})
   const hk = setInterval(() => void housekeeping().catch((e) => console.error('[hk]', e.message)), 3600_000)
 
@@ -225,6 +230,7 @@ async function main() {
     stopWaWorker()
     stopFlowJobs()
     stopSiteJobs()
+    stopFieldJobs()
     await stopLive()
     await app.close().catch(() => {})
     await pool.end().catch(() => {})

@@ -5,11 +5,11 @@ import { config } from '../config.js'
 import { newToken, sha256 } from './security.js'
 import { unauthorized, forbidden } from './http.js'
 
-export type Session = { id: string; kind: 'user' | 'admin'; subjectId: string; expiresAt: number }
+export type Session = { id: string; kind: 'user' | 'admin' | 'field'; subjectId: string; expiresAt: number }
 export type UserCtx = { id: string; name: string; email: string; mobile: string; role: 'owner' | 'manager'; restaurantId: string; status: string }
 export type AdminCtx = { id: string; name: string; email: string; role: 'owner' | 'manager' | 'support' | 'viewer'; status: string }
 
-export async function createSession(kind: 'user' | 'admin', subjectId: string, req: FastifyRequest) {
+export async function createSession(kind: 'user' | 'admin' | 'field', subjectId: string, req: FastifyRequest) {
   const token = newToken()
   const id = sha256(token)
   const ms = kind === 'admin' ? config.adminSessionHours * 3600_000 : config.sessionDays * 86400_000
@@ -18,7 +18,7 @@ export async function createSession(kind: 'user' | 'admin', subjectId: string, r
   return { token, expiresAt: expiresAt.getTime() }
 }
 
-async function loadSession(token: string): Promise<Session | null> {
+export async function loadSession(token: string): Promise<Session | null> {
   const id = sha256(token)
   try {
     const hit = await redis.get(keys.session(id))
@@ -30,7 +30,7 @@ async function loadSession(token: string): Promise<Session | null> {
   } catch {
     /* fall through to the database */
   }
-  const row = await one<{ id: string; kind: 'user' | 'admin'; subject_id: string; expires_at: Date }>('SELECT id, kind, subject_id, expires_at FROM sessions WHERE id = $1', [id])
+  const row = await one<{ id: string; kind: Session['kind']; subject_id: string; expires_at: Date }>('SELECT id, kind, subject_id, expires_at FROM sessions WHERE id = $1', [id])
   const s = row && row.expires_at.getTime() > Date.now() ? { id: row.id, kind: row.kind, subjectId: row.subject_id, expiresAt: row.expires_at.getTime() } : null
   try {
     await redis.set(keys.session(id), s ? JSON.stringify(s) : 'none', 'EX', 300)

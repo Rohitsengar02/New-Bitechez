@@ -42,6 +42,9 @@ services:
       APP_SECRET: ${APP_SECRET:?Set APP_SECRET in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # BiteChez Field app: this login becomes a Field admin on start (set once in .env, see DEPLOY.md).
+      FIELD_ADMIN_EMAIL: ${FIELD_ADMIN_EMAIL:-}
+      FIELD_ADMIN_PASSWORD: ${FIELD_ADMIN_PASSWORD:-}
       OPENWA_URL: http://openwa:2785
       OPENWA_API_KEY: ${OPENWA_API_KEY:?Set OPENWA_API_KEY in .env}
       OPENWA_WEBHOOK_SECRET: ${OPENWA_WEBHOOK_SECRET:?Set OPENWA_WEBHOOK_SECRET in .env}
