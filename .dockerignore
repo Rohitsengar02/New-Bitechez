@@ -9,3 +9,6 @@ release
 *.env
 backups
 server/dump.rdb
+field/node_modules
+field/dist
+field/android

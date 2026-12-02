@@ -1,0 +1,76 @@
+name: Field APK
+
+# Builds the BiteChez Field Android app (field/, the sales team's visit app) and attaches the APK to the
+# GitHub Release field-v<field/package.json version>. Runs when field/ changes (pull requests and main),
+# or from the Actions tab. Releases don't count toward the Actions artifact storage quota, which is full.
+
+on:
+  push:
+    branches: [main]
+    paths: ['field/**', '.github/workflows/field-apk.yml']
+  pull_request:
+    paths: ['field/**', '.github/workflows/field-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: field-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: field
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: field/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the app
+        run: npm run build
+        env:
+          VITE_API_URL: ${{ vars.BITECHEZ_API_URL || 'https://bitechez.com' }}
+
+      - name: Copy into the Android project
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: field/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Attach to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="$(node -p "require('./package.json').version")"
+          TAG="field-v$V"
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/BiteChez-Field-$V.apk"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "${{ github.event.pull_request.head.sha || github.sha }}" --title "BiteChez Field $V" --prerelease \
+              --notes "BiteChez Field $V: the sales team's Android app (restaurant visits, live location, WhatsApp intros). Install the APK on Android 8 or newer."
+          fi
+          gh release upload "$TAG" dist-apk/*.apk --clobber --repo "$GITHUB_REPOSITORY"
+          echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/BiteChez-Field-$V.apk" >> "$GITHUB_STEP_SUMMARY"
