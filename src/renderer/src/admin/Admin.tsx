@@ -1,14 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import {
   LayoutDashboard, Store, Building2, Layers, CreditCard, MessageCircle, Users, ScrollText, Settings as Cog, LogOut, MoreHorizontal, Loader2, ShieldCheck, X,
-  TrendingUp, KeyRound, Package, FolderTree, Truck, HeartHandshake, Rocket, Wrench, ShieldAlert, Repeat, Share2, HardDrive, Headset, Globe
+  TrendingUp, KeyRound, Package, FolderTree, Truck, HeartHandshake, Rocket, Wrench, ShieldAlert, Repeat, Share2, HardDrive, Headset, Globe, MapPinned
 } from 'lucide-react'
 import { Logo } from '@/components/Shell'
 import { Button, Field, inputCls, softSpring, spring } from '@/components/ui'
 import { cn } from '@/lib/format'
 import { api, ApiError } from '@/lib/api'
-import { useAdmin, aapi, Notice, adminGo } from './kit'
+import { useAdmin, aapi, Notice, adminGo, Loading } from './kit'
 import Overview from './Overview'
 import { RestaurantList, RestaurantDetail } from './Restaurants'
 import { Outlets, UsersPage, Audit } from './Lists'
@@ -22,12 +22,15 @@ import { StoreProducts, StoreCategories, StoreOrders } from './Store'
 import { RevenuePage, EngagementPage, PaymentAccountPage } from './Insights'
 import { UpdatesPage, MaintenancePage, SecurityPage, SubscriptionsPage, ReferralsPage, StoragePage } from './Control'
 
+// The Field sales page brings the map library, so it loads only when opened.
+const FieldPage = lazy(() => import('./Field'))
+
 // BiteChez admin panel at #/admin/<page>/<id>. Sidebar on desktop, bottom bar plus a "More" sheet on phones.
 
 type PageKey =
   | 'overview' | 'revenue' | 'restaurants' | 'outlets' | 'users' | 'plans' | 'payments' | 'gateway'
   | 'store' | 'store-categories' | 'store-orders' | 'engagement' | 'whatsapp' | 'audit' | 'settings'
-  | 'subscriptions' | 'updates' | 'maintenance' | 'security' | 'referrals' | 'storage' | 'contact' | 'websites'
+  | 'subscriptions' | 'updates' | 'maintenance' | 'security' | 'referrals' | 'storage' | 'contact' | 'websites' | 'field'
 type NavItem = { key: PageKey; label: string; icon: typeof Store; mobile?: boolean }
 const SECTIONS: { title: string; items: NavItem[] }[] = [
   { title: 'Dashboard', items: [
@@ -51,6 +54,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     { key: 'store-orders', label: 'Supply orders', icon: Truck }
   ] },
   { title: 'Growth', items: [
+    { key: 'field', label: 'Field sales', icon: MapPinned },
     { key: 'websites', label: 'Websites', icon: Globe },
     { key: 'engagement', label: 'Guests & apps', icon: HeartHandshake },
     { key: 'referrals', label: 'Referrals', icon: Share2 },
@@ -127,6 +131,7 @@ function Shell() {
   else if (page === 'storage') body = <StoragePage />
   else if (page === 'contact') body = <ContactPage />
   else if (page === 'websites') body = <Websites />
+  else if (page === 'field') body = <Suspense fallback={<Loading />}><FieldPage /></Suspense>
   else body = <SettingsPage />
 
   return (

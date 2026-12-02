@@ -81,6 +81,22 @@ Every restaurant gets a free website at `<name>.yourdomain` and can connect its 
 3. **Custom domains.** Nothing to do. The owner types the domain, adds the one DNS record shown to them, and BiteChez checks it every few minutes and switches it on with HTTPS. You can see and block any domain in Admin > Websites. Admin > Websites also lets you choose which plans may connect a custom domain.
 4. **Payments.** Website orders are paid online only, through the restaurant's own Cashfree or Razorpay set up in More tools > Online payments. With Cashfree, the owner must add their website domain to the whitelist in the Cashfree dashboard (Developers > Whitelisting). Refunds for orders the restaurant rejects are made from the gateway dashboard.
 
+## Step 7. BiteChez Field (sales team app)
+
+The Field app (`field/`) is a separate Android app for the sales team. It uses this same server and database.
+
+1. Add the Field admin login to `~/bitechez/.env` (keep the single quotes; never put it in the repository):
+
+   ```
+   FIELD_ADMIN_EMAIL=you@example.com
+   FIELD_ADMIN_PASSWORD='your-password'
+   ```
+
+   Then run the update command below. On start the server creates that Field admin once. Your admin panel email and password also work in the Field app as admin.
+2. Install the APK from the GitHub Release `field-v<version>` (built by the "Field APK" workflow).
+3. Admin panel › Growth › **Field sales** › WhatsApp & Sheet: link the sales WhatsApp number with the QR code, edit the intro text, and connect the Google Sheet (service account key + sheet shared as Editor with the service account email).
+4. Team members create an account in the app; approve them in the app's Team tab or in the admin panel.
+
 ## Updating to a new version
 
 ```bash
