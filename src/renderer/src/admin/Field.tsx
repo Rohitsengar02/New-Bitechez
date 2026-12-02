@@ -66,7 +66,8 @@ function FieldMap({ pins = [], people = [], trail, onPin, onPerson, fitKey, clas
   cb.current = { onPin, onPerson }
   useEffect(() => {
     const m = L.map(el.current!, { zoomControl: true }).setView([22.5, 79], 5)
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(m)
+    // CARTO's free OpenStreetMap basemap: the OSM servers refuse map apps (and pages that send no referrer).
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>' }).addTo(m)
     layer.current = L.layerGroup().addTo(m)
     map.current = m
     const ro = new ResizeObserver(() => m.invalidateSize())
