@@ -3,11 +3,11 @@ import L from 'leaflet'
 import { STATUS, type MapVisit, type TeamPin } from '../lib/api'
 import { cn, initials, ago } from './ui'
 
-// Free map: Leaflet with OpenStreetMap data (CARTO tiles). No API key, no billing. Pinch to zoom.
+// Free map: Leaflet with Google Maps tiles (no key). No API key, no billing. Pinch to zoom.
 
-// CARTO's free OpenStreetMap basemap. The OSM servers themselves refuse mobile apps (tile usage policy).
-const TILE = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+// Google Maps tiles: no API key. 'm' is the road map, 'y' is satellite with labels.
+const TILE = (lyrs: string) => `https://mt{s}.google.com/vt/lyrs=${lyrs}&hl=en&gl=IN&x={x}&y={y}&z={z}`
+const ATTR = 'Map data &copy; Google'
 const INDIA: L.LatLngTuple = [22.5, 79]
 
 const esc = (s: string | null | undefined) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -44,7 +44,8 @@ export default function MapView({ visits = [], team = [], me, trail, onVisit, on
   useEffect(() => {
     if (!el.current) return
     const m = L.map(el.current, { zoomControl: false, attributionControl: true }).setView(INDIA, 5)
-    L.tileLayer(TILE, { maxZoom: 20, subdomains: 'abcd', attribution: ATTR }).addTo(m)
+    const road = L.tileLayer(TILE('m'), { maxZoom: 21, subdomains: '0123', attribution: ATTR }).addTo(m)
+    L.control.layers({ Map: road, Satellite: L.tileLayer(TILE('y'), { maxZoom: 21, subdomains: '0123', attribution: ATTR }) }, undefined, { position: 'bottomright' }).addTo(m)
     layer.current = L.layerGroup().addTo(m)
     meLayer.current = L.layerGroup().addTo(m)
     map.current = m

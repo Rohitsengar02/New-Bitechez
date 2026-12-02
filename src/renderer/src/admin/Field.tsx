@@ -66,8 +66,10 @@ function FieldMap({ pins = [], people = [], trail, onPin, onPerson, fitKey, clas
   cb.current = { onPin, onPerson }
   useEffect(() => {
     const m = L.map(el.current!, { zoomControl: true }).setView([22.5, 79], 5)
-    // CARTO's free OpenStreetMap basemap: the OSM servers refuse map apps (and pages that send no referrer).
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>' }).addTo(m)
+    // Google Maps tiles (no API key), with a Satellite switch.
+    const g = (lyrs: string) => L.tileLayer(`https://mt{s}.google.com/vt/lyrs=${lyrs}&hl=en&gl=IN&x={x}&y={y}&z={z}`, { maxZoom: 21, subdomains: '0123', attribution: 'Map data &copy; Google' })
+    const road = g('m').addTo(m)
+    L.control.layers({ Map: road, Satellite: g('y') }, undefined, { position: 'topright' }).addTo(m)
     layer.current = L.layerGroup().addTo(m)
     map.current = m
     const ro = new ResizeObserver(() => m.invalidateSize())
