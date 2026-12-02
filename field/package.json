@@ -1,7 +1,7 @@
 {
   "name": "bitechez-field",
   "productName": "BiteChez Field",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "BiteChez Field: the sales team's Android app for restaurant visits, live location and leads",
   "private": true,
   "type": "module",
