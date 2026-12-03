@@ -161,6 +161,19 @@ test('KOT for the Beverage station', () => {
   assert.match(docLines(d).join('\n'), /BEVERAGE/)
 })
 
+test('KOT for items added to a takeaway order shows the KOT number, added-items mark and customer', () => {
+  const d = kotDoc({ no: 58, station: 'Main', label: 'Takeaway #1050', channel: 'Takeaway', at: Date.now(), items: [{ name: 'Butter Naan', qty: 2 }], customer: 'Rahul', phone: '9876543210', addOn: true }, defaultTemplate, 32)
+  const text = docLines(d).join('\n')
+  assert.match(text, /KOT #58/)
+  assert.match(text, /ADDED ITEMS/)
+  assert.match(text, /Rahul - 9876543210/)
+})
+
+test('bill shows the customer name and mobile number', () => {
+  const text = docLines(billDoc({ ...bill, label: 'Takeaway #1050', customer: 'Rahul', phone: '9876543210' }, outlet, defaultTemplate, 48, false)).join('\n')
+  assert.match(text, /Customer\s+Rahul 9876543210/)
+})
+
 // ---------- department printing ----------
 import { kotSlips } from '../src/renderer/src/lib/kotRouting'
 

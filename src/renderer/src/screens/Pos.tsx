@@ -3,11 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Heart, Plus, Minus, UtensilsCrossed, ShoppingBag, Bike, Armchair, Users, ChevronDown, StickyNote, BadgePercent, Split, PauseCircle,
-  ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star, Globe, Loader2, AlertCircle, UserRound
+  ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star, Globe, Loader2, AlertCircle, UserRound, PlusCircle
 } from 'lucide-react'
 import { usePos, totals, type Channel, type PayMode, type Order } from '@/store/pos'
 import type { MenuItem, CategoryId } from '@/data/seed'
-import { sortedCategories, floorNames } from '@/store/pos'
+import { sortedCategories, floorNames, openOrderOf, orderLabel } from '@/store/pos'
 import { ItemPhoto } from '@/components/ItemPhoto'
 import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, Field, spring, softSpring, inputCls } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
@@ -351,8 +351,9 @@ export function Receipt80({ order }: { order: Order }) {
         {outlet.gstin && <div>GSTIN {outlet.gstin}</div>}
       </div>
       <div className="my-2 border-t border-dashed border-ink-300" />
-      <div className="flex justify-between"><span>Bill {order.billNo}</span><span>{order.tableId ? `Table ${order.tableId}` : order.channel}</span></div>
+      <div className="flex justify-between"><span>Bill {order.billNo}</span><span>{order.tableId ? `Table ${order.tableId}` : `${order.channel} #${order.no}`}</span></div>
       <div>{new Date(order.paidAt ?? Date.now()).toLocaleString('en-IN')}</div>
+      {(order.customer || order.phone) && <div className="flex justify-between gap-2"><span>Customer</span><span className="truncate">{[order.customer, order.phone].filter(Boolean).join(' ')}</span></div>}
       <div className="my-2 border-t border-dashed border-ink-300" />
       {order.lines.map((l) => (
         <div key={l.key} className="flex justify-between gap-2">
@@ -382,7 +383,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
   const [showSent, setShowSent] = useState(false)
   const [splitN, setSplitN] = useState(2)
   const [cust, setCust] = useState(false)
-  const existing = draft.tableId ? orders.find((o) => o.status === 'open' && o.tableId === draft.tableId) : undefined
+  const existing = openOrderOf(draft, orders)
   const allLines = [...(existing?.lines ?? []), ...draft.lines]
   const t = totals(allLines, draft.discountPct)
   const nothing = !draft.lines.length && !existing
@@ -393,7 +394,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
     usePos.getState().print({
       kind: 'bill',
       orderId: existing?.id ?? 'draft',
-      order: { id: existing?.id ?? 'draft', no: existing?.no ?? 0, channel: draft.channel, tableId: draft.tableId, guests: draft.guests, lines: allLines, status: 'open', discountPct: draft.discountPct, createdAt: Date.now(), staff: '' }
+      order: { id: existing?.id ?? 'draft', no: existing?.no ?? 0, channel: existing?.channel ?? draft.channel, tableId: draft.tableId, guests: draft.guests, lines: allLines, status: 'open', discountPct: draft.discountPct, createdAt: Date.now(), staff: existing?.staff ?? '', customer: draft.customer ?? existing?.customer, phone: draft.phone ?? existing?.phone, buyer: draft.buyer ?? existing?.buyer }
     })
   const applyOffer = async (p: number) => {
     setOffer(false)
@@ -419,8 +420,8 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
       <div className="flex items-center gap-3 border-b border-ink-100 p-4">
         <span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-600"><Receipt size={19} /></span>
         <div className="min-w-0 flex-1">
-          <div className="font-bold">Current order</div>
-          <div className="truncate text-xs text-ink-400">{draft.channel}{draft.tableId && ` · Table ${draft.tableId}`} · {draft.guests} guests{(draft.customer || existing?.customer) && <span className="font-semibold text-brand-600"> · {draft.customer ?? existing?.customer}</span>}</div>
+          <div className="font-bold">{existing && !existing.tableId ? `Adding to ${orderLabel(existing)}` : 'Current order'}</div>
+          <div className="truncate text-xs text-ink-400">{draft.channel}{draft.tableId && ` · Table ${draft.tableId}`}{!existing || existing.tableId ? ` · ${draft.guests} guests` : ' · new items go on a fresh KOT'}{(draft.customer || existing?.customer) && <span className="font-semibold text-brand-600"> · {draft.customer ?? existing?.customer}</span>}</div>
         </div>
         {!nothing && canClear && (
           <button onClick={clearDraft} className="grid size-9 place-items-center rounded-xl text-ink-400 hover:bg-rose-50 hover:text-rose-500" title="Clear cart"><Trash2 size={17} /></button>
@@ -661,6 +662,7 @@ function NoteEditor({ initial, onSave }: { initial: string; onSave: (v: string) 
 
 export default function Pos() {
   const { menu, favourites, toggleFav, addItem, draft, setDraft, held, resumeHeld, reorderLast, screen } = usePos()
+  const addingTo = usePos((s) => (s.draft.orderId ? openOrderOf(s.draft, s.orders) : undefined))
   const rawCats = usePos((s) => s.categories)
   const categories = useMemo(() => sortedCategories(rawCats), [rawCats])
   const [cat, setCat] = useState<Cat>('all')
@@ -669,6 +671,10 @@ export default function Pos() {
   const [tablePick, setTablePick] = useState(false)
   const [heldOpen, setHeldOpen] = useState(false)
   const [mobileCart, setMobileCart] = useState(false)
+  // Opening an order from Orders to add items starts on the menu, not on a cart left open earlier.
+  useEffect(() => {
+    if (draft.orderId) setMobileCart(false)
+  }, [draft.orderId])
   // Phone and tablet: the whole page scrolls as one, and the app's top header scrolls away with it.
   const setHeaderShift = (y: number) => document.documentElement.style.setProperty('--hdr-shift', `${window.innerWidth < 1024 ? Math.min(Math.max(0, y), 64) : 0}px`)
   useEffect(() => () => setHeaderShift(0), [])
@@ -741,20 +747,27 @@ export default function Pos() {
               id="pos-channel"
               className="flex w-full sm:inline-flex sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none [&>button>span]:justify-center"
               value={(['Dine In', 'Takeaway', 'Delivery'].includes(draft.channel) ? draft.channel : 'Dine In') as 'Dine In' | 'Takeaway' | 'Delivery'}
-              onChange={(c: Channel) => setDraft({ channel: c, tableId: c === 'Dine In' ? draft.tableId : undefined })}
+              onChange={(c: Channel) => setDraft({ channel: c, tableId: c === 'Dine In' ? draft.tableId : undefined, orderId: undefined })}
               options={(['Dine In', 'Takeaway', 'Delivery'] as const).map((c) => {
                 const I = channelIcon[c]
                 return { value: c, label: <><I size={14} /><span className="hidden sm:inline">{c}</span><span className="sm:hidden">{c.split(' ')[0]}</span></> }
               })}
             />
             <AnimatePresence>
-              {draft.channel === 'Dine In' && (
+              {addingTo && (
+                <motion.div key="adding" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={softSpring} className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl bg-brand-500 pr-1 pl-3 text-[13px] font-bold text-white shadow-(--shadow-glow) sm:flex-none" data-testid="adding-to">
+                  <PlusCircle size={15} className="shrink-0" />
+                  <span className="truncate whitespace-nowrap">Adding to {orderLabel(addingTo)}{addingTo.customer && <span className="font-semibold opacity-85"> · {addingTo.customer}</span>}</span>
+                  <button aria-label="Start a new order instead" title="Start a new order instead" onClick={() => setDraft({ orderId: undefined })} className="ml-auto grid size-8 shrink-0 place-items-center rounded-lg hover:bg-white/20"><X size={15} /></button>
+                </motion.div>
+              )}
+              {draft.channel === 'Dine In' && !addingTo && (
                 <motion.button initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} onClick={() => setTablePick(true)} className={cn('flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl px-3 sm:flex-none text-[13px] font-bold ring-1 transition', draft.tableId ? 'bg-brand-500 text-white ring-brand-500' : 'bg-saffron-50 text-saffron-600 ring-saffron-400/60')}>
                   <Armchair size={15} className="shrink-0" /> <span className="truncate whitespace-nowrap">{draft.tableId ? `Table ${draft.tableId}` : <><span className="sm:hidden">Table</span><span className="hidden sm:inline">Select table</span></>}</span> <ChevronDown size={14} className="shrink-0" />
                 </motion.button>
               )}
             </AnimatePresence>
-            <div className="flex h-10 items-center gap-1 rounded-xl bg-white px-1 ring-1 ring-ink-200">
+            <div className={cn('flex h-10 items-center gap-1 rounded-xl bg-white px-1 ring-1 ring-ink-200', addingTo && 'hidden')}>
               <Users size={15} className="ml-2 text-ink-400" />
               <button onClick={() => setDraft({ guests: Math.max(1, draft.guests - 1) })} className="grid size-7 place-items-center rounded-lg hover:bg-ink-100"><Minus size={13} /></button>
               <span className="w-5 text-center text-sm font-bold tabular">{draft.guests}</span>
@@ -833,7 +846,7 @@ export default function Pos() {
               </AnimatePresence>
             </span>
             <span className="flex-1 text-left">
-              <span className="block text-[11px] font-semibold opacity-80">{draft.channel}{draft.tableId && ` · ${draft.tableId}`}</span>
+              <span className="block truncate text-[11px] font-semibold opacity-80">{addingTo ? `Adding to ${orderLabel(addingTo)}` : <>{draft.channel}{draft.tableId && ` · ${draft.tableId}`}</>}</span>
               <AnimatedNumber value={t.total} format={(n) => inr(Math.round(n))} className="text-lg font-extrabold" />
             </span>
             <span className="flex items-center gap-1 text-sm font-bold">View cart <ChevronUp size={16} /></span>

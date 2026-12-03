@@ -80,9 +80,9 @@ function BillPrint({ o, terminal, outlet }: { o: Order; terminal: string; outlet
         <div style={{ fontWeight: 700, marginTop: 2 }}>{o.status === 'paid' ? 'TAX INVOICE' : 'PRE-BILL'}</div>
       </div>
       {hr}
-      {row(`Bill: ${o.billNo ?? 'DRAFT'}`, o.tableId ? `Table ${o.tableId}` : o.channel)}
+      {row(`Bill: ${o.billNo ?? 'DRAFT'}`, o.tableId ? `Table ${o.tableId}` : `${o.channel} #${o.no}`)}
       {row(new Date(o.paidAt ?? Date.now()).toLocaleString('en-IN'), `Term ${terminal}`)}
-      {o.customer && row('Customer', o.customer)}
+      {(o.customer || o.phone) && row('Customer', [o.customer, o.phone].filter(Boolean).join(' '))}
       {o.buyer && row('Buyer', o.buyer.name)}
       {o.buyer && row('Buyer GSTIN', o.buyer.gstin)}
       {hr}
@@ -110,6 +110,8 @@ function KotPrint({ k }: { k: Kot }) {
     <div>
       <div style={{ textAlign: 'center', fontSize: 15, fontWeight: 800 }}>KOT #{k.no} · {k.station}</div>
       <div style={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>{k.label}</div>
+      {k.addOn && <div style={{ textAlign: 'center', fontWeight: 800 }}>++ ADDED ITEMS ++</div>}
+      {(k.customer || k.phone) && <div style={{ textAlign: 'center', fontWeight: 700 }}>{[k.customer, k.phone].filter(Boolean).join(' · ')}</div>}
       <div style={{ textAlign: 'center' }}>{new Date(k.createdAt).toLocaleTimeString('en-IN')} · {k.channel}</div>
       <div style={{ borderTop: '1px dashed #000', margin: '4px 0' }} />
       {k.items.map((it, i) => (

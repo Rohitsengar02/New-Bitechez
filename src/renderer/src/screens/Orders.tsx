@@ -2,14 +2,15 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ShoppingBag, Power, Zap, Clock, CheckCircle2, Bike, Store, QrCode, UtensilsCrossed, Plus, Receipt, Search, X, Printer, Ban, MessageCircle, ChefHat,
-  Armchair, User, Phone, MapPin, StickyNote, CreditCard, Copy, Trash2, CalendarDays, ArrowRight, Undo2
+  Armchair, User, Phone, MapPin, StickyNote, CreditCard, Copy, Trash2, CalendarDays, ArrowRight, Undo2, Sun, Wallet, Hourglass
 } from 'lucide-react'
-import { usePos, totals, type Channel, type Order, type PayMode, type Kot } from '@/store/pos'
+import { usePos, totals, canAddItems, orderLabel, type Channel, type Order, type PayMode, type Kot } from '@/store/pos'
 import { Show } from '@/lib/access'
 import { Page, Segmented, Badge, Button, Toggle, StatCard, Empty, Modal, softSpring, inputCls } from '@/components/ui'
 import { inr, ago, clock, cn } from '@/lib/format'
 import { useNow, useMedia } from '@/lib/useNow'
 import { useAccount } from '@/store/account'
+import { useTab } from '@/lib/useTab'
 import { SettleSheet } from '@/components/SettleSheet'
 import { printBill, printKots } from '@/lib/printing'
 import { OrderPrintStatus } from '@/components/PrintLog'
@@ -40,15 +41,15 @@ const titleOf = (o: Order) => (o.tableId ? `Table ${o.tableId}` : `#${o.no}`)
 const dayStart = (offset = 0) => new Date().setHours(0, 0, 0, 0) - offset * 86400000
 const dateOf = (ts: number) => new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: new Date(ts).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 
-type View = 'live' | 'today' | 'all'
+type View = 'today' | 'live' | 'all'
 type When = 'today' | 'yesterday' | '7d' | '30d' | 'all'
 type Status = 'all' | 'open' | 'paid' | 'cancelled'
 type Ch = 'all' | 'dine' | 'take' | 'online'
 
 export default function Orders() {
-  const { orders, kots, storeOnline, setStoreOnline, injectOnlineOrder, settleOrder, toast } = usePos()
+  const { orders, kots, storeOnline, setStoreOnline, injectOnlineOrder, settleOrder, toast, openOrder } = usePos()
   const demo = useAccount((s) => s.demo)
-  const [view, setView] = useState<View>('live')
+  const [view, setView] = useTab<View>('orders', 'today')
   const [ch, setCh] = useState<Ch>('all')
   const [when, setWhen] = useState<When>('7d')
   const [status, setStatus] = useState<Status>('all')
@@ -67,16 +68,17 @@ export default function Orders() {
     return orders
       .filter((o) => {
         if (view === 'live') return o.status === 'open'
-        const t = o.paidAt ?? o.createdAt
+        // Today: every order placed or paid today, open ones included.
+        const t = view === 'today' ? Math.max(o.paidAt ?? 0, o.createdAt) : o.paidAt ?? o.createdAt
         if (t < from || t >= to) return false
-        if (view === 'today' && o.status === 'open') return false
-        if (view === 'all' && status !== 'all' && o.status !== status) return false
+        if (status !== 'all' && o.status !== status) return false
         if (pay !== 'all' && o.payMode !== pay) return false
         return true
       })
       .filter((o) => ch === 'all' || (ch === 'online' ? ONLINE.includes(o.channel) : ch === 'dine' ? o.channel === 'Dine In' : o.channel === 'Takeaway'))
       .filter((o) => !s || [o.billNo, `#${o.no}`, o.tableId, o.customer, o.phone, o.channel, o.online?.extId, ...o.lines.map((l) => l.name)].some((x) => x && String(x).toLowerCase().includes(s)))
-      .sort((a, b) => (b.paidAt ?? b.createdAt) - (a.paidAt ?? a.createdAt))
+      // Today lists open orders first (newest on top), then the day's bills.
+      .sort((a, b) => (view === 'today' ? Number(b.status === 'open') - Number(a.status === 'open') : 0) || (b.paidAt ?? b.createdAt) - (a.paidAt ?? a.createdAt))
   }, [orders, view, ch, when, status, pay, q])
 
   const shown = list.slice(0, limit)
@@ -84,12 +86,18 @@ export default function Orders() {
   const online = live.filter((o) => ONLINE.includes(o.channel))
   const paidInList = list.filter((o) => o.status === 'paid')
   const listTotal = paidInList.reduce((s, o) => s + totalOf(o), 0)
+  const todayAll = useMemo(() => orders.filter((o) => Math.max(o.paidAt ?? 0, o.createdAt) >= dayStart()), [orders])
+  const todayPaid = todayAll.filter((o) => o.status === 'paid')
+  const todaySales = todayPaid.reduce((s, o) => s + totalOf(o), 0)
+  const todayOpen = todayAll.filter((o) => o.status === 'open')
+  const addable = todayOpen.filter(canAddItems)
+  const addItems = (o: Order) => (openOrder(o.id), toast({ title: `Adding to ${orderLabel(o)}`, body: 'Pick items, then press KOT. A new KOT prints for the added items.', tone: 'info' }))
   const selected = orders.find((o) => o.id === openId) ?? null
   const payingOrder = orders.find((o) => o.id === paying && o.status === 'open')
 
   // Group history by day so a long list reads like a register.
   const groups = useMemo(() => {
-    if (view === 'live') return [{ day: '', items: shown }]
+    if (view !== 'all') return [{ day: '', items: shown }]
     const g: { day: string; items: Order[] }[] = []
     for (const o of shown) {
       const t = o.paidAt ?? o.createdAt
@@ -105,7 +113,7 @@ export default function Orders() {
       title="Orders"
       toolbar={
         <>
-          <Segmented id="ord-view" value={view} onChange={(v) => (setView(v), setLimit(40))} options={[{ value: 'live', label: 'Live', count: live.length }, { value: 'today', label: 'Today' }, { value: 'all', label: 'All orders' }]} />
+          <Segmented id="ord-view" value={view} onChange={(v) => (setView(v), setLimit(40))} options={[{ value: 'today', label: 'Today', count: todayAll.length }, { value: 'live', label: 'Live', count: live.length }, { value: 'all', label: 'All orders' }]} />
           <Segmented id="ord-ch" value={ch} onChange={setCh} options={[{ value: 'all', label: 'All' }, { value: 'dine', label: 'Dine-in' }, { value: 'take', label: 'Takeaway' }, { value: 'online', label: 'Online' }]} />
         </>
       }
@@ -137,6 +145,15 @@ export default function Orders() {
           </div>
         </div>
       ) : (
+        <>
+        {view === 'today' && (
+          <div className="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <StatCard index={0} label="Orders today" value={todayAll.length} icon={<Sun size={20} />} />
+            <StatCard index={1} label="Sales today" value={Math.round(todaySales)} format={(n) => inr(Math.round(n))} icon={<Wallet size={20} />} tone="amber" />
+            <StatCard index={2} label="Open, not settled" value={todayOpen.length} icon={<Hourglass size={20} />} tone="blue" />
+            <StatCard index={3} label="Takeaway & delivery open" value={addable.length} icon={<ShoppingBag size={20} />} />
+          </div>
+        )}
         <div className="card mb-3 p-3">
           <div className="flex flex-col gap-2 md:flex-row md:items-center">
             <label className="relative min-w-0 flex-1">
@@ -144,7 +161,7 @@ export default function Orders() {
               <input value={q} onChange={(e) => (setQ(e.target.value), setLimit(40))} placeholder="Bill no, table, customer, phone or item" className={cn(inputCls, 'pl-9')} enterKeyHint="search" />
               {q && <button aria-label="Clear search" onClick={() => setQ('')} className="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-ink-400 hover:bg-ink-100"><X size={14} /></button>}
             </label>
-            <div className="grid grid-cols-3 gap-2 md:flex">
+            <div className={cn('grid gap-2 md:flex', view === 'all' ? 'grid-cols-3' : 'grid-cols-2')}>
               {view === 'all' && (
                 <select value={when} onChange={(e) => (setWhen(e.target.value as When), setLimit(40))} className={cn(inputCls, 'md:w-36')} aria-label="Date">
                   <option value="today">Today</option>
@@ -154,7 +171,7 @@ export default function Orders() {
                   <option value="all">All time</option>
                 </select>
               )}
-              {view === 'all' && (
+              {(
                 <select value={status} onChange={(e) => setStatus(e.target.value as Status)} className={cn(inputCls, 'md:w-32')} aria-label="Status">
                   <option value="all">Any status</option>
                   <option value="open">Open</option>
@@ -162,7 +179,7 @@ export default function Orders() {
                   <option value="cancelled">Cancelled</option>
                 </select>
               )}
-              <select value={pay} onChange={(e) => setPay(e.target.value as PayMode | 'all')} className={cn(inputCls, 'md:w-32', view !== 'all' && 'col-span-3')} aria-label="Payment">
+              <select value={pay} onChange={(e) => setPay(e.target.value as PayMode | 'all')} className={cn(inputCls, 'md:w-32')} aria-label="Payment">
                 <option value="all">Any payment</option>
                 {(['Cash', 'UPI', 'Card', 'Online'] as PayMode[]).map((p) => <option key={p} value={p}>{p}</option>)}
               </select>
@@ -171,9 +188,11 @@ export default function Orders() {
           <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-500">
             <span><b className="text-ink-800 tabular">{list.length}</b> orders</span>
             <span><b className="text-ink-800 tabular">{paidInList.length}</b> paid · <b className="text-ink-800 tabular">{inr(Math.round(listTotal))}</b></span>
+            {list.some((o) => o.status === 'open') && <span><b className="text-ink-800 tabular">{list.filter((o) => o.status === 'open').length}</b> open</span>}
             {list.some((o) => o.status === 'cancelled') && <span className="text-rose-500">{list.filter((o) => o.status === 'cancelled').length} cancelled</span>}
           </div>
         </div>
+        </>
       )}
 
       {groups.map((g) => (
@@ -209,8 +228,9 @@ export default function Orders() {
                         </div>
                         <div className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-ink-400">
                           <Clock size={11} className="shrink-0" />
-                          {view === 'live' ? ago(o.createdAt) : `${dateOf(o.paidAt ?? o.createdAt)}, ${clock(o.paidAt ?? o.createdAt)}`}
+                          {o.status === 'open' ? `${clock(o.createdAt)} · ${ago(o.createdAt)}` : view === 'today' ? clock(o.paidAt ?? o.createdAt) : `${dateOf(o.paidAt ?? o.createdAt)}, ${clock(o.paidAt ?? o.createdAt)}`}
                           {o.customer && ` · ${o.customer}`}
+                          {!o.tableId && o.phone && ` · ${o.phone}`}
                           {o.billNo && ` · ${o.billNo}`}
                         </div>
                       </div>
@@ -221,6 +241,9 @@ export default function Orders() {
                       <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                         {o.status === 'open' && ['Swiggy', 'Zomato', 'Delivery'].includes(o.channel) && stage === 'Ready' && (
                           <Button size="sm" tone="soft" onClick={() => toast({ title: 'Rider handover sent', body: `${o.channel} notified for #${o.no}`, tone: 'success' })}><Bike size={13} /> Handover</Button>
+                        )}
+                        {canAddItems(o) && (
+                          <Show id="orders.addItems"><Button size="sm" tone="soft" onClick={() => addItems(o)}><Plus size={13} /> Add items</Button></Show>
                         )}
                         {o.status === 'open' && (['Swiggy', 'Zomato'].includes(o.channel) ? (
                           <Button size="sm" tone="primary" onClick={() => settleOrder(o.id, 'UPI')}><CheckCircle2 size={13} /> Complete</Button>
@@ -245,7 +268,7 @@ export default function Orders() {
         <Empty icon={<ShoppingBag size={26} />} title="No orders here" body={view === 'live' ? 'New orders from every channel appear here instantly.' : 'Try another date, status or search.'} />
       )}
 
-      <OrderDetail order={selected} onClose={() => setOpenId(null)} onPay={(id) => setPaying(id)} />
+      <OrderDetail order={selected} onClose={() => setOpenId(null)} onPay={(id) => setPaying(id)} onAddItems={addItems} />
       <SettleSheet open={!!payingOrder} order={payingOrder} onClose={() => setPaying(null)} title={payingOrder ? (payingOrder.tableId ? `Settle Table ${payingOrder.tableId}` : `Settle order #${payingOrder.no}`) : 'Settle'} />
     </Page>
   )
@@ -263,7 +286,7 @@ function Row({ icon, label, children }: { icon: ReactNode; label: string; childr
   )
 }
 
-function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClose: () => void; onPay: (id: string) => void }) {
+function OrderDetail({ order: o, onClose, onPay, onAddItems }: { order: Order | null; onClose: () => void; onPay: (id: string) => void; onAddItems: (o: Order) => void }) {
   const { kots, openTable, go, print, requestApproval, cancelOrder, voidLine, settleOrder, toast } = usePos()
   const wide = useMedia('(min-width: 768px)')
   const [voidT, setVoidT] = useState<{ key: string; name: string; qty: number; max: number } | 'order' | 'refund' | null>(null)
@@ -362,7 +385,7 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
                   <div key={k.id} className="flex items-center gap-2.5 rounded-xl p-2 ring-1 ring-ink-100">
                     <span className="grid size-8 place-items-center rounded-lg bg-brand-50 text-brand-700"><ChefHat size={15} /></span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-semibold">KOT #{k.no} · {k.station}</div>
+                      <div className="text-[13px] font-semibold">KOT #{k.no} · {k.station}{k.addOn && <span className="ml-1.5 rounded-full bg-saffron-50 px-1.5 py-0.5 text-[10px] font-bold text-saffron-600">Added</span>}</div>
                       <div className="truncate text-[11px] text-ink-400">{k.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}</div>
                     </div>
                     <Badge tone={k.status === 'ready' ? 'green' : k.status === 'preparing' ? 'amber' : k.status === 'served' ? 'gray' : 'blue'}>{k.status}</Badge>
@@ -383,6 +406,8 @@ function OrderDetail({ order: o, onClose, onPay }: { order: Order | null; onClos
               )}
               {o.tableId ? (
                 <Button onClick={() => (openTable(o.tableId!), go('pos'), onClose())}><Plus size={15} /> Add items</Button>
+              ) : canAddItems(o) ? (
+                <Show id="orders.addItems"><Button onClick={() => (onAddItems(o), onClose())}><Plus size={15} /> Add items</Button></Show>
               ) : (
                 <Button onClick={() => (go('kitchen'), onClose())}><ChefHat size={15} /> Kitchen</Button>
               )}
