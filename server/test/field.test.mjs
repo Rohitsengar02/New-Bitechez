@@ -129,6 +129,90 @@ test('Google Sheet sync appends then updates the same row', async () => {
   assert.equal(rows[at][25], 'Demo fixed')
 })
 
+test('WhatsApp picture goes with the intro message', async () => {
+  // 1x1 PNG
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  assert.equal((await call('PUT', '/api/field/wa/image', { data: 'data:image/png;base64,' + png }, agentT)).status, 403)
+  assert.equal((await call('PUT', '/api/field/wa/image', { data: Buffer.from('not an image at all').toString('base64') }, adminT)).status, 400)
+  await call('PUT', '/api/field/config', { wa: { withImage: true } }, adminT)
+  const up = await call('PUT', '/api/field/wa/image', { data: 'data:image/png;base64,' + png }, adminT)
+  assert.equal(up.status, 200, JSON.stringify(up.body))
+  assert.match(up.body.imageUrl, /\/api\/field\/wa\/image\/[a-f0-9]{16}\.png$/)
+  const img = await fetch(API + new URL(up.body.imageUrl).pathname)
+  assert.equal(img.status, 200)
+  assert.equal(img.headers.get('content-type'), 'image/png')
+  assert.equal((await fetch(API + '/api/field/wa/image/0000000000000000.png')).status, 404)
+  const v = await call('POST', '/api/field/visits', { clientId: `img-${rnd}`, restoName: 'Picture Cafe', ownerMobile: `95${rnd}`.slice(0, 10), sendWhatsApp: true }, agentT)
+  assert.equal(v.status, 201, JSON.stringify(v.body))
+  let sent = []
+  for (let i = 0; i < 30 && !sent.length; i++) {
+    await sleep(500)
+    sent = (await (await fetch(WA + '/_sent')).json()).filter((m) => /Picture Cafe/.test(JSON.stringify(m)))
+  }
+  assert.equal(sent[0].type, 'image')
+  assert.match(sent[0].url, /\/api\/field\/wa\/image\//)
+  assert.match(sent[0].caption, /Picture Cafe/)
+  const off = await call('PUT', '/api/field/config', { wa: { withImage: false } }, adminT)
+  assert.equal(off.body.wa.withImage, false)
+  assert.equal((await call('DELETE', '/api/field/wa/image', null, adminT)).status, 200)
+  assert.equal((await call('GET', '/api/field/config', null, adminT)).body.imageUrl, null)
+})
+
+test('live routes stay in the cache; day, leaderboard, nearby and widget', async () => {
+  // A short walk: three points about 100 m apart, two minutes of fake time is not needed since they moved.
+  for (const [i, lat] of [28.62, 28.621, 28.622].entries()) {
+    assert.equal((await call('POST', '/api/field/ping', { lat, lng: 77.21, accuracy: 10, battery: 80 - i }, agentT)).status, 200)
+  }
+  const day0 = await call('GET', '/api/field/day', null, agentT)
+  assert.equal(day0.body.startedAt, null)
+  const st = await call('POST', '/api/field/day', { action: 'start', location: { lat: 28.62, lng: 77.21, accuracy: 8 } }, agentT)
+  assert.equal(st.status, 200, JSON.stringify(st.body))
+  assert.ok(st.body.startedAt)
+  const live = await call('GET', '/api/field/live', null, adminT)
+  const me = live.body.members.find((m) => m.id === agentId)
+  assert.ok(me && me.pos.online, JSON.stringify(live.body))
+  assert.ok(me.route.length >= 3)
+  // These pings come seconds apart, faster than anyone moves, so they are read as GPS noise (distance is checked below).
+  assert.equal(typeof me.km, 'number')
+  assert.equal(me.pos.battery, 78)
+  const own = await call('GET', '/api/field/live', null, agentT)
+  assert.equal(own.body.members.length, 1)
+  const trail = await call('GET', `/api/field/team/${agentId}/trail`, null, adminT)
+  assert.ok(trail.body.points.length >= 3 && trail.body.kept)
+  const team = await call('GET', '/api/field/team', null, adminT)
+  const row = team.body.rows.find((r) => r.id === agentId)
+  assert.ok(row.online && typeof row.kmToday === "number" && row.dayStartedAt)
+  const att = await call('GET', '/api/field/attendance', null, adminT)
+  assert.ok(att.body.rows.find((r) => r.id === agentId).startedAt)
+  const end = await call('POST', '/api/field/day', { action: 'end' }, agentT)
+  assert.ok(end.body.endedAt)
+  const lb = await call('GET', '/api/field/leaderboard?period=month', null, agentT)
+  assert.ok(lb.body.rows.some((r) => r.id === agentId && r.me && r.visits >= 1))
+  const near = await call('GET', '/api/field/nearby?lat=28.6141&lng=77.2093&radius=500', null, agentT)
+  assert.ok(near.body.rows.some((r) => r.id === visitId && r.metres < 100), JSON.stringify(near.body))
+  const pipe = await call('GET', '/api/field/pipeline', null, agentT)
+  assert.ok(pipe.body.stages.demo.n >= 1)
+  const w = await call('GET', '/api/field/widget', null, agentT)
+  assert.equal(w.status, 200, JSON.stringify(w.body))
+  assert.equal(w.body.days.length, 7)
+  assert.ok(w.body.today >= 1 && w.body.streak >= 1 && w.body.target === 8)
+  assert.ok(w.body.route.points.length >= 3 && w.body.pos)
+  assert.equal(w.body.team, null)
+  assert.ok((await call('GET', '/api/field/widget', null, adminT)).body.team.active >= 1)
+  assert.equal((await call('GET', '/api/field/widget', null, panelT)).status, 403)
+})
+
+test('route distance skips bad GPS jumps', async () => {
+  const { routeKm } = await import('../dist/lib/fieldLive.js')
+  const t = (min) => Date.UTC(2026, 0, 1, 10, min)
+  // A 1.1 km walk over 20 minutes, with one wild fix 50 km away in the middle.
+  const walk = [[28.62, 0], [28.625, 5], [29.1, 6], [28.63, 10], [28.6299, 20]].map(([lat, min]) => ({ lat, lng: 77.21, acc: 10, at: t(min) }))
+  const km = routeKm(walk)
+  assert.ok(km > 1 && km < 1.3, String(km))
+  // A gap in data (phone off, then 30 km away an hour later) is not counted as a jump, and walking continues from there.
+  assert.ok(routeKm([{ lat: 28.62, lng: 77.21, at: t(0) }, { lat: 28.9, lng: 77.21, at: t(1) }, { lat: 28.9001, lng: 77.21, at: t(2) }, { lat: 28.901, lng: 77.21, at: t(4) }]) < 0.2)
+})
+
 test('broadcast and block', async () => {
   const d = await call('POST', '/api/field/broadcast', { message: 'Hello {owner}, special offer for {restaurant}', interests: ['hot'], dryRun: true }, adminT)
   assert.ok(d.body.recipients >= 1)

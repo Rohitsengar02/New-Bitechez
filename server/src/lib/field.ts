@@ -1,7 +1,9 @@
 import { q, one } from '../db.js'
 import { encrypt, decrypt } from './gateways.js'
 import { enqueueWa } from './wa.js'
-import { normMobile, hashPassword } from './security.js'
+import { normMobile, hashPassword, sha256 } from './security.js'
+import { config } from '../config.js'
+import type { WaMedia } from './openwa.js'
 import { parseServiceAccount, prepareSheet, appendRow, writeRow, readIds, type ServiceAccount } from './gsheet.js'
 
 // BiteChez Field: settings, the WhatsApp intro after a visit, and the Google Sheet mirror.
@@ -9,10 +11,10 @@ import { parseServiceAccount, prepareSheet, appendRow, writeRow, readIds, type S
 export const FIELD_WA = 'field'
 
 export type FieldConfig = {
-  wa: { enabled: boolean; toOwner: boolean; toContact: boolean; toExtra: boolean; template: string; notifyNumbers: string[]; notifyEnabled: boolean }
+  wa: { enabled: boolean; toOwner: boolean; toContact: boolean; toExtra: boolean; template: string; notifyNumbers: string[]; notifyEnabled: boolean; withImage: boolean; imageHash?: string | null; imageMime?: string | null }
   sheet: { enabled: boolean; spreadsheetId: string; tab: string; title?: string; clientEmail?: string; lastSyncAt?: string; lastError?: string | null }
   /** New sign-ups wait for an admin to approve them (anyone can install the app). */
-  team: { approveSignups: boolean }
+  team: { approveSignups: boolean; dailyTarget: number }
 }
 
 export const DEFAULT_TEMPLATE = `Namaste {owner} 🙏
@@ -25,9 +27,9 @@ See it here: https://bitechez.com
 Call or WhatsApp me on {agent_mobile} for a free demo.`
 
 const defaults = (): FieldConfig => ({
-  wa: { enabled: true, toOwner: true, toContact: true, toExtra: false, template: DEFAULT_TEMPLATE, notifyNumbers: [], notifyEnabled: false },
+  wa: { enabled: true, toOwner: true, toContact: true, toExtra: false, template: DEFAULT_TEMPLATE, notifyNumbers: [], notifyEnabled: false, withImage: true },
   sheet: { enabled: false, spreadsheetId: '', tab: 'Visits' },
-  team: { approveSignups: true }
+  team: { approveSignups: true, dailyTarget: 8 }
 })
 
 export async function fieldConfig(): Promise<FieldConfig & { hasKey: boolean }> {
@@ -59,6 +61,42 @@ export async function saveFieldConfig(patch: { wa?: Partial<FieldConfig['wa']>; 
 async function serviceAccount(): Promise<ServiceAccount | null> {
   const r = await one<{ sa_enc: string | null }>('SELECT sa_enc FROM field_config WHERE id = 1')
   return r?.sa_enc ? (JSON.parse(decrypt(r.sa_enc)) as ServiceAccount) : null
+}
+
+// ------------------------------------------------------------------ the picture sent with the WhatsApp intro
+
+const MAX_IMAGE = 1_500_000
+function sniffImage(buf: Buffer): string | null {
+  if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg'
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
+  return null
+}
+
+/** Saves (or with null removes) the picture. Its address changes with its content, so WhatsApp never gets an old copy. */
+export async function saveWaImage(base64: string | null) {
+  if (base64 === null) {
+    await q('UPDATE field_config SET wa_image = NULL, wa_image_mime = NULL WHERE id = 1')
+    return saveFieldConfig({ wa: { imageHash: null, imageMime: null } })
+  }
+  const buf = Buffer.from(base64.replace(/^data:[^,]*,/, ''), 'base64')
+  if (buf.length > MAX_IMAGE) throw new Error('This picture is too large. Use one under 1.5 MB.')
+  const mime = sniffImage(buf)
+  if (!mime) throw new Error('Upload a JPG, PNG or WebP picture.')
+  await q('UPDATE field_config SET wa_image = $1, wa_image_mime = $2 WHERE id = 1', [buf, mime])
+  return saveFieldConfig({ wa: { imageHash: sha256(buf.toString('base64')).slice(0, 16), imageMime: mime } })
+}
+
+export async function waImage(): Promise<{ data: Buffer; mime: string } | null> {
+  const r = await one<{ wa_image: Buffer | null; wa_image_mime: string | null }>('SELECT wa_image, wa_image_mime FROM field_config WHERE id = 1')
+  return r?.wa_image && r.wa_image_mime ? { data: r.wa_image, mime: r.wa_image_mime } : null
+}
+
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+/** The picture as WhatsApp media (OpenWA downloads it from this server), or null when there is none. */
+export function waImageMedia(c: FieldConfig['wa']): WaMedia | null {
+  if (!c.imageHash || !c.imageMime) return null
+  return { kind: 'image', url: `${config.publicUrl.replace(/\/$/, '')}/api/field/wa/image/${c.imageHash}.${EXT[c.imageMime] ?? 'jpg'}`, mime: c.imageMime }
 }
 
 /** First boot (and every boot): FIELD_ADMIN_EMAIL / FIELD_ADMIN_PASSWORD becomes a Field admin if it does not exist yet. */
@@ -111,9 +149,10 @@ export async function sendVisitWhatsApp(v: VisitRow, opts: { resend?: boolean } 
   if (c.toExtra) v.extra_numbers.forEach(add)
   if (!nums.size) add(v.owner_mobile ?? v.contact_mobile)
   const stamp = opts.resend ? `:${Date.now()}` : ''
+  const media = c.withImage ? waImageMedia(c) : null
   for (const to of nums) {
     try {
-      const r = await enqueueWa({ owner: FIELD_WA, restaurantId: null, to, body: fill(c.template, v), kind: 'field', ref: `fv:${v.id}:${to}${stamp}` })
+      const r = await enqueueWa({ owner: FIELD_WA, restaurantId: null, to, body: fill(c.template, v), kind: 'field', ref: `fv:${v.id}:${to}${stamp}`, media })
       out.push({ to, queued: !r.duplicate })
     } catch (e) {
       out.push({ to, queued: false, error: (e as Error).message })
@@ -211,11 +250,8 @@ export function kickSheet() {
 
 export function startFieldJobs() {
   if (timer) return
-  // Retries anything that failed (Google down, sheet not shared yet) and prunes old location points.
-  timer = setInterval(() => {
-    void syncSheet().catch(() => {})
-    void q("DELETE FROM field_locations WHERE at < now() - interval '45 days'").catch(() => {})
-  }, 60_000)
+  // Retries anything that failed (Google down, sheet not shared yet). Routes live in the cache and expire by themselves.
+  timer = setInterval(() => void syncSheet().catch(() => {}), 60_000)
 }
 export function stopFieldJobs() {
   if (timer) clearInterval(timer)
