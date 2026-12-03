@@ -13,6 +13,15 @@ COPY src ./src
 ENV VITE_API_URL=
 RUN npm run web:build
 
+# ---- 1b. Build BiteChez Field for the web (served at field.<domain>, same-origin /api)
+FROM node:22-alpine AS field
+WORKDIR /field
+COPY field/package.json field/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY field/ ./
+ENV VITE_API_URL=/
+RUN npm run build
+
 # ---- 2. Build the API server
 FROM node:22-alpine AS api
 WORKDIR /srv
@@ -26,11 +35,12 @@ RUN npm run build && npm prune --omit=dev
 # ---- 3. Runtime
 FROM node:22-alpine
 WORKDIR /srv
-ENV NODE_ENV=production PORT=8080 WEB_DIR=/srv/web
+ENV NODE_ENV=production PORT=8080 WEB_DIR=/srv/web FIELD_WEB_DIR=/srv/field-web
 COPY --from=api /srv/node_modules ./node_modules
 COPY --from=api /srv/dist ./dist
 COPY --from=api /srv/package.json ./package.json
 COPY --from=web /app/out/web ./web
+COPY --from=field /field/dist ./field-web
 USER node
 EXPOSE 8080
 # busybox wget ships with the alpine image.

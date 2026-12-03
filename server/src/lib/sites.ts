@@ -175,7 +175,7 @@ export const siteUrl = (slug: string) => {
 
 // ------------------------------------------------------------------ slugs and domains
 
-export const RESERVED = new Set(['www', 'pos', 'api', 'app', 'admin', 'sites', 'site', 'mail', 'smtp', 'ftp', 'cdn', 'static', 'assets', 'media', 'help', 'support', 'blog', 'docs', 'status', 'dev', 'test', 'staging', 'bitechez', 'dashboard', 'login', 'register', 'shop', 'store', 'ns1', 'ns2', 'webmail', 'cpanel', 'wa', 'whatsapp', 'openwa', 'm'])
+export const RESERVED = new Set(['www', 'pos', 'api', 'app', 'admin', 'sites', 'site', 'mail', 'smtp', 'ftp', 'cdn', 'static', 'assets', 'media', 'help', 'support', 'blog', 'docs', 'status', 'dev', 'test', 'staging', 'bitechez', 'dashboard', 'login', 'register', 'shop', 'store', 'ns1', 'ns2', 'webmail', 'cpanel', 'wa', 'whatsapp', 'openwa', 'm', 'field'])
 export const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'restaurant'
 export const SlugZ = z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/, 'use 3 to 40 letters, numbers and dashes').refine((s) => !RESERVED.has(s), 'this name is reserved')
 
@@ -341,7 +341,7 @@ export async function siteBySlug(slug: string): Promise<HostSite> {
 export async function tlsAllowed(host: string): Promise<boolean> {
   const h = host.toLowerCase().replace(/\.$/, '')
   const m = mainDomain()
-  if (h === m || h === `www.${m}` || h === `pos.${m}` || h === cnameTarget()) return true
+  if (h === m || h === `www.${m}` || h === `pos.${m}` || h === `field.${m}` || h === cnameTarget()) return true
   if (h.endsWith(`.${m}`)) return !!(await siteForHost(h))
   const bare = h.startsWith('www.') ? h.slice(4) : h
   const d = await one<{ id: string; status: string }>('SELECT id, status FROM site_domains WHERE lower(domain) = $1', [bare])

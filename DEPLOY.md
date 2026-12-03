@@ -85,6 +85,8 @@ Every restaurant gets a free website at `<name>.yourdomain` and can connect its 
 
 The Field app (`field/`) is a separate Android app for the sales team. It uses this same server and database.
 
+The same app also runs in a browser at `https://field.<your domain>` (for example https://field.bitechez.com). The server image builds it and serves it on that name, and Caddy gets its HTTPS certificate on the first visit. It only needs the wildcard `*` DNS record that the restaurant websites already use.
+
 1. Add the Field admin login to `~/bitechez/.env` (keep the single quotes; never put it in the repository):
 
    ```
