@@ -35,6 +35,78 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- The ten home-screen widgets (see widgets/). -->
+        <receiver android:name=".widgets.LiveMapWidget" android:exported="false" android:label="@string/wl_live_map">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_live_map" />
+        </receiver>
+        <receiver android:name=".widgets.TodayWidget" android:exported="false" android:label="@string/wl_today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_today" />
+        </receiver>
+        <receiver android:name=".widgets.QuickAddWidget" android:exported="false" android:label="@string/wl_quick_add">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_quick_add" />
+        </receiver>
+        <receiver android:name=".widgets.GoalWidget" android:exported="false" android:label="@string/wl_goal">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_goal" />
+        </receiver>
+        <receiver android:name=".widgets.WeekWidget" android:exported="false" android:label="@string/wl_week">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_week" />
+        </receiver>
+        <receiver android:name=".widgets.FollowUpsWidget" android:exported="false" android:label="@string/wl_followups">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_followups" />
+        </receiver>
+        <receiver android:name=".widgets.RecentWidget" android:exported="false" android:label="@string/wl_recent">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_recent" />
+        </receiver>
+        <receiver android:name=".widgets.PipelineWidget" android:exported="false" android:label="@string/wl_pipeline">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_pipeline" />
+        </receiver>
+        <receiver android:name=".widgets.RouteWidget" android:exported="false" android:label="@string/wl_route">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_route" />
+        </receiver>
+        <receiver android:name=".widgets.TeamWidget" android:exported="false" android:label="@string/wl_team">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitechez.field.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_info_team" />
+        </receiver>
     </application>
 
     <!-- Permissions -->

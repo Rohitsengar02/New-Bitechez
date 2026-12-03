@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_glass">
+    <ImageView android:id="@+id/map" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
+    <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/w_map_shade" android:scaleType="fitXY" />
+    <TextView android:id="@+id/empty" style="@style/W.Sub" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="center" android:gravity="center" android:maxLines="3" android:padding="24dp" android:text="@string/w_no_route" android:visibility="gone" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical"
+        android:orientation="horizontal" android:padding="10dp">
+        <TextView android:id="@+id/chip" style="@style/W.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:background="@drawable/w_pill_dark" android:paddingLeft="11dp" android:paddingRight="11dp" android:text="● Live" />
+        <TextView android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <ImageView android:id="@+id/refresh" style="@style/W.Icon" android:background="@drawable/w_pill_dark" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"
+        android:gravity="center_vertical" android:orientation="horizontal" android:padding="10dp">
+        <LinearLayout android:id="@+id/add" android:layout_width="wrap_content" android:layout_height="40dp" android:background="@drawable/w_pill_green"
+            android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="12dp" android:paddingRight="16dp">
+            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_w_add" />
+            <TextView style="@style/W.Title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="6dp" android:text="@string/w_add_visit" />
+        </LinearLayout>
+        <TextView android:id="@+id/stat" style="@style/W.Sub" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginLeft="10dp" android:gravity="end" android:maxLines="2" android:shadowColor="#99000000" android:shadowRadius="4" android:textColor="#FFFFFFFF" android:textStyle="bold" />
+    </LinearLayout>
+</FrameLayout>

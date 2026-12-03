@@ -9,7 +9,9 @@ import { audit } from '../lib/platform.js'
 import { connectWa, refreshWa, waQr, disconnectWa, enqueueWa, getWa } from '../lib/wa.js'
 import { openwaConfigured } from '../lib/openwa.js'
 import { sheetIdFrom } from '../lib/gsheet.js'
-import { FIELD_WA, fieldConfig, saveFieldConfig, sendVisitWhatsApp, kickSheet, syncSheet, VISIT_SELECT, DEFAULT_TEMPLATE, type VisitRow } from '../lib/field.js'
+import { FIELD_WA, fieldConfig, saveFieldConfig, sendVisitWhatsApp, kickSheet, syncSheet, VISIT_SELECT, DEFAULT_TEMPLATE, saveWaImage, waImage, waImageMedia, type VisitRow } from '../lib/field.js'
+import { recordPing, liveAll, liveOf, trailOf, routeKm, thin, todayIST, metres, ONLINE_MS, type LivePos } from '../lib/fieldLive.js'
+import { redis } from '../redis.js'
 
 // BiteChez Field API (/api/field). Used by the Field Android app (team members and Field admins) and by the
 // super-admin panel, which calls the same routes with its admin token.
@@ -88,6 +90,7 @@ const VisitFields = z.object({
   notes: str(2000)
 })
 const Location = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100_000).optional().nullable(), at: z.number().optional() })
+const Ping = Location.extend({ speed: z.number().min(0).max(200).optional().nullable(), battery: z.number().min(0).max(100).optional().nullable() })
 
 const COLS: Record<string, string> = {
   restoName: 'resto_name', businessType: 'business_type', ownerName: 'owner_name', ownerMobile: 'owner_mobile', contactName: 'contact_name', contactMobile: 'contact_mobile',
@@ -96,12 +99,18 @@ const COLS: Record<string, string> = {
   interest: 'interest', status: 'status', followUpAt: 'follow_up_at', notes: 'notes'
 }
 
-/** Distance in metres between two points. */
-const metres = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
-  const R = 6371000, r = Math.PI / 180
-  const x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2
-  return 2 * R * Math.asin(Math.sqrt(x))
+/** Marks the member as seen, at most once every five minutes (live positions stay in the cache, not the database). */
+async function touchSeen(agentId: string) {
+  try {
+    if ((await redis.set(`field:seen:${agentId}`, '1', 'EX', 300, 'NX')) !== 'OK') return
+  } catch {
+    /* cache down: write anyway */
+  }
+  await q('UPDATE field_agents SET last_seen = now() WHERE id = $1', [agentId])
 }
+
+const pinOut = (p: LivePos) => ({ lat: p.lat, lng: p.lng, acc: p.acc, at: new Date(p.at).toISOString(), speed: p.speed ?? null, battery: p.battery ?? null, online: Date.now() - p.at < ONLINE_MS })
+const IST_TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date"
 
 const visitOut = (v: VisitRow) => ({
   id: v.id, clientId: v.client_id, agentId: v.agent_id, agentName: v.agent_name, agentMobile: v.agent_mobile,
@@ -154,7 +163,8 @@ export default async function fieldRoutes(app: FastifyInstance) {
     if (a.status === 'blocked') throw forbidden('Your login has been blocked. Contact your BiteChez admin.', 'blocked')
     const s = await createSession('field', a.id, req)
     await q('UPDATE field_agents SET last_seen = now() WHERE id = $1', [a.id])
-    return { token: s.token, expiresAt: s.expiresAt, agent: publicAgent(a) }
+    const cfg = await fieldConfig()
+    return { token: s.token, expiresAt: s.expiresAt, agent: publicAgent(a), settings: { dailyTarget: cfg.team.dailyTarget } }
   })
 
   app.post('/api/field/auth/logout', async (req) => {
@@ -170,7 +180,8 @@ export default async function fieldRoutes(app: FastifyInstance) {
     if (!s || s.kind !== 'field') throw unauthorized()
     const a = await one<Agent>('SELECT id, name, email, mobile, role, status, admin_id FROM field_agents WHERE id = $1', [s.subjectId])
     if (!a) throw unauthorized()
-    return { agent: publicAgent(a), whatsapp: a.role === 'admin' ? (await getWa(FIELD_WA))?.status ?? 'not_connected' : undefined }
+    const cfg = await fieldConfig()
+    return { agent: publicAgent(a), whatsapp: a.role === 'admin' ? (await getWa(FIELD_WA))?.status ?? 'not_connected' : undefined, settings: { dailyTarget: cfg.team.dailyTarget } }
   })
 
   app.post('/api/field/me/password', async (req) => {
@@ -185,14 +196,12 @@ export default async function fieldRoutes(app: FastifyInstance) {
   // ---------------------------------------------------------------- live location
   app.post('/api/field/ping', async (req) => {
     const w = await agentOnly(req)
-    const b = parse(Location, req.body)
-    const prev = await one<{ last_lat: number | null; last_lng: number | null; last_loc_at: Date | null }>('SELECT last_lat, last_lng, last_loc_at FROM field_agents WHERE id = $1', [w.agentId])
-    await q('UPDATE field_agents SET last_lat = $2, last_lng = $3, last_acc = $4, last_loc_at = now(), last_seen = now() WHERE id = $1', [w.agentId, b.lat, b.lng, b.accuracy ?? null])
-    const moved = prev?.last_lat == null || metres({ lat: prev.last_lat, lng: prev.last_lng! }, b) > 25
-    const stale = !prev?.last_loc_at || Date.now() - prev.last_loc_at.getTime() > 120_000
-    // Keep the trail light: a point when the person moved, or every two minutes while standing still.
-    if ((moved || stale) && (b.accuracy ?? 0) < 500) await q('INSERT INTO field_locations (agent_id, lat, lng, acc) VALUES ($1,$2,$3,$4)', [w.agentId, b.lat, b.lng, b.accuracy ?? null])
-    return { ok: true }
+    const b = parse(Ping, req.body)
+    if (!(await allow(`fping:${w.agentId}`, 30, 60))) return { ok: true, skipped: true }
+    // Live position and today's route go to the cache only: no database write per ping.
+    const r = await recordPing(w.agentId!, { lat: b.lat, lng: b.lng, acc: b.accuracy ?? null, speed: b.speed ?? null, battery: b.battery ?? null })
+    await touchSeen(w.agentId!)
+    return { ok: true, ...r }
   })
 
   // ---------------------------------------------------------------- visits
@@ -218,7 +227,12 @@ export default async function fieldRoutes(app: FastifyInstance) {
        FROM generate_series(${ist}::date - 6, ${ist}::date, interval '1 day') d`,
       vals
     )
-    const team = w.isAdmin && !mine ? await one('SELECT count(*) FILTER (WHERE status = \'active\')::int AS active, count(*) FILTER (WHERE status = \'pending\')::int AS pending, count(*) FILTER (WHERE last_loc_at > now() - interval \'15 minutes\')::int AS live FROM field_agents') : null
+    let team: { active: number; pending: number; live: number } | null = null
+    if (w.isAdmin && !mine) {
+      const t = (await one<{ active: number; pending: number }>("SELECT count(*) FILTER (WHERE status = 'active')::int AS active, count(*) FILTER (WHERE status = 'pending')::int AS pending FROM field_agents"))!
+      const live = [...(await liveAll()).values()].filter((p) => Date.now() - p.at < 15 * 60_000).length
+      team = { ...t, live }
+    }
     return { ...s, days, team }
   })
 
@@ -267,11 +281,16 @@ export default async function fieldRoutes(app: FastifyInstance) {
        WHERE v.lat IS NOT NULL AND v.visited_at > now() - ($1 || ' days')::interval ${mine ? 'AND v.agent_id = $2' : ''} ORDER BY v.visited_at DESC LIMIT 3000`,
       mine ? [String(days), w.agentId] : [String(days)]
     )
-    const team = mine ? [] : await q(
-      `SELECT a.id, a.name, a.mobile, a.role, a.last_lat AS lat, a.last_lng AS lng, a.last_acc AS acc, a.last_loc_at AS "at",
-         (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date) AS today
-       FROM field_agents a WHERE a.status = 'active' AND a.last_lat IS NOT NULL ORDER BY a.last_loc_at DESC`
-    )
+    let team: unknown[] = []
+    if (!mine) {
+      const live = await liveAll()
+      const rows = await q<{ id: string; name: string; mobile: string | null; role: string; today: number }>(
+        `SELECT a.id, a.name, a.mobile, a.role, (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date = ${IST_TODAY}) AS today
+         FROM field_agents a WHERE a.status = 'active' AND a.id = ANY($1::uuid[])`,
+        [[...live.keys()]]
+      )
+      team = rows.map((a) => ({ ...a, ...pinOut(live.get(a.id)!) })).sort((x, y) => (y.at > x.at ? 1 : -1))
+    }
     return { visits, team }
   })
 
@@ -320,7 +339,7 @@ export default async function fieldRoutes(app: FastifyInstance) {
     const v = (await one<VisitRow>(`${VISIT_SELECT} WHERE v.id = $1`, [row!.id]))!
     let whatsapp: Awaited<ReturnType<typeof sendVisitWhatsApp>> = []
     if (row!.inserted) {
-      if (loc) await q('UPDATE field_agents SET last_lat = $2, last_lng = $3, last_acc = $4, last_loc_at = now() WHERE id = $1', [w.agentId, loc.lat, loc.lng, loc.accuracy ?? null])
+      if (loc && Date.now() - (loc.at ?? Date.now()) < 10 * 60_000) await recordPing(w.agentId!, { lat: loc.lat, lng: loc.lng, acc: loc.accuracy ?? null })
       if (b.sendWhatsApp) whatsapp = await sendVisitWhatsApp(v)
       kickSheet()
     }
@@ -375,15 +394,21 @@ export default async function fieldRoutes(app: FastifyInstance) {
   // ---------------------------------------------------------------- team (admins)
   app.get('/api/field/team', async (req) => {
     await admin(req)
-    const rows = await q(
-      `SELECT a.id, a.name, a.email, a.mobile, a.role, a.status, a.created_at AS "createdAt", a.last_seen AS "lastSeen",
-         a.last_lat AS lat, a.last_lng AS lng, a.last_acc AS acc, a.last_loc_at AS "locAt", (a.admin_id IS NOT NULL) AS "superAdmin",
+    const rows = await q<Record<string, unknown> & { id: string }>(
+      `SELECT a.id, a.name, a.email, a.mobile, a.role, a.status, a.created_at AS "createdAt", a.last_seen AS "lastSeen", (a.admin_id IS NOT NULL) AS "superAdmin",
          (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id) AS visits,
-         (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date) AS today,
-         (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id AND v.status = 'won') AS won
-       FROM field_agents a ORDER BY (a.status = 'pending') DESC, a.last_seen DESC NULLS LAST, a.created_at DESC`
+         (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date = ${IST_TODAY}) AS today,
+         (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id AND v.status = 'won') AS won,
+         d.started_at AS "dayStartedAt", d.ended_at AS "dayEndedAt"
+       FROM field_agents a LEFT JOIN field_days d ON d.agent_id = a.id AND d.day = ${IST_TODAY}
+       ORDER BY (a.status = 'pending') DESC, a.last_seen DESC NULLS LAST, a.created_at DESC`
     )
-    return { rows }
+    const live = await liveAll()
+    const out = await Promise.all(rows.map(async (r) => {
+      const p = live.get(r.id)
+      return { ...r, lat: p?.lat ?? null, lng: p?.lng ?? null, acc: p?.acc ?? null, locAt: p ? new Date(p.at).toISOString() : null, online: !!p && Date.now() - p.at < ONLINE_MS, battery: p?.battery ?? null, kmToday: p ? routeKm(await trailOf(r.id)) : 0 }
+    }))
+    return { rows: out }
   })
 
   app.patch('/api/field/team/:id', async (req) => {
@@ -404,9 +429,11 @@ export default async function fieldRoutes(app: FastifyInstance) {
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params)
     const { date } = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.query)
     const d = date ?? new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
-    const points = await q(`SELECT lat, lng, acc, at FROM field_locations WHERE agent_id = $1 AND (at AT TIME ZONE 'Asia/Kolkata')::date = $2::date ORDER BY at LIMIT 5000`, [id, d])
+    // Routes are kept for today and yesterday only.
+    const pts = await trailOf(id, d)
+    const points = thin(pts, 1500).map((p) => ({ lat: p.lat, lng: p.lng, acc: p.acc, at: new Date(p.at).toISOString() }))
     const visits = await q(`SELECT id, resto_name AS "restoName", lat, lng, status, visited_at AS "visitedAt" FROM field_visits WHERE agent_id = $1 AND (visited_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date ORDER BY visited_at`, [id, d])
-    return { date: d, points, visits }
+    return { date: d, points, visits, km: routeKm(pts), kept: d >= todayIST(Date.now() - 86400_000) }
   })
 
   // ---------------------------------------------------------------- WhatsApp (the Field number)
@@ -457,6 +484,7 @@ export default async function fieldRoutes(app: FastifyInstance) {
       interests: z.array(z.enum(['hot', 'warm', 'cold'])).max(3).default([]),
       agentId: z.string().uuid().optional().nullable(),
       days: z.number().int().min(1).max(3650).default(365),
+      withImage: z.boolean().default(false),
       dryRun: z.boolean().default(false)
     }), req.body)
     const rows = await q<{ phone: string; owner: string | null; resto: string }>(
@@ -471,31 +499,242 @@ export default async function fieldRoutes(app: FastifyInstance) {
     if (b.dryRun) return { recipients: rows.length }
     if (!(await allow('fbroadcast', 5, 3600))) throw tooMany('Five broadcasts an hour at most. Please wait.')
     const tag = sha256(b.message + Date.now()).slice(0, 10)
+    const media = b.withImage ? waImageMedia((await fieldConfig()).wa) : null
+    if (b.withImage && !media) throw bad('Upload the WhatsApp picture in Settings first')
     let queued = 0
     for (const r of rows) {
       const body = b.message.replace(/\{owner\}/g, r.owner?.trim() || 'Sir/Madam').replace(/\{restaurant\}/g, r.resto)
-      const res = await enqueueWa({ owner: FIELD_WA, restaurantId: null, to: r.phone, body, kind: 'field_campaign', ref: `fb:${tag}:${r.phone}` }).catch(() => null)
+      const res = await enqueueWa({ owner: FIELD_WA, restaurantId: null, to: r.phone, body, kind: 'field_campaign', ref: `fb:${tag}:${r.phone}`, media }).catch(() => null)
       if (res && !res.duplicate) queued++
     }
     await log(w, req, 'broadcast', tag, { recipients: rows.length, queued })
     return { recipients: rows.length, queued }
   })
 
+  // ---------------------------------------------------------------- live team and routes (cache only)
+  /** Everyone's position and today's route (admins), or your own (team members). Polled every few seconds by the maps. */
+  app.get('/api/field/live', async (req) => {
+    const w = await who(req)
+    const { routes, scope } = parse(z.object({ routes: z.coerce.number().int().min(0).max(1).default(1), scope: z.enum(['mine', 'all']).default('all') }), req.query)
+    const mine = !w.isAdmin || scope === 'mine'
+    if (mine && !w.agentId) throw forbidden()
+    const live = await liveAll()
+    const agents = await q<{ id: string; name: string; mobile: string | null; role: string; today: number; started: Date | null; ended: Date | null }>(
+      `SELECT a.id, a.name, a.mobile, a.role,
+         (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date = ${IST_TODAY}) AS today,
+         d.started_at AS started, d.ended_at AS ended
+       FROM field_agents a LEFT JOIN field_days d ON d.agent_id = a.id AND d.day = ${IST_TODAY}
+       WHERE a.status = 'active' AND ${mine ? 'a.id = $1' : '(a.id = ANY($1::uuid[]) OR d.agent_id IS NOT NULL)'}`,
+      [mine ? w.agentId : [...live.keys()]]
+    )
+    const members = await Promise.all(agents.map(async (a) => {
+      const pts = await trailOf(a.id)
+      const p = live.get(a.id)
+      return {
+        id: a.id, name: a.name, mobile: a.mobile, role: a.role, today: a.today, dayStartedAt: a.started, dayEndedAt: a.ended,
+        pos: p ? pinOut(p) : null, km: routeKm(pts), firstAt: pts[0] ? new Date(pts[0].at).toISOString() : null,
+        route: routes ? thin(pts, 300).map((x) => [Math.round(x.lat * 1e5) / 1e5, Math.round(x.lng * 1e5) / 1e5]) : undefined
+      }
+    }))
+    const visits = await q(
+      `SELECT v.id, v.agent_id AS "agentId", v.resto_name AS "restoName", v.owner_name AS "ownerName", v.status, v.interest, v.lat, v.lng, v.visited_at AS "visitedAt", a.name AS "agentName"
+       FROM field_visits v JOIN field_agents a ON a.id = v.agent_id
+       WHERE v.lat IS NOT NULL AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date = ${IST_TODAY} ${mine ? 'AND v.agent_id = $1' : ''} ORDER BY v.visited_at`,
+      mine ? [w.agentId] : []
+    )
+    members.sort((x, y) => Number(!!y.pos?.online) - Number(!!x.pos?.online) || y.today - x.today)
+    return { at: new Date().toISOString(), members, visits }
+  })
+
+  // ---------------------------------------------------------------- working day (start and end)
+  app.get('/api/field/day', async (req) => {
+    const w = await agentOnly(req)
+    const d = await one(`SELECT started_at AS "startedAt", ended_at AS "endedAt", km FROM field_days WHERE agent_id = $1 AND day = ${IST_TODAY}`, [w.agentId])
+    const pts = await trailOf(w.agentId!)
+    return { day: todayIST(), startedAt: d?.startedAt ?? null, endedAt: d?.endedAt ?? null, km: routeKm(pts), points: pts.length, firstAt: pts[0] ? new Date(pts[0].at).toISOString() : null }
+  })
+  app.post('/api/field/day', async (req) => {
+    const w = await agentOnly(req)
+    const b = parse(z.object({ action: z.enum(['start', 'end']), location: Location.optional().nullable() }), req.body)
+    const l = b.location
+    if (b.action === 'start') {
+      await q(
+        `INSERT INTO field_days (agent_id, day, start_lat, start_lng) VALUES ($1, ${IST_TODAY}, $2, $3)
+         ON CONFLICT (agent_id, day) DO UPDATE SET ended_at = NULL`,
+        [w.agentId, l?.lat ?? null, l?.lng ?? null]
+      )
+      if (l) await recordPing(w.agentId!, { lat: l.lat, lng: l.lng, acc: l.accuracy ?? null })
+    } else {
+      const km = routeKm(await trailOf(w.agentId!))
+      const r = await one(`UPDATE field_days SET ended_at = now(), end_lat = $2, end_lng = $3, km = $4 WHERE agent_id = $1 AND day = ${IST_TODAY} RETURNING day`, [w.agentId, l?.lat ?? null, l?.lng ?? null, km])
+      if (!r) throw bad('Start your day first')
+    }
+    const d = await one(`SELECT started_at AS "startedAt", ended_at AS "endedAt", km FROM field_days WHERE agent_id = $1 AND day = ${IST_TODAY}`, [w.agentId])
+    return { day: todayIST(), ...d, km: routeKm(await trailOf(w.agentId!)) }
+  })
+
+  /** Attendance for one day: who started, when, and how far they went. */
+  app.get('/api/field/attendance', async (req) => {
+    await admin(req)
+    const { date } = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.query)
+    const d = date ?? todayIST()
+    const rows = await q<{ id: string; name: string; startedAt: Date | null; endedAt: Date | null; km: number | null; visits: number }>(
+      `SELECT a.id, a.name, f.started_at AS "startedAt", f.ended_at AS "endedAt", f.km,
+         (SELECT count(*)::int FROM field_visits v WHERE v.agent_id = a.id AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date) AS visits
+       FROM field_agents a LEFT JOIN field_days f ON f.agent_id = a.id AND f.day = $1::date
+       WHERE a.status = 'active' ORDER BY f.started_at NULLS LAST, a.name`,
+      [d]
+    )
+    const today = d === todayIST()
+    return { date: d, rows: await Promise.all(rows.map(async (r) => ({ ...r, km: today && !r.endedAt ? routeKm(await trailOf(r.id)) : r.km }))) }
+  })
+
+  // ---------------------------------------------------------------- leaderboard, pipeline, nearby
+  app.get('/api/field/leaderboard', async (req) => {
+    const w = await who(req)
+    const { period } = parse(z.object({ period: z.enum(['today', 'week', 'month']).default('week') }), req.query)
+    const since = period === 'today' ? IST_TODAY : period === 'week' ? `${IST_TODAY} - 6` : `date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata')::date`
+    const rows = await q<{ id: string; name: string; visits: number; hot: number; demo: number; won: number }>(
+      `SELECT a.id, a.name, count(v.id)::int AS visits, count(v.id) FILTER (WHERE v.interest = 'hot')::int AS hot,
+         count(v.id) FILTER (WHERE v.status = 'demo')::int AS demo, count(v.id) FILTER (WHERE v.status = 'won')::int AS won
+       FROM field_agents a LEFT JOIN field_visits v ON v.agent_id = a.id AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date >= ${since}
+       WHERE a.status = 'active' AND (a.role = 'agent' OR EXISTS (SELECT 1 FROM field_visits x WHERE x.agent_id = a.id))
+       GROUP BY a.id ORDER BY won DESC, visits DESC, hot DESC, a.name LIMIT 100`
+    )
+    const out = rows.map((r, i) => ({ ...r, rank: i + 1, score: r.visits + r.hot * 2 + r.demo * 3 + r.won * 10, me: r.id === w.agentId }))
+    out.sort((a, b) => b.score - a.score || b.visits - a.visits)
+    out.forEach((r, i) => (r.rank = i + 1))
+    return { period, rows: out }
+  })
+
+  app.get('/api/field/pipeline', async (req) => {
+    const w = await who(req)
+    const mine = !w.isAdmin || (req.query as { scope?: string }).scope === 'mine'
+    const rows = await q<{ status: string; n: number; hot: number }>(
+      `SELECT status, count(*)::int AS n, count(*) FILTER (WHERE interest = 'hot')::int AS hot FROM field_visits ${mine ? 'WHERE agent_id = $1' : ''} GROUP BY status`,
+      mine ? [w.agentId] : []
+    )
+    return { stages: Object.fromEntries(['new', 'follow_up', 'demo', 'won', 'lost'].map((k) => [k, rows.find((r) => r.status === k) ?? { status: k, n: 0, hot: 0 }])) }
+  })
+
+  /** Visits close to a point, nearest first (your own, or everyone's for an admin). */
+  app.get('/api/field/nearby', async (req) => {
+    const w = await who(req)
+    const b = parse(z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180), radius: z.coerce.number().int().min(100).max(20_000).default(2000) }), req.query)
+    const dLat = b.radius / 111_000, dLng = b.radius / (111_000 * Math.max(0.2, Math.cos((b.lat * Math.PI) / 180)))
+    const mine = !w.isAdmin
+    const rows = await q<{ id: string; restoName: string; ownerName: string | null; ownerMobile: string | null; status: string; interest: string | null; lat: number; lng: number; visitedAt: Date; agentName: string; followUpAt: string | null }>(
+      `SELECT v.id, v.resto_name AS "restoName", v.owner_name AS "ownerName", v.owner_mobile AS "ownerMobile", v.status, v.interest, v.lat, v.lng, v.visited_at AS "visitedAt", v.follow_up_at::text AS "followUpAt", a.name AS "agentName"
+       FROM field_visits v JOIN field_agents a ON a.id = v.agent_id
+       WHERE v.lat BETWEEN $1 AND $2 AND v.lng BETWEEN $3 AND $4 ${mine ? 'AND v.agent_id = $5' : ''} LIMIT 500`,
+      mine ? [b.lat - dLat, b.lat + dLat, b.lng - dLng, b.lng + dLng, w.agentId] : [b.lat - dLat, b.lat + dLat, b.lng - dLng, b.lng + dLng]
+    )
+    const out = rows.map((r) => ({ ...r, metres: Math.round(metres(b, r)) })).filter((r) => r.metres <= b.radius).sort((x, y) => x.metres - y.metres).slice(0, 40)
+    return { rows: out }
+  })
+
+  // ---------------------------------------------------------------- home-screen widgets (Android)
+  /** One small bundle with everything the ten widgets show. The widgets call it about every half hour. */
+  app.get('/api/field/widget', async (req) => {
+    const w = await agentOnly(req)
+    const cfg = await fieldConfig()
+    const id = w.agentId!
+    const s = (await one<Record<string, number>>(
+      `SELECT count(*) FILTER (WHERE (visited_at AT TIME ZONE 'Asia/Kolkata')::date = ${IST_TODAY})::int AS today,
+         count(*) FILTER (WHERE (visited_at AT TIME ZONE 'Asia/Kolkata')::date > ${IST_TODAY} - 7)::int AS week,
+         count(*) FILTER (WHERE (visited_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata'))::int AS month,
+         count(*) FILTER (WHERE interest = 'hot' AND status NOT IN ('won','lost'))::int AS hot,
+         count(*) FILTER (WHERE status = 'won')::int AS won,
+         count(*) FILTER (WHERE status = 'new')::int AS "new",
+         count(*) FILTER (WHERE status = 'follow_up')::int AS "followUp",
+         count(*) FILTER (WHERE status = 'demo')::int AS demo,
+         count(*) FILTER (WHERE follow_up_at IS NOT NULL AND follow_up_at <= ${IST_TODAY} AND status NOT IN ('won','lost'))::int AS due
+       FROM field_visits WHERE agent_id = $1`,
+      [id]
+    ))!
+    const days = await q<{ day: string; n: number }>(
+      `SELECT to_char(d, 'YYYY-MM-DD') AS day, (SELECT count(*)::int FROM field_visits WHERE agent_id = $1 AND (visited_at AT TIME ZONE 'Asia/Kolkata')::date = d) AS n
+       FROM generate_series(${IST_TODAY} - 6, ${IST_TODAY}, interval '1 day') d`,
+      [id]
+    )
+    // Days in a row with at least one visit (today counts once it has one; until then the streak runs to yesterday).
+    const vdays = new Set((await q<{ d: string }>(`SELECT DISTINCT to_char((visited_at AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS d FROM field_visits WHERE agent_id = $1 AND visited_at > now() - interval '120 days'`, [id])).map((r) => r.d))
+    let streak = 0
+    for (let i = vdays.has(todayIST()) ? 0 : 1; i < 120 && vdays.has(todayIST(Date.now() - i * 86400_000)); i++) streak++
+    const followUps = await q(
+      `SELECT id, resto_name AS "restoName", owner_name AS "ownerName", COALESCE(owner_mobile, contact_mobile) AS mobile, follow_up_at::text AS "followUpAt", interest
+       FROM field_visits WHERE agent_id = $1 AND follow_up_at IS NOT NULL AND status NOT IN ('won','lost') ORDER BY follow_up_at, visited_at DESC LIMIT 4`,
+      [id]
+    )
+    const recent = await q(`SELECT id, resto_name AS "restoName", status, interest, city, visited_at AS "visitedAt" FROM field_visits WHERE agent_id = $1 ORDER BY visited_at DESC LIMIT 4`, [id])
+    const todayVisits = await q<{ lat: number; lng: number; status: string }>(
+      `SELECT lat, lng, status FROM field_visits WHERE agent_id = $1 AND lat IS NOT NULL AND (visited_at AT TIME ZONE 'Asia/Kolkata')::date = ${IST_TODAY}`,
+      [id]
+    )
+    const pts = await trailOf(id)
+    const pos = await liveOf(id)
+    const day = await one<{ startedAt: Date | null; endedAt: Date | null }>(`SELECT started_at AS "startedAt", ended_at AS "endedAt" FROM field_days WHERE agent_id = $1 AND day = ${IST_TODAY}`, [id])
+    let team: { live: number; active: number; today: number; top: { name: string; today: number }[] } | null = null
+    if (w.isAdmin) {
+      const live = [...(await liveAll()).values()].filter((p) => Date.now() - p.at < ONLINE_MS).length
+      const t = (await one<{ active: number; today: number }>(`SELECT (SELECT count(*)::int FROM field_agents WHERE status = 'active') AS active, (SELECT count(*)::int FROM field_visits WHERE (visited_at AT TIME ZONE 'Asia/Kolkata')::date = ${IST_TODAY}) AS today`))!
+      const top = await q<{ name: string; today: number }>(
+        `SELECT a.name, count(v.id)::int AS today FROM field_agents a JOIN field_visits v ON v.agent_id = a.id AND (v.visited_at AT TIME ZONE 'Asia/Kolkata')::date = ${IST_TODAY} GROUP BY a.id ORDER BY today DESC LIMIT 3`
+      )
+      team = { live, ...t, top }
+    }
+    return {
+      name: w.name, role: w.isAdmin ? 'admin' : 'agent', target: cfg.team.dailyTarget, ...s, days, streak, followUps, recent,
+      route: { km: routeKm(pts), points: thin(pts, 120).map((p) => [Math.round(p.lat * 1e5) / 1e5, Math.round(p.lng * 1e5) / 1e5]), visits: todayVisits.map((v) => [v.lat, v.lng, v.status]), firstAt: pts[0] ? new Date(pts[0].at).toISOString() : null },
+      pos: pos ? pinOut(pos) : null, day: { startedAt: day?.startedAt ?? null, endedAt: day?.endedAt ?? null }, team, updatedAt: new Date().toISOString()
+    }
+  })
+
+  // ---------------------------------------------------------------- the WhatsApp picture
+  app.put('/api/field/wa/image', { bodyLimit: 3 * 1024 * 1024 }, async (req) => {
+    const w = await admin(req, true)
+    const b = parse(z.object({ data: z.string().min(10).max(2_100_000) }), req.body)
+    let cfg
+    try {
+      cfg = await saveWaImage(b.data)
+    } catch (e) {
+      throw bad((e as Error).message)
+    }
+    await log(w, req, 'wa.image', undefined, { set: true })
+    return { wa: cfg.wa, imageUrl: waImageMedia(cfg.wa)?.url ?? null }
+  })
+  app.delete('/api/field/wa/image', async (req) => {
+    const w = await admin(req, true)
+    const cfg = await saveWaImage(null)
+    await log(w, req, 'wa.image', undefined, { set: false })
+    return { wa: cfg.wa }
+  })
+  // Public, so WhatsApp (through OpenWA) can download it. The name is the picture's own hash.
+  app.get('/api/field/wa/image/:file', async (req, reply) => {
+    const { file } = parse(z.object({ file: z.string().regex(/^[a-f0-9]{16}\.(jpg|png|webp)$/) }), req.params)
+    const cfg = await fieldConfig()
+    if (cfg.wa.imageHash !== file.split('.')[0]) throw notFound('Picture not found')
+    const img = await waImage()
+    if (!img) throw notFound('Picture not found')
+    return reply.header('Content-Type', img.mime).header('Cache-Control', 'public, max-age=31536000, immutable').header('X-Content-Type-Options', 'nosniff').send(img.data)
+  })
+
   // ---------------------------------------------------------------- settings (WhatsApp text, team rules, Google Sheet)
   app.get('/api/field/config', async (req) => {
     await admin(req)
-    return { ...(await fieldConfig()), defaultTemplate: DEFAULT_TEMPLATE }
+    const cfg = await fieldConfig()
+    return { ...cfg, defaultTemplate: DEFAULT_TEMPLATE, imageUrl: waImageMedia(cfg.wa)?.url ?? null }
   })
 
   app.put('/api/field/config', async (req) => {
     const w = await admin(req, true)
     const b = parse(z.object({
       wa: z.object({
-        enabled: z.boolean(), toOwner: z.boolean(), toContact: z.boolean(), toExtra: z.boolean(), notifyEnabled: z.boolean(),
+        enabled: z.boolean(), toOwner: z.boolean(), toContact: z.boolean(), toExtra: z.boolean(), notifyEnabled: z.boolean(), withImage: z.boolean(),
         template: z.string().trim().min(5).max(3000),
         notifyNumbers: z.array(z.string().max(20)).max(10).transform((a) => a.map((n) => normMobile(n)).filter((n): n is string => !!n))
       }).partial().optional(),
-      team: z.object({ approveSignups: z.boolean() }).partial().optional(),
+      team: z.object({ approveSignups: z.boolean(), dailyTarget: z.number().int().min(1).max(100) }).partial().optional(),
       sheet: z.object({ enabled: z.boolean(), spreadsheet: z.string().max(300), tab: z.string().trim().min(1).max(60) }).partial().optional(),
       serviceAccountJson: z.string().max(20_000).nullable().optional()
     }), req.body)

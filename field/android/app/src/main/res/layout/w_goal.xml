@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_glass"
+    android:gravity="center" android:orientation="vertical" android:padding="10dp">
+    <ImageView android:id="@+id/ring" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter" />
+    <TextView android:id="@+id/sub" style="@style/W.Title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textSize="12sp" android:text="@string/w_goal" />
+    <TextView android:id="@+id/streak" style="@style/W.Sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" />
+</LinearLayout>

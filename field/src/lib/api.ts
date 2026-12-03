@@ -1,5 +1,6 @@
 // Talks to the BiteChez API (the same server and database as the POS).
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) || 'https://bitechez.com').replace(/\/$/, '')
+export const API_BASE = BASE || location.origin
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -73,3 +74,19 @@ export const INTEREST: Record<Interest, { label: string; cls: string }> = {
 }
 export const BILLING = ['Petpooja', 'POSist (Restroworks)', 'DotPe', 'Rista', 'Torqus', 'Gofrugal', 'Slick POS', 'Zomato/Swiggy tablet', 'Excel / manual', 'No software', 'Other']
 export const TYPES = ['Restaurant', 'Cafe', 'QSR / Fast food', 'Cloud kitchen', 'Bakery', 'Dhaba', 'Bar & lounge', 'Sweet shop', 'Food court', 'Other']
+
+export type LivePos = { lat: number; lng: number; acc: number | null; at: string; speed: number | null; battery: number | null; online: boolean }
+export type LiveMember = {
+  id: string; name: string; mobile: string | null; role: string; today: number; dayStartedAt: string | null; dayEndedAt: string | null
+  pos: LivePos | null; km: number; firstAt: string | null; route?: [number, number][]
+}
+export type LiveVisit = { id: string; agentId: string; restoName: string; ownerName: string | null; status: Status; interest: Interest | null; lat: number; lng: number; visitedAt: string; agentName: string }
+export type Live = { at: string; members: LiveMember[]; visits: LiveVisit[] }
+export type DayInfo = { day: string; startedAt: string | null; endedAt: string | null; km: number; points?: number; firstAt?: string | null }
+export type Leader = { id: string; name: string; visits: number; hot: number; demo: number; won: number; score: number; rank: number; me: boolean }
+export type Nearby = { id: string; restoName: string; ownerName: string | null; ownerMobile: string | null; status: Status; interest: Interest | null; lat: number; lng: number; visitedAt: string; agentName: string; followUpAt: string | null; metres: number }
+
+/** Route colours: each team member keeps the same colour everywhere. */
+export const ROUTE_COLORS = ['#0fb866', '#f97316', '#2563eb', '#db2777', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626', '#16a34a', '#9333ea']
+export const colorFor = (id: string) => ROUTE_COLORS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % ROUTE_COLORS.length]
+export const distance = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`)

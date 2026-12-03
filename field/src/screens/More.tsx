@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { MessageCircle, Settings, Megaphone, LogOut, ChevronRight, KeyRound, CheckCircle2, Loader2, QrCode, Unlink, Sheet as SheetIcon, RefreshCw, Send, CheckCheck, Clock, AlertCircle } from 'lucide-react'
+import { MessageCircle, Settings, Megaphone, LogOut, ChevronRight, KeyRound, CheckCircle2, Loader2, QrCode, Unlink, Sheet as SheetIcon, RefreshCw, Send, CheckCheck, Clock, AlertCircle, ImagePlus, Trash2, LayoutGrid, Medal, Radar, Target, Map as MapIcon, BarChart3, Plus, CalendarClock, ListChecks, Flame, Route as RouteIcon, Users, Trophy } from 'lucide-react'
 import { api, errMsg, STATUS, INTEREST, type Status, type Interest } from '../lib/api'
 import { useApp } from '../lib/store'
 import { stopTracking } from '../lib/geo'
+import { clearWidgets, pinWidget, widgetsAvailable, syncWidgets } from '../lib/widgets'
 import { Button, Field, Input, TopBar, Toggle, Sheet, Spinner, Chips, inputCls, cn, ago, ErrorBox } from '../components/ui'
 
 export default function More() {
@@ -21,6 +22,9 @@ export default function More() {
       { icon: Settings, label: 'Message & team settings', sub: 'Intro text, alerts, approvals, Google Sheet', go: () => go({ name: 'settings' }) },
       { icon: Megaphone, label: 'Broadcast to leads', sub: 'WhatsApp offer to many owners at once', go: () => go({ name: 'broadcast' }) }
     ] : []),
+    { icon: LayoutGrid, label: 'Home-screen widgets', sub: '10 widgets: live map, goal, follow-ups and more', go: () => go({ name: 'widgets' }) },
+    { icon: Medal, label: 'Leaderboard', sub: 'Who is leading this week', go: () => go({ name: 'leaderboard' }) },
+    { icon: Radar, label: 'Near me', sub: 'Restaurants already visited around you', go: () => go({ name: 'nearby' }) },
     { icon: KeyRound, label: 'Change password', sub: 'For signing in to this app', go: () => setPw(true) }
   ]
   return (
@@ -45,7 +49,7 @@ export default function More() {
         ))}
       </div>
       <div className="px-5 pt-4">
-        <Button tone="danger" className="w-full" onClick={async () => { await api('POST', '/auth/logout', {}).catch(() => {}); await stopTracking(); setSession(null) }}><LogOut size={16} /> Sign out</Button>
+        <Button tone="danger" className="w-full" onClick={async () => { await api('POST', '/auth/logout', {}).catch(() => {}); await stopTracking(); await clearWidgets(); setSession(null) }}><LogOut size={16} /> Sign out</Button>
         <div className="mt-6 text-center text-[11px] text-ink-300">BiteChez Field · v{__APP_VERSION__}</div>
       </div>
       <Sheet open={pw} onClose={() => setPw(false)} title="Change password">
@@ -158,11 +162,72 @@ export function WhatsAppScreen() {
 }
 
 type Cfg = {
-  wa: { enabled: boolean; toOwner: boolean; toContact: boolean; toExtra: boolean; template: string; notifyNumbers: string[]; notifyEnabled: boolean }
+  wa: { enabled: boolean; toOwner: boolean; toContact: boolean; toExtra: boolean; template: string; notifyNumbers: string[]; notifyEnabled: boolean; withImage: boolean; imageHash?: string | null }
   sheet: { enabled: boolean; spreadsheetId: string; tab: string; title?: string; clientEmail?: string; lastSyncAt?: string; lastError?: string | null }
-  team: { approveSignups: boolean }
+  team: { approveSignups: boolean; dailyTarget: number }
   hasKey: boolean
   defaultTemplate: string
+  imageUrl: string | null
+}
+
+/** Shrinks a photo on the phone before upload (WhatsApp shows about 1280 px anyway). */
+export async function shrinkImage(file: File, max = 1280): Promise<string> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, no) => {
+      const i = new Image()
+      i.onload = () => ok(i)
+      i.onerror = () => no(new Error('This file is not a picture'))
+      i.src = url
+    })
+    const k = Math.min(1, max / Math.max(img.width, img.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * k)
+    c.height = Math.round(img.height * k)
+    const g = c.getContext('2d')!
+    g.fillStyle = '#fff'
+    g.fillRect(0, 0, c.width, c.height)
+    g.drawImage(img, 0, 0, c.width, c.height)
+    return c.toDataURL('image/jpeg', 0.85)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** The picture sent with every WhatsApp intro (a brochure, offer or price card). */
+export function WaImagePicker({ url, onChange }: { url: string | null; onChange: (url: string | null) => void }) {
+  const say = useApp((s) => s.say)
+  const [busy, setBusy] = useState(false)
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    setBusy(true)
+    try {
+      const r = await api<{ imageUrl: string }>('PUT', '/wa/image', { data: await shrinkImage(f) })
+      onChange(r.imageUrl)
+      say('Picture saved. It goes with every intro message.')
+    } catch (e) {
+      say(errMsg(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex items-center gap-3">
+      <label className={cn('relative grid size-24 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-2xl bg-ink-50 ring-1 ring-ink-200', busy && 'opacity-60')}>
+        {url ? <img src={url} alt="" className="size-full object-cover" /> : <ImagePlus size={26} className="text-ink-400" />}
+        {busy && <Loader2 size={22} className="absolute animate-spin text-brand-600" />}
+        <input type="file" accept="image/*" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
+      </label>
+      <div className="min-w-0 flex-1 text-xs text-ink-500">
+        <b className="block text-sm text-ink-900">Picture with the intro</b>
+        A brochure, offer or price card. The message text becomes its caption.
+        <div className="mt-2 flex gap-2">
+          <label className="cursor-pointer rounded-lg bg-brand-50 px-2.5 py-1.5 font-extrabold text-brand-700">{url ? 'Change' : 'Upload'}<input type="file" accept="image/*" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} /></label>
+          {url && <button onClick={async () => { await api('DELETE', '/wa/image').catch(() => {}); onChange(null) }} className="flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 font-extrabold text-rose-600"><Trash2 size={12} /> Remove</button>}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function SettingsScreen() {
@@ -197,6 +262,10 @@ export function SettingsScreen() {
           <Toggle on={c.wa.toContact} onChange={(v) => wa('toContact', v)} label="Send to contact person" />
           <Toggle on={c.wa.toExtra} onChange={(v) => wa('toExtra', v)} label="Send to the other numbers too" />
         </div>
+        <div className="card space-y-3 p-4">
+          <WaImagePicker url={c.imageUrl} onChange={(imageUrl) => setC({ ...c, imageUrl })} />
+          {c.imageUrl && <Toggle on={c.wa.withImage} onChange={(v) => wa('withImage', v)} label="Send the picture with each intro" />}
+        </div>
         <div className="card p-4">
           <Field label="Intro message" hint={<>Use <b>{'{owner}'}</b>, <b>{'{restaurant}'}</b>, <b>{'{agent}'}</b>, <b>{'{agent_mobile}'}</b>, <b>{'{city}'}</b>. *bold* works in WhatsApp.</>}>
             <textarea value={c.wa.template} onChange={(e) => wa('template', e.target.value)} rows={9} className={cn(inputCls, 'h-auto py-3 text-sm')} />
@@ -213,7 +282,12 @@ export function SettingsScreen() {
           <div className="flex flex-wrap gap-2">{c.wa.notifyNumbers.map((n) => <button key={n} onClick={() => wa('notifyNumbers', c.wa.notifyNumbers.filter((x) => x !== n))} className="rounded-full bg-ink-100 px-3 py-1 text-xs font-bold">+91 {n} ✕</button>)}</div>
         </div>
         <div className="card p-4">
-          <Toggle on={c.team.approveSignups} onChange={(v) => setC({ ...c, team: { approveSignups: v } })} label="Approve new team accounts" sub="Recommended: anyone can install the app, only approved people can log visits" />
+          <Toggle on={c.team.approveSignups} onChange={(v) => setC({ ...c, team: { ...c.team, approveSignups: v } })} label="Approve new team accounts" sub="Recommended: anyone can install the app, only approved people can log visits" />
+          <div className="mt-4 flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-saffron-50 text-saffron-600"><Target size={19} /></span>
+            <div className="min-w-0 flex-1"><div className="text-sm font-extrabold">Daily visit goal</div><div className="text-xs text-ink-400">Shown as a ring on everyone's home screen and widgets</div></div>
+            <Input type="number" inputMode="numeric" min={1} max={100} value={c.team.dailyTarget} onChange={(e) => setC({ ...c, team: { ...c.team, dailyTarget: Math.max(1, Math.min(100, Number(e.target.value) || 1)) } })} className={cn(inputCls, 'w-20 text-center font-extrabold')} />
+          </div>
         </div>
         <div className="card p-4">
           <div className="flex items-center gap-2 text-sm font-extrabold"><SheetIcon size={17} className="text-brand-600" /> Google Sheet</div>
@@ -239,7 +313,10 @@ export function BroadcastScreen() {
   const [days, setDays] = useState(90)
   const [count, setCount] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
-  const body = { message: msg, statuses, interests, days }
+  const [withImage, setWithImage] = useState(false)
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  useEffect(() => void api<Cfg>('GET', '/config').then((c) => setImageUrl(c.imageUrl)).catch(() => {}), [])
+  const body = { message: msg, statuses, interests, days, withImage: withImage && !!imageUrl }
   useEffect(() => {
     const t = setTimeout(() => void api<{ recipients: number }>('POST', '/broadcast', { ...body, message: msg.length >= 5 ? msg : 'xxxxx', dryRun: true }).then((r) => setCount(r.recipients)).catch(() => setCount(null)), 300)
     return () => clearTimeout(t)
@@ -260,6 +337,7 @@ export function BroadcastScreen() {
         </div>
         <div className="card p-4">
           <Field label="Message" hint="{owner} and {restaurant} are filled in for each lead."><textarea value={msg} onChange={(e) => setMsg(e.target.value)} rows={7} className={cn(inputCls, 'h-auto py-3 text-sm')} /></Field>
+          <div className="mt-3">{imageUrl ? <Toggle on={withImage} onChange={setWithImage} label="Attach the WhatsApp picture" sub="The one set in Message & team settings" /> : <div className="text-xs text-ink-400">Tip: upload a picture in Message & team settings to attach it here.</div>}</div>
         </div>
         <div className="rounded-2xl bg-saffron-50 p-3 text-xs text-saffron-800 ring-1 ring-saffron-100">Messages go out slowly (a few seconds apart) to keep the number safe. Send offers only to owners you met.</div>
       </div>
@@ -269,6 +347,51 @@ export function BroadcastScreen() {
           setBusy(true)
           try { const r = await api<{ queued: number }>('POST', '/broadcast', body); say(`${r.queued} messages queued`); back() } catch (e) { say(errMsg(e), 'err') } finally { setBusy(false) }
         }}><Send size={16} /> Send to {count ?? '…'} owner{count === 1 ? '' : 's'}</Button>
+      </div>
+    </div>
+  )
+}
+
+/** The ten widgets, with a preview of each and a button that asks the launcher to place it. */
+export const WIDGETS = [
+  { kind: 'live_map', name: 'Live map', size: '4 × 3', icon: MapIcon, desc: 'Your route today with the visits on it, and a big Add visit button.' },
+  { kind: 'today', name: 'Today', size: '4 × 2', icon: BarChart3, desc: 'Visits, hot leads, follow-ups due and kilometres today.' },
+  { kind: 'quick_add', name: 'Add visit', size: '1 × 1', icon: Plus, desc: 'One tap to log a new visit.' },
+  { kind: 'goal', name: 'Daily goal', size: '2 × 2', icon: Target, desc: 'A ring that fills as you reach today’s visit goal.' },
+  { kind: 'week', name: 'This week', size: '4 × 2', icon: BarChart3, desc: 'Visits for each of the last 7 days as bars.' },
+  { kind: 'followups', name: 'Follow-ups', size: '4 × 2', icon: CalendarClock, desc: 'Next follow-ups. Tap one to open it.' },
+  { kind: 'recent', name: 'Recent visits', size: '4 × 2', icon: ListChecks, desc: 'Your last visits with their status.' },
+  { kind: 'pipeline', name: 'Pipeline', size: '4 × 1', icon: Flame, desc: 'New, follow-up, demo and won counts.' },
+  { kind: 'route', name: 'Route & streak', size: '2 × 2', icon: RouteIcon, desc: 'Kilometres today, time in the field and your streak.' },
+  { kind: 'team', name: 'Team live', size: '2 × 2', icon: Users, desc: 'Admins: who is live and team visits today. Team: your rank.' }
+] as const
+
+export function WidgetsScreen() {
+  const say = useApp((s) => s.say)
+  const native = widgetsAvailable()
+  useEffect(() => void syncWidgets(true), [])
+  return (
+    <div className="pb-10">
+      <TopBar title="Home-screen widgets" />
+      <div className="p-4">
+        <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0d3b2b] via-[#0b6b45] to-brand-500 p-5 text-white">
+          <div className="pointer-events-none absolute -top-10 -right-6 size-40 rounded-full bg-white/20 blur-2xl" />
+          <div className="relative text-lg font-extrabold">10 glass widgets for your phone</div>
+          <div className="relative mt-1 text-sm text-white/80">{native ? 'Tap Add on any widget below, or long-press your home screen › Widgets › BiteChez Field.' : 'Widgets come with the Android app. Install the BiteChez Field APK to use them.'}</div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          {WIDGETS.map((w) => (
+            <div key={w.kind} className="card flex flex-col p-3.5">
+              <div className="flex items-center gap-2">
+                <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-600 text-white"><w.icon size={17} /></span>
+                <div className="min-w-0"><div className="truncate text-sm font-extrabold">{w.name}</div><div className="text-[10px] font-bold text-ink-400">{w.size}</div></div>
+              </div>
+              <div className="mt-2 flex-1 text-xs text-ink-500">{w.desc}</div>
+              {native && <Button size="sm" className="mt-3" onClick={async () => { const ok = await pinWidget(w.kind); if (!ok) say('Long-press your home screen › Widgets › BiteChez Field to add it.') }}><Plus size={14} /> Add</Button>}
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex items-center gap-2 rounded-2xl bg-ink-50 p-3 text-xs text-ink-500"><Trophy size={15} className="shrink-0 text-saffron-500" /> Widgets refresh when you open the app and about every 30 minutes.</div>
       </div>
     </div>
   )

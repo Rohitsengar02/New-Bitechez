@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { MapPin, Users, Store, Settings as Cog, Download, RotateCcw, QrCode, Unlink, Send, Check, Ban, Shield, ShieldOff, Sheet, Flame, CalendarClock, Trophy, Radio, Trash2, ExternalLink } from 'lucide-react'
+import { MapPin, Users, Store, Settings as Cog, Download, RotateCcw, QrCode, Unlink, Send, Check, Ban, Shield, ShieldOff, Sheet, Flame, CalendarClock, Trophy, Radio, Trash2, ExternalLink, BarChart3, BatteryMedium, Route as RouteIcon, ImagePlus, Target, Medal, Play, Square } from 'lucide-react'
 import { Button, Modal, Field as FormField, inputCls, Badge, Toggle as Switch } from '@/components/ui'
 import { cn } from '@/lib/format'
 import { api, ApiError } from '@/lib/api'
@@ -49,15 +49,19 @@ type Visit = {
 }
 type Pin = { id: string; restoName: string; ownerName: string | null; status: St; lat: number; lng: number; visitedAt: string; agentName: string }
 type Person = { id: string; name: string; mobile: string | null; lat: number; lng: number; acc: number | null; at: string; today: number }
-type Member = { id: string; name: string; email: string; mobile: string | null; role: 'agent' | 'admin'; status: 'pending' | 'active' | 'blocked'; superAdmin: boolean; lastSeen: string | null; locAt: string | null; visits: number; today: number; won: number; createdAt: string }
+type Member = { id: string; name: string; email: string; mobile: string | null; role: 'agent' | 'admin'; status: 'pending' | 'active' | 'blocked'; superAdmin: boolean; lastSeen: string | null; locAt: string | null; visits: number; today: number; won: number; createdAt: string; online?: boolean; battery?: number | null; kmToday?: number; dayStartedAt?: string | null; dayEndedAt?: string | null }
+type LivePos = { lat: number; lng: number; acc: number | null; at: string; speed: number | null; battery: number | null; online: boolean }
+type LiveMember = { id: string; name: string; mobile: string | null; role: string; today: number; dayStartedAt: string | null; dayEndedAt: string | null; pos: LivePos | null; km: number; firstAt: string | null; route?: [number, number][] }
+type Live = { at: string; members: LiveMember[]; visits: (Pin & { agentId: string })[] }
+type RouteLine = { id: string; points: [number, number][]; label?: string }
 
 // ---------------------------------------------------------------- map
 const esc = (s: string | null | undefined) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-const COLORS = ['#0fb866', '#f99307', '#2563eb', '#db2777', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626']
+const COLORS = ['#0fb866', '#f97316', '#2563eb', '#db2777', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626', '#16a34a', '#9333ea']
 const colorFor = (id: string) => COLORS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
 
-function FieldMap({ pins = [], people = [], trail, onPin, onPerson, fitKey, className }: { pins?: Pin[]; people?: Person[]; trail?: { lat: number; lng: number }[]; onPin?: (id: string) => void; onPerson?: (p: Person) => void; fitKey?: string; className?: string }) {
+function FieldMap({ pins = [], people = [], trail, routes = [], onPin, onPerson, fitKey, className }: { pins?: Pin[]; people?: Person[]; trail?: { lat: number; lng: number }[]; routes?: RouteLine[]; onPin?: (id: string) => void; onPerson?: (p: Person) => void; fitKey?: string; className?: string }) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
@@ -87,6 +91,15 @@ function FieldMap({ pins = [], people = [], trail, onPin, onPerson, fitKey, clas
       L.polyline(trail.map((p) => [p.lat, p.lng] as L.LatLngTuple), { color: '#0fb866', weight: 4, opacity: 0.8, dashArray: '1 8', lineCap: 'round' }).addTo(g)
       trail.forEach((p) => pts.push([p.lat, p.lng]))
     }
+    // Route outlines: a white casing under each member's coloured line, readable on map and satellite.
+    for (const r of routes) {
+      if (r.points.length < 2) continue
+      const c = colorFor(r.id)
+      L.polyline(r.points, { color: '#fff', weight: 10, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g)
+      L.polyline(r.points, { color: c, weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).bindTooltip(esc(r.label ?? ''), { sticky: true }).addTo(g)
+      L.circleMarker(r.points[0], { radius: 5, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1, interactive: false }).addTo(g)
+      r.points.forEach((p) => pts.push(p))
+    }
     for (const v of pins) {
       const icon = L.divIcon({ className: '', html: `<div style="width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${STATUS[v.status]?.dot};border:3px solid #fff;box-shadow:0 3px 8px rgb(0 0 0/.25)"></div>`, iconSize: [22, 22], iconAnchor: [11, 26], popupAnchor: [0, -24] })
       const mk = L.marker([v.lat, v.lng], { icon }).addTo(g)
@@ -95,8 +108,8 @@ function FieldMap({ pins = [], people = [], trail, onPin, onPerson, fitKey, clas
       pts.push([v.lat, v.lng])
     }
     for (const p of people) {
-      const stale = Date.now() - new Date(p.at).getTime() > 30 * 60_000
-      const icon = L.divIcon({ className: '', html: `<div style="display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:${colorFor(p.id)};color:#fff;font:800 12px sans-serif;border:3px solid #fff;box-shadow:0 6px 14px rgb(0 0 0/.25);${stale ? 'filter:grayscale(1);opacity:.8' : ''}">${esc(initials(p.name))}</div>`, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -16] })
+      const stale = Date.now() - new Date(p.at).getTime() > 10 * 60_000
+      const icon = L.divIcon({ className: '', html: `<div class="${stale ? '' : 'bzf-live'}" style="--c:${colorFor(p.id)};display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:${colorFor(p.id)};color:#fff;font:800 12px sans-serif;border:3px solid #fff;box-shadow:0 6px 14px rgb(0 0 0/.25);${stale ? 'filter:grayscale(1);opacity:.8' : ''}">${esc(initials(p.name))}</div>`, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -16] })
       const mk = L.marker([p.lat, p.lng], { icon, zIndexOffset: 1000 }).addTo(g)
       mk.bindPopup(`<b>${esc(p.name)}</b><br><span style="color:#66746f">Seen ${esc(rel(p.at))}${p.acc ? ` · ±${Math.round(p.acc)} m` : ''}<br>${p.today} visit${p.today === 1 ? '' : 's'} today</span><br><a href="#" data-person style="color:#059652;font-weight:700">Route today ›</a>`)
       mk.on('popupopen', (e) => (e.popup.getElement() as HTMLElement | undefined)?.querySelector('[data-person]')?.addEventListener('click', (ev) => (ev.preventDefault(), cb.current.onPerson?.(p))))
@@ -107,8 +120,13 @@ function FieldMap({ pins = [], people = [], trail, onPin, onPerson, fitKey, clas
       if (pts.length === 1) m.setView(pts[0], 16)
       else if (pts.length) m.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 16 })
     }
-  }, [pins, people, trail, fitKey])
-  return <div ref={el} className={cn('z-0 h-full w-full', className)} />
+  }, [pins, people, trail, routes, fitKey])
+  return (
+    <>
+      <style>{'@keyframes bzf-ring{0%{box-shadow:0 6px 14px rgb(0 0 0/.25),0 0 0 0 color-mix(in srgb,var(--c) 55%,transparent)}100%{box-shadow:0 6px 14px rgb(0 0 0/.25),0 0 0 16px transparent}}.bzf-live{animation:bzf-ring 2s ease-out infinite}'}</style>
+      <div ref={el} className={cn('z-0 h-full w-full', className)} />
+    </>
+  )
 }
 
 function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -123,7 +141,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 const mapsLink = (lat: number, lng: number) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
 
 // ---------------------------------------------------------------- page
-type Tab = 'map' | 'visits' | 'team' | 'settings'
+type Tab = 'map' | 'visits' | 'performance' | 'team' | 'settings'
 export default function FieldPage() {
   const [tab, setTab] = useState<Tab>('map')
   const [visit, setVisit] = useState<string | null>(null)
@@ -152,13 +170,14 @@ export default function FieldPage() {
       </div>
       {s?.team?.pending ? <button onClick={() => setTab('team')} className="mt-3 w-full rounded-2xl bg-saffron-50 px-4 py-3 text-left text-sm font-semibold text-saffron-800 ring-1 ring-saffron-100">{s.team.pending} new team account{s.team.pending > 1 ? 's are' : ' is'} waiting for approval ›</button> : null}
       <div className="mt-5 flex gap-1 overflow-x-auto rounded-xl bg-white p-1 ring-1 ring-ink-100">
-        {([['map', 'Live map', MapPin], ['visits', 'Visits', Store], ['team', 'Team', Users], ['settings', 'WhatsApp & Sheet', Cog]] as const).map(([k, l, I]) => (
+        {([['map', 'Live map', MapPin], ['visits', 'Visits', Store], ['performance', 'Performance', BarChart3], ['team', 'Team', Users], ['settings', 'WhatsApp & Sheet', Cog]] as const).map(([k, l, I]) => (
           <button key={k} onClick={() => setTab(k)} className={cn('flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap', tab === k ? 'bg-brand-50 text-brand-700' : 'text-ink-500')}><I size={15} />{l}</button>
         ))}
       </div>
       <div className="mt-4">
         {tab === 'map' && <MapTab onVisit={setVisit} onPerson={(p) => setMember({ id: p.id, name: p.name })} />}
         {tab === 'visits' && <VisitsTab onVisit={setVisit} />}
+        {tab === 'performance' && <PerformanceTab onVisit={setVisit} onMember={(id, name) => setMember({ id, name })} />}
         {tab === 'team' && <TeamTab onMember={(m) => setMember({ id: m.id, name: m.name })} onChange={stats.reload} />}
         {tab === 'settings' && <SettingsTab />}
       </div>
@@ -169,31 +188,159 @@ export default function FieldPage() {
 }
 
 function MapTab({ onVisit, onPerson }: { onVisit: (id: string) => void; onPerson: (p: Person) => void }) {
-  const [days, setDays] = useState('30')
+  const [days, setDays] = useState('live')
   const [layer, setLayer] = useState('both')
+  const [focus, setFocus] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
+  const isLive = days === 'live'
   useEffect(() => {
-    const t = setInterval(() => setTick((x) => x + 1), 30_000)
+    // Live: positions and route outlines every 8 seconds. History: every 30 seconds.
+    const t = setInterval(() => setTick((x) => x + 1), isLive ? 8000 : 30_000)
     return () => clearInterval(t)
-  }, [])
-  const { data, error } = useF<{ visits: Pin[]; team: Person[] }>(`/map?days=${days}`, [tick])
-  const pins = layer === 'team' ? [] : data?.visits ?? []
-  const people = layer === 'visits' ? [] : data?.team ?? []
+  }, [isLive])
+  const hist = useF<{ visits: Pin[]; team: Person[] }>(isLive ? null : `/map?days=${days}`, [tick])
+  const live = useF<Live>(isLive ? '/live' : null, [tick])
+  const members = live.data?.members ?? []
+  const shown = focus ? members.filter((m) => m.id === focus) : members
+  const routes: RouteLine[] = isLive && layer !== 'visits' ? shown.map((m) => ({ id: m.id, points: m.route ?? [], label: `${m.name} · ${m.km} km` })) : []
+  const people: Person[] = layer === 'visits' ? [] : isLive
+    ? shown.filter((m) => m.pos).map((m) => ({ id: m.id, name: m.name, mobile: m.mobile, lat: m.pos!.lat, lng: m.pos!.lng, acc: m.pos!.acc, at: m.pos!.at, today: m.today }))
+    : hist.data?.team ?? []
+  const pins = layer === 'team' ? [] : isLive ? (live.data?.visits ?? []).filter((v) => !focus || v.agentId === focus) : hist.data?.visits ?? []
+  const error = isLive ? live.error : hist.error
+  const online = members.filter((m) => m.pos?.online).length
   return (
     <>
-      <div className="mb-3 flex flex-wrap gap-2">
-        <Select label="Period" value={days} onChange={setDays} options={[['1', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['365', 'Last year']]} />
-        <Select label="Show" value={layer} onChange={setLayer} options={[['both', 'Team and visits'], ['team', 'Team only'], ['visits', 'Visits only']]} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Select label="Period" value={days} onChange={(v) => (setDays(v), setFocus(null))} options={[['live', 'Live today (routes)'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['365', 'Last year']]} />
+        <Select label="Show" value={layer} onChange={setLayer} options={[['both', 'Routes, team and visits'], ['team', 'Routes and team'], ['visits', 'Visits only']]} />
         <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-ink-500">
           {Object.values(STATUS).map((s) => <span key={s.label} className="flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: s.dot }} />{s.label}</span>)}
         </div>
       </div>
       {error && <ErrorBox msg={error} />}
-      <div className="card h-[62vh] min-h-96 overflow-hidden">
-        <FieldMap pins={pins} people={people} fitKey={`${days}-${layer}`} onPin={onVisit} onPerson={onPerson} />
+      <div className={cn('grid gap-3', isLive && 'lg:grid-cols-[1fr_300px]')}>
+        <div className="card relative h-[64vh] min-h-96 overflow-hidden">
+          <FieldMap pins={pins} people={people} routes={routes} fitKey={`${days}-${layer}-${focus}`} onPin={onVisit} onPerson={onPerson} />
+          {isLive && (
+            <div className="pointer-events-none absolute top-3 left-14 z-[500] flex items-center gap-2 rounded-full border border-white/70 bg-white/70 px-3 py-1.5 text-xs font-extrabold shadow-lg backdrop-blur-xl">
+              <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-400 opacity-75" /><span className="relative inline-flex size-2 rounded-full bg-brand-500" /></span>
+              {online} live · {members.length} out today
+            </div>
+          )}
+        </div>
+        {isLive && (
+          <div className="card max-h-[64vh] overflow-y-auto p-2">
+            <div className="px-2 pt-1 pb-2 text-xs font-bold text-ink-400 uppercase">Team today</div>
+            {!live.data ? <Loading /> : members.length === 0 ? <div className="p-3 text-sm text-ink-500">No one has shared a location today yet. Routes show here as soon as the team opens the app.</div> : members.map((m) => (
+              <button key={m.id} onClick={() => setFocus(focus === m.id ? null : m.id)} className={cn('flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-ink-50', focus === m.id && 'bg-brand-50 ring-1 ring-brand-200')}>
+                <span className="relative grid size-9 shrink-0 place-items-center rounded-full text-xs font-extrabold text-white" style={{ background: colorFor(m.id) }}>
+                  {initials(m.name)}
+                  <span className={cn('absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-white', m.pos?.online ? 'bg-brand-500' : 'bg-ink-300')} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">{m.name}</span>
+                  <span className="block text-[11px] text-ink-500">{m.km} km · {m.today} visit{m.today === 1 ? '' : 's'}{m.pos ? ` · ${rel(m.pos.at)}` : ''}</span>
+                </span>
+                <span className="text-right text-[11px] text-ink-400">
+                  {m.pos?.battery != null && <span className={cn('flex items-center justify-end gap-0.5 font-bold', m.pos.battery < 20 && 'text-rose-600')}><BatteryMedium size={12} />{m.pos.battery}%</span>}
+                  {m.dayStartedAt && <span className="block">{m.dayEndedAt ? 'ended' : 'since'} {new Date(m.dayEndedAt ?? m.dayStartedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span>}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-      <p className="mt-2 text-xs text-ink-400">Team pins show the last place each person had the app open (refreshes every 30 s). Grey pins are older than 30 minutes. Click a person for their route.</p>
+      <p className="mt-2 text-xs text-ink-400">{isLive ? 'Live: positions and route outlines refresh every 8 seconds. Routes are kept for today and yesterday only (in memory, not the database). Click a person to see only their route.' : 'Team pins show the last place each person had the app open. Grey pins are older than 10 minutes. Click a person for their route.'}</p>
     </>
+  )
+}
+
+function PerformanceTab({ onVisit, onMember }: { onVisit: (id: string) => void; onMember: (id: string, name: string) => void }) {
+  const [period, setPeriod] = useState('week')
+  const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
+  const [day, setDay] = useState(today)
+  const lb = useF<{ rows: { id: string; name: string; visits: number; hot: number; demo: number; won: number; score: number; rank: number }[] }>(`/leaderboard?period=${period}`)
+  const att = useF<{ rows: { id: string; name: string; startedAt: string | null; endedAt: string | null; km: number | null; visits: number }[] }>(`/attendance?date=${day}`)
+  const pipe = useF<{ stages: Record<St, { n: number; hot: number }> }>('/pipeline')
+  const [moved, setMoved] = useState(0)
+  const t = (v: string | null) => (v ? new Date(v).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '—')
+  return (
+    <div className="space-y-4">
+      <div className="card p-4">
+        <div className="mb-3 flex items-center gap-2 font-extrabold"><Flame size={17} className="text-rose-500" /> Sales pipeline</div>
+        <div className="grid gap-3 md:grid-cols-5">
+          {(Object.keys(STATUS) as St[]).map((k) => <PipelineColumn key={`${k}-${moved}`} stage={k} count={pipe.data?.stages[k]?.n} hot={pipe.data?.stages[k]?.hot} onVisit={onVisit} onMoved={() => (setMoved((x) => x + 1), pipe.reload())} />)}
+        </div>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <div className="card overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-ink-100 px-4 py-3">
+            <Medal size={17} className="text-saffron-500" /><span className="flex-1 font-extrabold">Leaderboard</span>
+            <Select label="Period" value={period} onChange={setPeriod} options={[['today', 'Today'], ['week', '7 days'], ['month', 'This month']]} />
+          </div>
+          {!lb.data ? <Loading /> : (
+            <DataTable rows={lb.data.rows} keyOf={(r) => r.id} onRow={(r) => onMember(r.id, r.name)} empty="No visits in this period." cols={[
+              { h: '#', cell: (r) => <span className={cn('grid size-7 place-items-center rounded-full text-xs font-extrabold', r.rank === 1 ? 'bg-saffron-400 text-white' : r.rank <= 3 ? 'bg-ink-100' : 'text-ink-400')}>{r.rank}</span> },
+              { h: 'Name', cell: (r) => <span className="flex items-center gap-2 font-bold"><span className="size-2.5 rounded-full" style={{ background: colorFor(r.id) }} />{r.name}</span> },
+              { h: 'Visits', cell: (r) => r.visits },
+              { h: 'Hot', cell: (r) => r.hot },
+              { h: 'Demo', cell: (r) => r.demo, mobile: false },
+              { h: 'Won', cell: (r) => r.won },
+              { h: 'Points', cell: (r) => <b>{r.score}</b> }
+            ]} />
+          )}
+          <div className="px-4 py-2 text-[11px] text-ink-400">Points: visit 1 · hot lead 2 · demo 3 · won 10</div>
+        </div>
+        <div className="card overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-ink-100 px-4 py-3">
+            <Play size={15} className="text-brand-600" /><span className="flex-1 font-extrabold">Attendance</span>
+            <input type="date" aria-label="Day" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} className="h-9 rounded-xl bg-white px-2 text-sm font-semibold ring-1 ring-ink-200" />
+          </div>
+          {!att.data ? <Loading /> : (
+            <DataTable rows={att.data.rows} keyOf={(r) => r.id} onRow={(r) => onMember(r.id, r.name)} empty="No active team members." cols={[
+              { h: 'Name', cell: (r) => <b>{r.name}</b> },
+              { h: 'Started', cell: (r) => (r.startedAt ? <span className="flex items-center gap-1"><Play size={11} className="text-brand-600" />{t(r.startedAt)}</span> : <span className="text-ink-400">Not started</span>) },
+              { h: 'Ended', cell: (r) => (r.endedAt ? <span className="flex items-center gap-1"><Square size={10} className="text-ink-500" />{t(r.endedAt)}</span> : r.startedAt ? <Badge tone="green" dot>Working</Badge> : '—') },
+              { h: 'Km', cell: (r) => (r.km != null ? <span className="flex items-center gap-1"><RouteIcon size={12} className="text-ink-400" />{r.km}</span> : '—') },
+              { h: 'Visits', cell: (r) => r.visits }
+            ]} />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PipelineColumn({ stage, count, hot, onVisit, onMoved }: { stage: St; count?: number; hot?: number; onVisit: (id: string) => void; onMoved: () => void }) {
+  const { data } = useF<{ rows: Visit[] }>(`/visits?status=${stage}&pageSize=8`)
+  const mgr = can('manager')
+  const s = STATUS[stage]
+  return (
+    <div className="rounded-2xl bg-ink-50 p-2">
+      <div className="flex items-center gap-2 px-1.5 py-1">
+        <span className="size-2.5 rounded-full" style={{ background: s.dot }} />
+        <span className="flex-1 text-sm font-extrabold">{s.label}</span>
+        <span className="rounded-full bg-white px-2 text-xs font-extrabold tabular-nums">{count ?? '–'}</span>
+      </div>
+      {!!hot && <div className="px-1.5 text-[11px] font-bold text-rose-500">{hot} hot</div>}
+      <div className="mt-1 space-y-1.5">
+        {(data?.rows ?? []).map((v) => (
+          <div key={v.id} className="rounded-xl bg-white p-2 shadow-sm ring-1 ring-ink-100">
+            <button onClick={() => onVisit(v.id)} className="block w-full text-left">
+              <div className="truncate text-[13px] font-bold">{v.restoName}</div>
+              <div className="truncate text-[11px] text-ink-400">{v.agentName} · {rel(v.visitedAt)}</div>
+            </button>
+            {mgr && (
+              <select aria-label="Move to" value={stage} onChange={async (e) => (await act(() => fapi('PATCH', `/visits/${v.id}`, { status: e.target.value }), `Moved to ${STATUS[e.target.value as St].label}`)) && onMoved()} className="mt-1 h-7 w-full rounded-lg bg-ink-50 px-1 text-[11px] font-semibold">
+                {Object.entries(STATUS).map(([k, x]) => <option key={k} value={k}>{k === stage ? x.label : `Move to ${x.label}`}</option>)}
+              </select>
+            )}
+          </div>
+        ))}
+        {data && data.rows.length === 0 && <div className="px-1.5 py-2 text-[11px] text-ink-400">Empty</div>}
+      </div>
+    </div>
   )
 }
 
@@ -307,16 +454,16 @@ function VisitModal({ id, onClose }: { id: string; onClose: () => void }) {
 function RouteModal({ id, name, onClose, onVisit }: { id: string; name: string; onClose: () => void; onVisit: (id: string) => void }) {
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
   const [day, setDay] = useState(today)
-  const { data } = useF<{ points: { lat: number; lng: number; at: string }[]; visits: Pin[] }>(`/team/${id}/trail?date=${day}`)
+  const { data } = useF<{ points: { lat: number; lng: number; at: string }[]; visits: Pin[]; km?: number; kept?: boolean }>(`/team/${id}/trail?date=${day}`)
   const pins = useMemo(() => (data?.visits ?? []).map((v) => ({ ...v, agentName: name })), [data, name])
   return (
     <Modal open onClose={onClose} wide title={`${name} · route`}>
       <div className="mb-3 flex items-center gap-3">
         <input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} className={cn(inputCls, 'w-44')} />
-        <span className="text-sm text-ink-500">{data ? `${data.visits.length} visits · ${data.points.length} location points` : ''}</span>
+        <span className="text-sm text-ink-500">{data ? `${data.visits.length} visits${data.km != null ? ` · ${data.km} km` : ''}${data.kept === false ? ' · routes are kept for today and yesterday only' : ''}` : ''}</span>
       </div>
       <div className="h-[55vh] overflow-hidden rounded-2xl ring-1 ring-ink-100">
-        {data ? <FieldMap trail={data.points} pins={pins} fitKey={day} onPin={(v) => (onClose(), onVisit(v))} /> : <Loading />}
+        {data ? <FieldMap routes={[{ id, points: data.points.map((p) => [p.lat, p.lng] as [number, number]), label: name }]} pins={pins} fitKey={day} onPin={(v) => (onClose(), onVisit(v))} /> : <Loading />}
       </div>
     </Modal>
   )
@@ -335,7 +482,8 @@ function TeamTab({ onMember, onChange }: { onMember: (m: Member) => void; onChan
       <DataTable rows={data.rows} keyOf={(m) => m.id} onRow={onMember} empty="No one has signed up yet. Share the Field APK with your team; they create an account in the app." cols={[
         { h: 'Name', cell: (m) => <div><div className="flex items-center gap-1.5 font-bold">{m.name}{m.role === 'admin' && <Badge tone="gray">Admin</Badge>}</div><div className="text-xs text-ink-400">{m.email}{m.mobile ? ` · +91 ${m.mobile}` : ''}</div></div> },
         { h: 'Access', cell: (m) => <Status s={m.status === 'blocked' ? 'blocked' : m.status === 'pending' ? 'pending' : 'active'} /> },
-        { h: 'Last location', cell: (m) => (m.locAt ? rel(m.locAt) : 'never') },
+        { h: 'Live', cell: (m) => <div className="text-xs"><div className="flex items-center gap-1.5 font-bold"><span className={cn('size-2 rounded-full', m.online ? 'bg-brand-500' : 'bg-ink-300')} />{m.locAt ? rel(m.locAt) : 'not today'}</div>{m.battery != null && <div className={cn('text-ink-400', m.battery < 20 && 'text-rose-600')}>Battery {m.battery}%</div>}</div> },
+        { h: 'Day', cell: (m) => <div className="text-xs">{m.dayStartedAt ? <>{m.dayEndedAt ? 'Ended' : 'Started'} {new Date(m.dayEndedAt ?? m.dayStartedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}<div className="text-ink-400">{m.kmToday ?? 0} km</div></> : <span className="text-ink-400">Not started</span>}</div>, mobile: false },
         { h: 'Today', cell: (m) => m.today },
         { h: 'Visits', cell: (m) => m.visits },
         { h: 'Won', cell: (m) => m.won, mobile: false },
@@ -354,12 +502,37 @@ function TeamTab({ onMember, onChange }: { onMember: (m: Member) => void; onChan
 }
 
 type Cfg = {
-  wa: { enabled: boolean; toOwner: boolean; toContact: boolean; toExtra: boolean; template: string; notifyNumbers: string[]; notifyEnabled: boolean }
+  wa: { enabled: boolean; toOwner: boolean; toContact: boolean; toExtra: boolean; template: string; notifyNumbers: string[]; notifyEnabled: boolean; withImage: boolean }
   sheet: { enabled: boolean; spreadsheetId: string; tab: string; title?: string; clientEmail?: string; lastSyncAt?: string; lastError?: string | null }
-  team: { approveSignups: boolean }
+  team: { approveSignups: boolean; dailyTarget: number }
   hasKey: boolean
   defaultTemplate: string
+  imageUrl: string | null
   sync?: { synced: number; error?: string }
+}
+
+/** Shrinks a picture in the browser before upload (WhatsApp shows about 1280 px anyway). */
+async function shrinkImage(file: File, max = 1280): Promise<string> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, no) => {
+      const i = new Image()
+      i.onload = () => ok(i)
+      i.onerror = () => no(new Error('This file is not a picture'))
+      i.src = url
+    })
+    const k = Math.min(1, max / Math.max(img.width, img.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * k)
+    c.height = Math.round(img.height * k)
+    const g = c.getContext('2d')!
+    g.fillStyle = '#fff'
+    g.fillRect(0, 0, c.width, c.height)
+    g.drawImage(img, 0, 0, c.width, c.height)
+    return c.toDataURL('image/jpeg', 0.85)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }
 
 function SettingsTab() {
@@ -420,9 +593,20 @@ function SettingsTab() {
               <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={c.wa[k]} onChange={(e) => w(k, e.target.checked)} className="size-4 accent-brand-600" />{l}</label>
             ))}
           </div>
+          <div className="flex items-center gap-4 rounded-2xl bg-ink-50 p-3">
+            <label className={cn('relative grid size-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-white ring-1 ring-ink-200', mgr && 'cursor-pointer')}>
+              {c.imageUrl ? <img src={c.imageUrl} alt="WhatsApp picture" className="size-full object-cover" /> : <ImagePlus size={26} className="text-ink-400" />}
+              {mgr && <input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; let url: string | null = null; if (await act(async () => { url = (await fapi<{ imageUrl: string }>('PUT', '/wa/image', { data: await shrinkImage(f) })).imageUrl }, 'Picture saved')) setC({ ...c, imageUrl: url }) }} />}
+            </label>
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-bold">Picture with the intro</div>
+              <div className="text-xs text-ink-500">A brochure, offer or price card (JPG/PNG). The message below becomes its caption. Click the box to {c.imageUrl ? 'change' : 'upload'} it.</div>
+              {c.imageUrl && <div className="mt-2 flex flex-wrap items-center gap-3"><Toggle on={c.wa.withImage} onChange={(v) => w('withImage', v)} label="Send it with each intro" />{mgr && <button onClick={async () => (await act(() => fapi('DELETE', '/wa/image'), 'Picture removed')) && setC({ ...c, imageUrl: null })} className="text-xs font-bold text-rose-600">Remove</button>}</div>}
+            </div>
+          </div>
           <textarea value={c.wa.template} onChange={(e) => w('template', e.target.value)} rows={8} className={cn(inputCls, 'h-auto py-2 text-sm')} />
           <div className="text-xs text-ink-400">Placeholders: {'{owner} {restaurant} {agent} {agent_mobile} {city}'} · <button onClick={() => w('template', c.defaultTemplate)} className="font-bold text-brand-600">Reset text</button></div>
-          <div className="rounded-2xl rounded-tl-sm bg-[#e7ffdb] p-3 text-sm whitespace-pre-wrap">{preview}</div>
+          <div className="max-w-sm overflow-hidden rounded-2xl rounded-tl-sm bg-[#e7ffdb] text-sm shadow-sm">{c.imageUrl && c.wa.withImage && <img src={c.imageUrl} alt="" className="max-h-56 w-full object-cover" />}<div className="p-3 whitespace-pre-wrap">{preview}</div></div>
           <Toggle on={c.wa.notifyEnabled} onChange={(v) => w('notifyEnabled', v)} label="Alert admin numbers on every visit (summary with map link)" />
           <div className="flex gap-2">
             <input value={notify} onChange={(e) => setNotify(e.target.value)} placeholder="Add a number" className={inputCls} />
@@ -430,7 +614,11 @@ function SettingsTab() {
           </div>
           <div className="flex flex-wrap gap-2">{c.wa.notifyNumbers.map((n) => <button key={n} onClick={() => w('notifyNumbers', c.wa.notifyNumbers.filter((x) => x !== n))} className="rounded-full bg-ink-100 px-3 py-1 text-xs font-bold">+91 {n} ✕</button>)}</div>
           <div className="h-px bg-ink-100" />
-          <Toggle on={c.team.approveSignups} onChange={(v) => setC({ ...c, team: { approveSignups: v } })} label="New Field accounts need approval" />
+          <Toggle on={c.team.approveSignups} onChange={(v) => setC({ ...c, team: { ...c.team, approveSignups: v } })} label="New Field accounts need approval" />
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2 text-sm font-semibold"><Target size={15} className="text-saffron-500" /> Daily visit goal per person</span>
+            <input type="number" min={1} max={100} aria-label="Daily visit goal" value={c.team.dailyTarget} onChange={(e) => setC({ ...c, team: { ...c.team, dailyTarget: Math.max(1, Math.min(100, Number(e.target.value) || 1)) } })} className={cn(inputCls, 'w-24 text-center font-bold')} />
+          </div>
           {mgr && <Button tone="primary" disabled={busy} onClick={() => save(false)}>Save message settings</Button>}
         </div>
       </div>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w_sign_in">Open the app and sign in to see your day here</string>
+    <string name="w_loading">Open the app once to load your widget</string>
+    <string name="w_no_route">Your route shows here once you start moving</string>
+    <string name="w_go">Let\'s go: add your first visit</string>
+    <string name="w_add_visit">Add visit</string>
+    <string name="w_add_sub">Tap to log a restaurant</string>
+    <string name="w_today">TODAY</string>
+    <string name="w_visits">visits</string>
+    <string name="w_goal">Daily goal</string>
+    <string name="w_week">THIS WEEK</string>
+    <string name="w_followups">FOLLOW-UPS</string>
+    <string name="w_no_followups">No follow-ups planned. Nice and clear!</string>
+    <string name="w_recent">RECENT VISITS</string>
+    <string name="w_no_visits">No visits yet. Add your first one!</string>
+    <string name="w_pipeline">PIPELINE</string>
+    <string name="w_route">MY ROUTE TODAY</string>
+    <string name="w_team">TEAM TODAY</string>
+
+    <string name="wd_live_map">Live map: today\'s route with an Add visit button</string>
+    <string name="wd_today">Today: visits, hot leads and follow-ups due</string>
+    <string name="wd_quick_add">Quick add: one tap to a new visit</string>
+    <string name="wd_goal">Daily goal ring and your streak</string>
+    <string name="wd_week">This week: visits per day</string>
+    <string name="wd_followups">Next follow-ups with a call button</string>
+    <string name="wd_recent">Recent visits and their status</string>
+    <string name="wd_pipeline">Pipeline: new, follow-up, demo and won</string>
+    <string name="wd_route">My route today: distance, stops and map</string>
+    <string name="wd_team">Team today (admins) or your totals</string>
+
+    <string name="wl_live_map">Live map</string>
+    <string name="wl_today">Today</string>
+    <string name="wl_quick_add">Add visit</string>
+    <string name="wl_goal">Daily goal</string>
+    <string name="wl_week">This week</string>
+    <string name="wl_followups">Follow-ups</string>
+    <string name="wl_recent">Recent visits</string>
+    <string name="wl_pipeline">Pipeline</string>
+    <string name="wl_route">My route</string>
+    <string name="wl_team">Team</string>
+</resources>
