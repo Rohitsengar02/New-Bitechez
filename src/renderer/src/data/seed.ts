@@ -49,6 +49,8 @@ export interface MenuItem {
   gstRate?: number
   /** HSN or SAC code for the GST return. Default: 996331 (restaurant service). */
   hsn?: string
+  /** Sold by weight: the price is for 1 kg (or 1 L) and the cashier enters grams (or ml) when billing. */
+  soldBy?: 'kg' | 'L'
 }
 
 export const categories: Category[] = [

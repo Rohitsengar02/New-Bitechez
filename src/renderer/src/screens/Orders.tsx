@@ -4,7 +4,7 @@ import {
   ShoppingBag, Power, Zap, Clock, CheckCircle2, Bike, Store, QrCode, UtensilsCrossed, Plus, Receipt, Search, X, Printer, Ban, MessageCircle, ChefHat,
   Armchair, User, Phone, MapPin, StickyNote, CreditCard, Copy, Trash2, CalendarDays, ArrowRight, Undo2, Sun, Wallet, Hourglass
 } from 'lucide-react'
-import { usePos, totals, canAddItems, orderLabel, type Channel, type Order, type PayMode, type Kot } from '@/store/pos'
+import { usePos, totals, discountLabel, canAddItems, orderLabel, type Channel, type Order, type PayMode, type Kot } from '@/store/pos'
 import { Show } from '@/lib/access'
 import { Page, Segmented, Badge, Button, Toggle, StatCard, Empty, Modal, softSpring, inputCls } from '@/components/ui'
 import { inr, ago, clock, cn } from '@/lib/format'
@@ -372,7 +372,7 @@ function OrderDetail({ order: o, onClose, onPay, onAddItems }: { order: Order | 
 
           <div className="mt-3 space-y-1 rounded-2xl bg-ink-50 p-3 text-[13px]">
             <div className="flex justify-between text-ink-500"><span>Subtotal</span><span className="tabular">{inr(bill.subtotal, 2)}</span></div>
-            {bill.discount > 0 && <div className="flex justify-between text-brand-700"><span>Discount{o.discountPct ? ` (${o.discountPct}%)` : ''}</span><span className="tabular">− {inr(bill.discount, 2)}</span></div>}
+            {bill.discount > 0 && <div className="flex justify-between text-brand-700"><span>{discountLabel(o)}</span><span className="tabular">− {inr(bill.discount, 2)}</span></div>}
             <div className="flex justify-between text-ink-500"><span>GST</span><span className="tabular">{inr(bill.gst, 2)}</span></div>
             <div className="flex justify-between border-t border-ink-200 pt-1.5 text-base font-extrabold"><span>Total</span><span className="tabular">{inr(Math.round(bill.total))}</span></div>
           </div>

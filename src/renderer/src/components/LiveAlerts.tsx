@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ShoppingBag, ChefHat, ConciergeBell, X, ArrowRight, Bike, QrCode } from 'lucide-react'
+import { ShoppingBag, ChefHat, ConciergeBell, X, ArrowRight, Bike, QrCode, PackageX } from 'lucide-react'
+import { useOps } from '@/store/ops'
 import { usePos, type Order, type Kot, type ScreenId } from '@/store/pos'
 import { playAlert } from '@/lib/sound'
 import { cn } from '@/lib/format'
@@ -8,7 +9,7 @@ import { spring } from './ui'
 
 // Bottom-right cards for things that need the team: a new order from QR or an app, a new KOT, a table request.
 
-type Alert = { id: number; kind: 'order' | 'kot' | 'request'; title: string; body: string; meta?: string; go: ScreenId; cta: string; icon: 'order' | 'online' | 'qr' | 'kot' | 'request' }
+type Alert = { id: number; kind: 'order' | 'kot' | 'request' | 'stock'; title: string; body: string; meta?: string; go: ScreenId; tab?: string; cta: string; icon: 'order' | 'online' | 'qr' | 'kot' | 'request' | 'stock' }
 const LIFE = 8000
 let seq = 0
 
@@ -31,11 +32,28 @@ export function LiveAlerts() {
       timers.current.set(id, setTimeout(() => dismiss(id), LIFE))
       playAlert()
     }
+    // A raw material dropping below its minimum (after a sale, prep, wastage or a count) shows a card once.
+    const unStock = useOps.subscribe((s, prev) => {
+      if (s.rawMaterials === prev.rawMaterials || usePos.getState().locked) return
+      const was = new Map(prev.rawMaterials.map((r) => [r.id, r.stock]))
+      const crossed = s.rawMaterials.filter((r) => { const w = was.get(r.id); return w !== undefined && w >= r.min && r.stock < r.min })
+      if (!crossed.length) return
+      const q = (n: number) => Math.round(n * 100) / 100
+      push({
+        kind: 'stock',
+        icon: 'stock',
+        title: crossed.length === 1 ? `Low stock · ${crossed[0].name}` : `${crossed.length} items running low`,
+        body: crossed.map((r) => (r.stock <= 0 ? `${r.name} is out` : `${r.name} ${q(r.stock)} ${r.unit} left (min ${q(r.min)})`)).join(' · '),
+        go: 'inventory',
+        tab: 'alerts',
+        cta: 'Reorder'
+      })
+    })
     const s0 = usePos.getState()
     const seenO = new Set(s0.orders.map((o) => o.id))
     const seenK = new Set(s0.kots.map((k) => k.id))
     const seenR = new Set(s0.requests.map((r) => r.id))
-    return usePos.subscribe((s, prev) => {
+    const unsub = usePos.subscribe((s, prev) => {
       if (s.locked && prev.locked) return
       const newOrders = s.orders !== prev.orders ? s.orders.filter((o) => !seenO.has(o.id)) : []
       const newKots = s.kots !== prev.kots ? s.kots.filter((k) => !seenK.has(k.id)) : []
@@ -84,6 +102,7 @@ export function LiveAlerts() {
         push({ kind: 'request', icon: 'request', title: `Table ${r.table} · ${r.type}`, body: r.note, meta: r.source, go: 'requests', cta: 'Handle' })
       }
     })
+    return () => (unsub(), unStock())
   }, [])
 
   const tone = {
@@ -91,10 +110,11 @@ export function LiveAlerts() {
     online: 'bg-saffron-400 text-ink-900',
     qr: 'bg-brand-500 text-white',
     kot: 'bg-brand-900 text-saffron-300',
-    request: 'bg-saffron-50 text-saffron-700 ring-1 ring-saffron-200'
+    request: 'bg-saffron-50 text-saffron-700 ring-1 ring-saffron-200',
+    stock: 'bg-rose-50 text-rose-600 ring-1 ring-rose-100'
   }
-  const Icon = { order: ShoppingBag, online: Bike, qr: QrCode, kot: ChefHat, request: ConciergeBell }
-  const bar = { order: 'bg-brand-500', kot: 'bg-brand-800', request: 'bg-saffron-400' }
+  const Icon = { order: ShoppingBag, online: Bike, qr: QrCode, kot: ChefHat, request: ConciergeBell, stock: PackageX }
+  const bar = { order: 'bg-brand-500', kot: 'bg-brand-800', request: 'bg-saffron-400', stock: 'bg-rose-400' }
 
   return (
     <div className="pointer-events-none fixed right-3 bottom-[calc(var(--bb-h)+0.75rem)] left-3 z-[65] flex flex-col items-end gap-2 sm:left-auto lg:right-5 lg:bottom-5">
@@ -130,7 +150,7 @@ export function LiveAlerts() {
                   </div>
                   <div className="mt-0.5 line-clamp-2 text-xs text-ink-500">{a.body}</div>
                   <div className="mt-2 flex items-center gap-2">
-                    <button onClick={() => (usePos.getState().go(a.go), dismiss(a.id))} className="flex items-center gap-1 rounded-lg bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 ring-1 ring-brand-100 hover:bg-brand-100">
+                    <button onClick={() => (usePos.getState().go(a.go, a.tab), dismiss(a.id))} className="flex items-center gap-1 rounded-lg bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 ring-1 ring-brand-100 hover:bg-brand-100">
                       {a.cta} <ArrowRight size={12} />
                     </button>
                     <span className="text-[11px] text-ink-400">Just now{a.meta ? ` · ${a.meta}` : ''}</span>

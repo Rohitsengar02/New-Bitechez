@@ -10,9 +10,23 @@ import { taxCfg } from '@/lib/taxRates'
 
 export type Unit = 'kg' | 'g' | 'L' | 'ml' | 'pcs'
 
-export interface RawMaterial { id: string; name: string; unit: Unit; stock: number; min: number; cost: number; supplierId?: string }
+export interface RawMaterial {
+  id: string; name: string; unit: Unit; stock: number; min: number; cost: number; supplierId?: string
+  /** Group shown as a filter on the Stock tab (Dairy, Vegetables, Masala…). */
+  category?: string
+  /** Order-up-to level: reorders suggest enough to get back to this. */
+  par?: number
+  /** Use-by date of the stock on hand (YYYY-MM-DD). */
+  expiry?: string
+  /** 'prep' = made in the kitchen from other materials (gravy, dough, sugar syrup). */
+  kind?: 'raw' | 'prep'
+}
 export interface RecipeLine { rmId: string; qty: number }
-export interface StockMove { id: string; rmId: string; qty: number; reason: 'sale' | 'purchase' | 'wastage' | 'adjustment'; note?: string; ref?: string; at: number; by: string }
+/** Extra recipe details for a dish. For an item sold by weight the recipe is for 1 kg (or 1 L). */
+export interface RecipeMeta { wastePct?: number; method?: string; targetPct?: number }
+/** How a prepared material is made: one batch uses `lines` and gives `yield` of the material. */
+export interface PrepRecipe { yield: number; lines: RecipeLine[] }
+export interface StockMove { id: string; rmId: string; qty: number; reason: 'sale' | 'purchase' | 'wastage' | 'adjustment' | 'production' | 'count'; note?: string; ref?: string; at: number; by: string }
 export interface Supplier { id: string; name: string; phone: string; category: string; gstin?: string; balance: number }
 export interface PoLine { rmId: string; qty: number; rate: number }
 export interface PurchaseOrder { id: string; no: number; supplierId: string; lines: PoLine[]; status: 'draft' | 'ordered' | 'received'; at: number; receivedAt?: number }
@@ -46,7 +60,51 @@ export interface Automation { id: string; name: string; trigger: string; type: '
 export interface WaMessage { id: string; to: string; name: string; automation: string; text: string; at: number; status: 'queued' | 'scheduled' | 'sent'; sendAt?: number }
 export interface Campaign { id: string; name: string; segment: string; template: string; at: number; recipients: number; status: 'draft' | 'queued' }
 export interface GiftCard { id: string; code: string; kind: 'Gift card' | 'Wallet'; holder: string; phone: string; initial: number; balance: number; expires: string; active: boolean }
-export interface Coupon { id: string; code: string; kind: 'percent' | 'flat'; value: number; minBill: number; validTill: string; uses: number; active: boolean; happyHour?: string }
+export interface Coupon {
+  id: string; code: string; kind: 'percent' | 'flat'; value: number; minBill: number; validTill: string; uses: number; active: boolean
+  /** 'HH:MM-HH:MM': the coupon only works in this window each day. */
+  happyHour?: string
+  /** Most a percent coupon can take off one bill (₹). */
+  maxOff?: number
+  /** Stops working after this many bills. */
+  maxUses?: number
+  /** First day it works (YYYY-MM-DD). */
+  validFrom?: string
+  /** Shown to the cashier in the POS list, e.g. "Weekday lunch offer". */
+  note?: string
+}
+
+/** Whether a coupon can go on a bill of this size right now, and why not. */
+export function couponCheck(c: Coupon, subtotal: number, at = new Date()): { ok: boolean; why?: string } {
+  const today = localDay(at)
+  if (!c.active) return { ok: false, why: 'Turned off' }
+  if (c.validTill && c.validTill < today) return { ok: false, why: 'Expired' }
+  if (c.validFrom && c.validFrom > today) return { ok: false, why: `Starts ${new Date(c.validFrom).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` }
+  if (c.maxUses && c.uses >= c.maxUses) return { ok: false, why: 'Used up' }
+  if (c.happyHour) {
+    const [a, b] = c.happyHour.split('-').map((x) => x.trim())
+    const hm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+    if (a && b && !(a <= b ? hm >= a && hm < b : hm >= a || hm < b)) return { ok: false, why: `Only ${a} to ${b}` }
+  }
+  if (subtotal < (c.minBill || 0)) return { ok: false, why: `Bill must be ₹${c.minBill}+ (add ₹${Math.ceil(c.minBill - subtotal)})` }
+  return { ok: true }
+}
+/** Rupees a coupon takes off a bill of this size. */
+export function couponOff(c: Pick<Coupon, 'kind' | 'value' | 'maxOff'>, subtotal: number) {
+  const raw = c.kind === 'flat' ? c.value : (subtotal * c.value) / 100
+  return Math.max(0, Math.min(subtotal, c.kind === 'percent' && c.maxOff ? Math.min(raw, c.maxOff) : raw))
+}
+
+/** Inventory alert rules for the outlet. */
+export interface InventorySettings {
+  /** Days before the use-by date that a material shows as expiring. */
+  expiryDays: number
+  /** Warn when stock lasts fewer than this many days at the last 7 days' usage. */
+  coverDays: number
+  /** Show dishes as sold out in the POS when an ingredient cannot make one more plate. */
+  blockWhenOut: boolean
+}
+export const inventoryDefaults: InventorySettings = { expiryDays: 3, coverDays: 2, blockWhenOut: false }
 
 export interface OutletSettings {
   name: string; address: string; phone: string; gstin: string; fssai: string; billFooter: string
@@ -58,6 +116,7 @@ export interface OutletSettings {
   /** Game Zone on the guest QR page: points per ₹1 of discount and the limits. */
   gameZone?: GameZoneSettings
   loyalty?: LoyaltySettings
+  inventory?: InventorySettings
 }
 export interface GameZoneSettings { on: boolean; pointsPerRupee: number; maxEarnPerOrder: number; maxRedeemPerBill: number; minRedeem: number }
 export const gameZoneDefaults: GameZoneSettings = { on: true, pointsPerRupee: 10, maxEarnPerOrder: 150, maxRedeemPerBill: 100, minRedeem: 100 }
@@ -139,6 +198,8 @@ const automations: Automation[] = [
 interface OpsState {
   rawMaterials: RawMaterial[]
   recipes: Record<string, RecipeLine[]>
+  recipeMeta: Record<string, RecipeMeta>
+  preps: Record<string, PrepRecipe>
   moves: StockMove[]
   suppliers: Supplier[]
   pos: PurchaseOrder[]
@@ -162,6 +223,16 @@ interface OpsState {
   move: (rmId: string, qty: number, reason: StockMove['reason'], by: string, note?: string, ref?: string) => void
   upsertRm: (r: RawMaterial) => void
   setRecipe: (itemId: string, lines: RecipeLine[]) => void
+  setRecipeMeta: (itemId: string, meta: RecipeMeta) => void
+  setPrep: (rmId: string, p: PrepRecipe | null) => void
+  /** Makes batches of a prepared material: uses its ingredients and adds the yield. */
+  produce: (rmId: string, batches: number, by: string) => boolean
+  /** Saves a physical stock count: each difference goes in the ledger. Returns the value of the difference. */
+  saveCount: (counts: Record<string, number>, by: string, note?: string) => number
+  removeRm: (id: string) => void
+  /** Counts one more use of a coupon (when a bill with it is paid). */
+  useCoupon: (id: string) => void
+  removeCoupon: (id: string) => void
   upsertSupplier: (s: Supplier) => void
   createPo: (supplierId: string, lines: PoLine[]) => void
   setPoStatus: (id: string, status: PurchaseOrder['status'], by: string) => void
@@ -200,6 +271,8 @@ export const useOps = create<OpsState>()(
     (set, get) => ({
       rawMaterials: rm,
       recipes,
+      recipeMeta: {},
+      preps: {},
       moves: rm.map((r, i) => ({ id: `mv${i}`, rmId: r.id, qty: r.stock, reason: 'purchase' as const, note: 'Opening stock', at: now - 3 * day, by: 'Priya Nair' })),
       suppliers: [
         { id: 'sp1', name: 'Amul Dairy Distributors', phone: '+91 98110 22334', category: 'Dairy', gstin: '07AAACA1234B1Z2', balance: 12400 },
@@ -261,6 +334,47 @@ export const useOps = create<OpsState>()(
       },
       upsertRm: (r) => set((s) => ({ rawMaterials: s.rawMaterials.some((x) => x.id === r.id) ? s.rawMaterials.map((x) => (x.id === r.id ? r : x)) : [...s.rawMaterials, r] })),
       setRecipe: (itemId, lines) => set((s) => ({ recipes: { ...s.recipes, [itemId]: lines } })),
+      setRecipeMeta: (itemId, meta) => set((s) => ({ recipeMeta: { ...s.recipeMeta, [itemId]: meta } })),
+      setPrep: (rmId, p) =>
+        set((s) => {
+          const preps = { ...s.preps }
+          if (p) preps[rmId] = p
+          else delete preps[rmId]
+          return { preps }
+        }),
+      produce: (rmId, batches, by) => {
+        const s = get()
+        const p = s.preps[rmId]
+        const r = s.rawMaterials.find((x) => x.id === rmId)
+        if (!p || !r || batches <= 0 || !p.lines.length) return false
+        const ref = newId('prod')
+        for (const l of p.lines) get().move(l.rmId, -Math.round(l.qty * batches * 1000) / 1000, 'production', by, `Made ${Math.round(p.yield * batches * 1000) / 1000} ${r.unit} ${r.name}`, ref)
+        get().move(rmId, Math.round(p.yield * batches * 1000) / 1000, 'production', by, `${batches} batch${batches === 1 ? '' : 'es'}`, ref)
+        const cost = Math.round(matCost(rmId, get().rawMaterials, get().preps) * 100) / 100
+        if (cost > 0) set((st) => ({ rawMaterials: st.rawMaterials.map((x) => (x.id === rmId ? { ...x, cost } : x)) }))
+        return true
+      },
+      saveCount: (counts, by, note) => {
+        let value = 0
+        const ref = newId('cnt')
+        for (const [id, counted] of Object.entries(counts)) {
+          const r = get().rawMaterials.find((x) => x.id === id)
+          if (!r || !Number.isFinite(counted)) continue
+          const diff = Math.round((counted - r.stock) * 1000) / 1000
+          if (!diff) continue
+          value += diff * r.cost
+          get().move(id, diff, 'count', by, note || 'Stock count', ref)
+        }
+        return Math.round(value)
+      },
+      removeRm: (id) =>
+        set((s) => ({
+          rawMaterials: s.rawMaterials.filter((x) => x.id !== id),
+          recipes: Object.fromEntries(Object.entries(s.recipes).map(([k, ls]) => [k, ls.filter((l) => l.rmId !== id)])),
+          preps: Object.fromEntries(Object.entries(s.preps).filter(([k]) => k !== id).map(([k, p]) => [k, { ...p, lines: p.lines.filter((l) => l.rmId !== id) }]))
+        })),
+      useCoupon: (id) => set((s) => ({ coupons: s.coupons.map((c) => (c.id === id ? { ...c, uses: c.uses + 1 } : c)) })),
+      removeCoupon: (id) => set((s) => ({ coupons: s.coupons.filter((c) => c.id !== id) })),
       upsertSupplier: (sp) => set((s) => ({ suppliers: s.suppliers.some((x) => x.id === sp.id) ? s.suppliers.map((x) => (x.id === sp.id ? sp : x)) : [...s.suppliers, sp] })),
       createPo: (supplierId, lines) => {
         set((s) => ({ pos: [{ id: newId('po'), no: s.nextPo, supplierId, lines, status: 'ordered', at: Date.now() }, ...s.pos], nextPo: s.nextPo + 1 }))
@@ -271,7 +385,16 @@ export const useOps = create<OpsState>()(
         if (!po || po.status === status) return
         set((s) => ({ pos: s.pos.map((p) => (p.id === id ? { ...p, status, receivedAt: status === 'received' ? Date.now() : p.receivedAt } : p)) }))
         if (status === 'received') {
-          for (const l of po.lines) get().move(l.rmId, l.qty, 'purchase', by, `PO #${po.no}`, po.id)
+          for (const l of po.lines) {
+            // Cost per unit becomes the weighted average of the stock on hand and this delivery.
+            const r = get().rawMaterials.find((x) => x.id === l.rmId)
+            if (r && l.qty > 0 && l.rate > 0) {
+              const have = Math.max(0, r.stock)
+              const cost = Math.round(((have * r.cost + l.qty * l.rate) / (have + l.qty)) * 100) / 100
+              set((st) => ({ rawMaterials: st.rawMaterials.map((x) => (x.id === r.id ? { ...x, cost } : x)) }))
+            }
+            get().move(l.rmId, l.qty, 'purchase', by, `PO #${po.no}`, po.id)
+          }
           const total = po.lines.reduce((a, l) => a + l.qty * l.rate, 0)
           set((s) => ({ suppliers: s.suppliers.map((x) => (x.id === po.supplierId ? { ...x, balance: x.balance + total } : x)) }))
         }
@@ -328,7 +451,7 @@ export const useOps = create<OpsState>()(
       // Older saves don't have the HR lists yet.
       merge: (saved, cur) => {
         const s = (saved ?? {}) as Partial<OpsState>
-        return { ...cur, ...s, hrPolicy: { ...cur.hrPolicy, ...(s.hrPolicy ?? {}) }, dayMarks: s.dayMarks ?? [], ledger: s.ledger ?? [], payslips: s.payslips ?? [], holidays: s.holidays ?? [] }
+        return { ...cur, ...s, hrPolicy: { ...cur.hrPolicy, ...(s.hrPolicy ?? {}) }, dayMarks: s.dayMarks ?? [], ledger: s.ledger ?? [], payslips: s.payslips ?? [], holidays: s.holidays ?? [], recipeMeta: s.recipeMeta ?? {}, preps: s.preps ?? {} }
       }
     }
   )
@@ -338,7 +461,67 @@ export const useOps = create<OpsState>()(
 taxCfg.defaultRate = useOps.getState().outlet.gstRate ?? 5
 useOps.subscribe((s) => (taxCfg.defaultRate = s.outlet.gstRate ?? 5))
 
-/** Cost of one plate of a menu item from its recipe. */
-export function plateCost(itemId: string, recipesMap = useOps.getState().recipes, mats = useOps.getState().rawMaterials) {
-  return (recipesMap[itemId] ?? []).reduce((a, l) => a + l.qty * (mats.find((m) => m.id === l.rmId)?.cost ?? 0), 0)
+/** Cost of one unit of a material. A prepared material with a recipe costs what its ingredients cost per unit made. */
+export function matCost(rmId: string, mats = useOps.getState().rawMaterials, preps = useOps.getState().preps, depth = 0): number {
+  const r = mats.find((m) => m.id === rmId)
+  const p = preps?.[rmId]
+  if (p && p.lines.length && p.yield > 0 && depth < 4) return p.lines.reduce((a, l) => a + l.qty * matCost(l.rmId, mats, preps, depth + 1), 0) / p.yield
+  return r?.cost ?? 0
 }
+
+/** Cost of one plate of a menu item from its recipe, with its prep wastage. For an item sold by weight: the cost of 1 kg (or 1 L). */
+export function plateCost(itemId: string, recipesMap = useOps.getState().recipes, mats = useOps.getState().rawMaterials, preps = useOps.getState().preps, meta = useOps.getState().recipeMeta) {
+  const base = (recipesMap[itemId] ?? []).reduce((a, l) => a + l.qty * matCost(l.rmId, mats, preps), 0)
+  return base * (1 + (meta?.[itemId]?.wastePct ?? 0) / 100)
+}
+
+/** Quantity of each material one sale of a dish uses (recipe × wastage), per plate or per kg. */
+export function usesPerSale(itemId: string, s: Pick<OpsState, 'recipes' | 'recipeMeta'> = useOps.getState()) {
+  const k = 1 + (s.recipeMeta?.[itemId]?.wastePct ?? 0) / 100
+  return (s.recipes[itemId] ?? []).map((l) => ({ rmId: l.rmId, qty: l.qty * k }))
+}
+
+/** How many more plates (or kg) of a dish the stock can make. Infinity when the dish has no recipe. */
+export function portionsLeft(itemId: string, s: Pick<OpsState, 'recipes' | 'recipeMeta' | 'rawMaterials'> = useOps.getState()) {
+  let n = Infinity
+  for (const u of usesPerSale(itemId, s)) {
+    if (u.qty <= 0) continue
+    const r = s.rawMaterials.find((m) => m.id === u.rmId)
+    if (!r) continue
+    n = Math.min(n, Math.max(0, r.stock) / u.qty)
+  }
+  return n
+}
+
+/** Average a material used per day over the last 7 days (sales, prep and wastage). */
+export function dailyUse(rmId: string, moves: StockMove[], days = 7) {
+  const from = Date.now() - days * 86400000
+  const used = -moves.filter((m) => m.rmId === rmId && m.at > from && m.qty < 0 && (m.reason === 'sale' || m.reason === 'production' || m.reason === 'wastage')).reduce((a, m) => a + m.qty, 0)
+  return used / days
+}
+
+export type StockAlert = { rm: RawMaterial; kind: 'out' | 'low' | 'expired' | 'expiring' | 'cover'; text: string; order: number }
+/** Everything in inventory that needs attention, most urgent first. */
+export function stockAlerts(s: Pick<OpsState, 'rawMaterials' | 'moves' | 'outlet'> = useOps.getState()): StockAlert[] {
+  const cfg = { ...inventoryDefaults, ...(s.outlet.inventory ?? {}) }
+  const today = localDay()
+  const soon = localDay(Date.now() + cfg.expiryDays * 86400000)
+  const out: StockAlert[] = []
+  const q = (n: number, u: string) => `${Math.round(n * 100) / 100} ${u}`
+  for (const r of s.rawMaterials) {
+    if (r.stock <= 0) out.push({ rm: r, kind: 'out', text: 'Out of stock', order: 0 })
+    else if (r.stock < r.min) out.push({ rm: r, kind: 'low', text: `${q(r.stock, r.unit)} left, minimum ${q(r.min, r.unit)}`, order: 1 })
+    else {
+      const use = dailyUse(r.id, s.moves)
+      if (use > 0 && r.stock / use < cfg.coverDays) out.push({ rm: r, kind: 'cover', text: `Lasts about ${Math.max(0.1, Math.round((r.stock / use) * 10) / 10)} day${r.stock / use >= 1.05 ? 's' : ''} at ${q(use, r.unit)}/day`, order: 3 })
+    }
+    if (r.expiry && r.stock > 0) {
+      if (r.expiry < today) out.push({ rm: r, kind: 'expired', text: `Expired on ${new Date(r.expiry).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`, order: 0.5 })
+      else if (r.expiry <= soon) out.push({ rm: r, kind: 'expiring', text: r.expiry === today ? 'Use by today' : `Use by ${new Date(r.expiry).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`, order: 2 })
+    }
+  }
+  return out.sort((a, b) => a.order - b.order || a.rm.name.localeCompare(b.rm.name))
+}
+
+/** Suggested quantity to reorder: back up to the par level (or twice the minimum). */
+export const reorderQty = (r: RawMaterial) => Math.max(0, Math.ceil(((r.par && r.par > r.min ? r.par : r.min * 2) - Math.max(0, r.stock)) * 100) / 100)

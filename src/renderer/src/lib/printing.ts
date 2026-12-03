@@ -5,7 +5,7 @@ import { bridge, isDesktop, isNative, type SerialOpts } from './platform'
 import {
   billDoc, kotDoc, refundDoc, testDoc, docLines, toEscpos, toRaster, toCanvas, receiptPage, toB64, fromB64, colsFor, defaultTemplate, Doc, type Font, type LogoBits, type Paper, type ReceiptBill, type ReceiptTemplate
 } from './escpos'
-import { totals, lineTotal, type Order, type Kot } from '@/store/pos'
+import { totals, lineTotal, discountLabel, type Order, type Kot } from '@/store/pos'
 import { useOps } from '@/store/ops'
 import { kotSlips } from './kotRouting'
 import { bridgePrint, bridgeStatus, type BridgeTarget } from './printBridge'
@@ -578,7 +578,7 @@ export function billOf(o: Order, draft = false): ReceiptBill {
     lines: o.lines.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : '') + (l.addOns?.length ? ` + ${l.addOns.join(', ')}` : ''), qty: l.qty, price: lineTotal(l) / Math.max(1, l.qty) })),
     subtotal: t.subtotal,
     discount: t.discount,
-    discountLabel: o.discountPct ? `Discount ${o.discountPct}%` : 'Discount',
+    discountLabel: discountLabel(o),
     gst: t.gst,
     total: t.total,
     payMode: o.payMode,

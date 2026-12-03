@@ -3,16 +3,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Search, Heart, Plus, Minus, UtensilsCrossed, ShoppingBag, Bike, Armchair, Users, ChevronDown, StickyNote, BadgePercent, Split, PauseCircle,
-  ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star, Globe, Loader2, AlertCircle, UserRound, PlusCircle
+  ChefHat, CreditCard, FileText, Receipt, Trash2, LayoutGrid, Banknote, Smartphone, CheckCircle2, Printer, RotateCcw, X, ChevronUp, Star, Globe, Loader2, AlertCircle, UserRound, PlusCircle, Scale, Ticket, Check
 } from 'lucide-react'
-import { usePos, totals, type Channel, type PayMode, type Order } from '@/store/pos'
+import { usePos, totals, couponPct, discountLabel, type Channel, type PayMode, type Order, type BillCoupon } from '@/store/pos'
 import type { MenuItem, CategoryId } from '@/data/seed'
 import { sortedCategories, floorNames, openOrderOf, orderLabel } from '@/store/pos'
 import { ItemPhoto } from '@/components/ItemPhoto'
 import { Button, Badge, VegDot, AnimatedNumber, Modal, Segmented, Empty, Field, spring, softSpring, inputCls } from '@/components/ui'
 import { inr, cn } from '@/lib/format'
 import { tableState } from '@/store/pos'
-import { useOps } from '@/store/ops'
+import { useOps, couponCheck, couponOff, portionsLeft, inventoryDefaults, type Coupon } from '@/store/ops'
+import { fmtWeight, priceFor, smallUnit, WEIGHT_PRESETS } from '@/lib/weight'
 import { useOnlineGateway, payOrderOnline, providerName } from '@/lib/onlinePay'
 import { errMsg } from '@/lib/api'
 import { showNow, useShow, Show } from '@/lib/access'
@@ -22,9 +23,9 @@ type Cat = CategoryId | 'all' | 'fav'
 
 const tagTone = { Bestseller: 'green', Popular: 'amber', New: 'blue', 'Chef special': 'violet' } as const
 
-function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuItem; onAdd: () => void; fav: boolean; onFav: () => void; qtyInCart: number; index: number }) {
+function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index, noStock }: { item: MenuItem; onAdd: () => void; fav: boolean; onFav: () => void; qtyInCart: number; index: number; noStock?: boolean }) {
   const [pops, setPops] = useState<number[]>([])
-  const out = !item.available || item.stock <= 0
+  const out = !item.available || item.stock <= 0 || !!noStock
   const add = () => {
     if (out) return
     onAdd()
@@ -58,7 +59,9 @@ function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuIte
             <Heart size={14} className={fav ? 'fill-rose-500 text-rose-500' : 'text-ink-400'} />
           </motion.span>
         </button>
-        {(item.variants || item.addOns) && <span className="absolute bottom-1.5 left-1.5 rounded-md bg-white/85 px-1.5 py-0.5 text-[9.5px] font-bold text-ink-600 backdrop-blur">Customisable</span>}
+        {item.soldBy ? (
+          <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-md bg-saffron-400 px-1.5 py-0.5 text-[9.5px] font-bold text-ink-900"><Scale size={10} /> By weight</span>
+        ) : (item.variants || item.addOns) && <span className="absolute bottom-1.5 left-1.5 rounded-md bg-white/85 px-1.5 py-0.5 text-[9.5px] font-bold text-ink-600 backdrop-blur">Customisable</span>}
         {item.stock <= 6 && !out && <span className={cn('absolute bottom-1.5 rounded-md', qtyInCart > 0 ? 'right-9' : 'right-1.5', ' bg-rose-500 px-1.5 py-0.5 text-[9.5px] font-bold text-white')}>{item.stock} left</span>}
         {out && <span className="absolute inset-x-0 bottom-0 bg-ink-900/70 py-1 text-center text-[10px] font-bold text-white">OUT OF STOCK</span>}
         <AnimatePresence>
@@ -79,7 +82,7 @@ function ItemCard({ item, onAdd, fav, onFav, qtyInCart, index }: { item: MenuIte
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-400"><VegDot veg={item.veg} /> {item.veg ? 'Veg' : 'Non-veg'}{item.prepMins ? ` · ${item.prepMins} min` : ''}</div>
         )}
         <div className="mt-1.5 flex items-center justify-between">
-          <span className="text-[13.5px] font-bold text-brand-700 tabular">{inr(item.price)}</span>
+          <span className="text-[13.5px] font-bold text-brand-700 tabular">{inr(item.price)}{item.soldBy && <span className="text-[11px] font-semibold text-ink-400">/{item.soldBy}</span>}</span>
           <span className="hidden rounded-md bg-ink-50 px-1.5 py-0.5 text-[10px] font-bold text-ink-400 ring-1 ring-ink-100 sm:inline">{item.code}</span>
           <span className="relative grid size-7 place-items-center rounded-full bg-brand-50 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
             <Plus size={15} strokeWidth={2.6} />
@@ -167,6 +170,74 @@ function CustomiseModal({ item, onClose }: { item: MenuItem | null; onClose: () 
           </div>
         </div>
       )}
+    </Modal>
+  )
+}
+
+/** Items sold by weight: the cashier types grams (or ml), or taps a preset. The price is worked out from the per-kg rate. */
+function WeightModal({ item, onClose }: { item: MenuItem | null; onClose: () => void }) {
+  const addItem = usePos((s) => s.addItem)
+  const [text, setText] = useState('')
+  const [big, setBig] = useState(false)
+  const [packs, setPacks] = useState(1)
+  useEffect(() => {
+    if (item) (setText(''), setBig(false), setPacks(1))
+  }, [item])
+  if (!item?.soldBy) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
+  const u = item.soldBy
+  const sm = smallUnit(u)
+  const n = Number(text) || 0
+  const w = big ? n : n / 1000
+  const price = priceFor(item.price, w)
+  const ok = w > 0 && w <= 500
+  const add = () => ok && (addItem(item, { weight: Math.round(w * 1000) / 1000, qty: packs }), onClose())
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={<span className="flex items-center gap-2"><ItemPhoto item={item} className="size-9" emojiClass="text-xl" />{item.name}<span className="text-sm font-semibold text-ink-400">{inr(item.price)}/{u}</span></span>}
+      footer={
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 rounded-xl bg-white p-1 ring-1 ring-ink-200" title="Number of packs of this weight">
+            <button className="grid size-8 place-items-center rounded-lg hover:bg-ink-100" onClick={() => setPacks(Math.max(1, packs - 1))} aria-label="Fewer packs"><Minus size={15} /></button>
+            <span className="w-8 text-center text-sm font-bold tabular">{packs}×</span>
+            <button className="grid size-8 place-items-center rounded-lg hover:bg-ink-100" onClick={() => setPacks(packs + 1)} aria-label="More packs"><Plus size={15} /></button>
+          </div>
+          <Button tone="primary" size="lg" className="flex-1" disabled={!ok} onClick={add} data-testid="weight-add">
+            {ok ? <>Add {fmtWeight(w, u)}{packs > 1 ? ` × ${packs}` : ''} · <AnimatedNumber value={price * packs} format={(x) => inr(x, 2)} /></> : `Enter the weight in ${big ? u : sm}`}
+          </Button>
+        </div>
+      }
+    >
+      <div className="mb-3 flex items-stretch gap-2">
+        <div className="relative flex-1">
+          <Scale size={20} className="absolute top-1/2 left-4 -translate-y-1/2 text-saffron-500" />
+          <input
+            autoFocus
+            inputMode="decimal"
+            value={text}
+            onChange={(e) => setText(e.target.value.replace(/[^\d.]/g, '').slice(0, 8))}
+            onKeyDown={(e) => e.key === 'Enter' && add()}
+            placeholder={big ? '0.5' : '250'}
+            className={cn(inputCls, 'h-16 pl-12 text-3xl font-extrabold tabular')}
+            data-testid="weight-input"
+            aria-label={`Weight in ${big ? u : sm}`}
+          />
+        </div>
+        <Segmented id="w-unit" className="self-center" value={big ? 'big' : 'small'} onChange={(v) => { const x = Number(text) || 0; setBig(v === 'big'); if (x) setText(String(v === 'big' ? x / 1000 : Math.round(x * 1000))) }} options={[{ value: 'small', label: sm }, { value: 'big', label: u }]} />
+      </div>
+      <div className="grid grid-cols-5 gap-2">
+        {WEIGHT_PRESETS.map((p) => {
+          const on = Math.abs(w - p) < 0.0005
+          return (
+            <motion.button key={p} whileTap={{ scale: 0.94 }} onClick={() => setText(String(big ? p : Math.round(p * 1000)))} className={cn('rounded-xl px-1 py-2.5 text-center ring-1 transition', on ? 'bg-saffron-50 ring-2 ring-saffron-400' : 'ring-ink-200 hover:ring-ink-300')}>
+              <div className="text-sm font-extrabold">{fmtWeight(p, u)}</div>
+              <div className="text-[11px] font-semibold text-ink-400 tabular">{inr(priceFor(item.price, p), p < 1 ? 2 : 0)}</div>
+            </motion.button>
+          )
+        })}
+      </div>
+      <p className="mt-3 text-xs text-ink-400">Weigh it on the scale and type the reading. The KOT and the bill show the weight, and stock goes down by it.</p>
     </Modal>
   )
 }
@@ -363,13 +434,78 @@ export function Receipt80({ order }: { order: Order }) {
       ))}
       <div className="my-2 border-t border-dashed border-ink-300" />
       <div className="flex justify-between"><span>Subtotal</span><span>{t.subtotal.toFixed(2)}</span></div>
-      {t.discount > 0 && <div className="flex justify-between"><span>Discount</span><span>-{t.discount.toFixed(2)}</span></div>}
+      {t.discount > 0 && <div className="flex justify-between"><span>{discountLabel(order)}</span><span>-{t.discount.toFixed(2)}</span></div>}
       <div className="flex justify-between"><span>CGST 2.5%</span><span>{(t.gst / 2).toFixed(2)}</span></div>
       <div className="flex justify-between"><span>SGST 2.5%</span><span>{(t.gst / 2).toFixed(2)}</span></div>
       <div className="mt-1 flex justify-between text-[13px] font-bold"><span>TOTAL</span><span>₹{t.total.toFixed(2)}</span></div>
       <div className="mt-1">Paid: {order.payMode}</div>
       <div className="my-2 border-t border-dashed border-ink-300" />
       <div className="text-center">{outlet.billFooter || 'Thank you! Come hungry again 🧡'}</div>
+    </div>
+  )
+}
+
+/** Coupons made in Marketing › Coupons, ready to tap. Ones that can't be used on this bill say why. */
+function CouponPicker({ subtotal, applied, onApply, onRemove }: { subtotal: number; applied?: BillCoupon; onApply: (c: Coupon) => void; onRemove: () => void }) {
+  const coupons = useOps((s) => s.coupons)
+  const [code, setCode] = useState('')
+  const [err, setErr] = useState('')
+  const list = coupons
+    .map((c) => ({ c, chk: couponCheck(c, subtotal), off: couponOff(c, subtotal) }))
+    .filter((x) => x.c.active)
+    .sort((a, b) => Number(b.chk.ok) - Number(a.chk.ok) || b.off - a.off)
+  const byCode = () => {
+    const c = coupons.find((x) => x.code.toUpperCase() === code.trim().toUpperCase())
+    if (!c) return setErr('No coupon with this code. Make it in Marketing › Coupons.')
+    const chk = couponCheck(c, subtotal)
+    if (!chk.ok) return setErr(`${c.code}: ${chk.why}`)
+    setErr('')
+    setCode('')
+    onApply(c)
+  }
+  const terms = (c: Coupon) => [c.kind === 'percent' ? `${c.value}% off` : `₹${c.value} off`, c.maxOff && c.kind === 'percent' ? `up to ₹${c.maxOff}` : '', c.minBill ? `on ₹${c.minBill}+` : 'any bill', c.happyHour ? c.happyHour.replace('-', ' to ') : ''].filter(Boolean).join(' · ')
+  return (
+    <div data-testid="coupon-picker">
+      <div className="mb-3 flex gap-2">
+        <div className="relative flex-1">
+          <Ticket size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-saffron-500" />
+          <input value={code} onChange={(e) => (setCode(e.target.value.toUpperCase().replace(/\s/g, '')), setErr(''))} onKeyDown={(e) => e.key === 'Enter' && code && byCode()} placeholder="Type a coupon code" className={cn(inputCls, 'pl-9 font-mono font-bold tracking-wide uppercase')} />
+        </div>
+        <Button tone="primary" disabled={!code} onClick={byCode}>Apply</Button>
+      </div>
+      {err && <div className="mb-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600">{err}</div>}
+      {list.length ? (
+        <div className="scroll-thin -mx-1 max-h-[46vh] space-y-2 overflow-y-auto px-1 py-0.5">
+          {list.map(({ c, chk, off }, i) => {
+            const on = applied?.id === c.id
+            return (
+              <motion.button
+                key={c.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: Math.min(i * 0.03, 0.2) }}
+                whileTap={chk.ok ? { scale: 0.98 } : undefined}
+                onClick={() => (on ? onRemove() : chk.ok && onApply(c))}
+                className={cn('relative flex w-full items-center gap-3 overflow-hidden rounded-2xl p-3 text-left ring-1 transition', on ? 'bg-saffron-50 ring-2 ring-saffron-400' : chk.ok ? 'bg-white ring-ink-200 hover:ring-saffron-300' : 'cursor-not-allowed bg-ink-50/60 ring-ink-100')}
+              >
+                <span className={cn('absolute top-1/2 -left-2 size-4 -translate-y-1/2 rounded-full', 'bg-ink-100')} />
+                <span className={cn('rounded-lg border-2 border-dashed px-2 py-1 font-mono text-[13px] font-extrabold tracking-wide', chk.ok ? 'border-saffron-400 text-saffron-600' : 'border-ink-200 text-ink-400')}>{c.code}</span>
+                <span className="min-w-0 flex-1">
+                  <span className={cn('block truncate text-[13px] font-semibold', !chk.ok && 'text-ink-400')}>{c.note || terms(c)}</span>
+                  <span className={cn('block truncate text-[11px]', chk.ok ? 'text-ink-400' : 'font-semibold text-rose-500')}>{chk.ok ? (c.note ? terms(c) : `Used ${c.uses} time${c.uses === 1 ? '' : 's'}`) : chk.why}</span>
+                </span>
+                {on ? (
+                  <span className="flex shrink-0 items-center gap-1 rounded-full bg-saffron-400 px-2 py-1 text-[11px] font-extrabold text-ink-900"><Check size={12} /> Applied</span>
+                ) : chk.ok ? (
+                  <span className="shrink-0 text-right"><span className="block text-sm font-extrabold text-brand-700 tabular">−{inr(Math.round(off))}</span><span className="block text-[10px] font-semibold text-ink-400">Tap to apply</span></span>
+                ) : null}
+              </motion.button>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-ink-50 p-4 text-center text-sm text-ink-500">No coupons yet. Make them in More tools › Marketing › Coupons and they show up here on every counter.</div>
+      )}
     </div>
   )
 }
@@ -385,7 +521,23 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
   const [cust, setCust] = useState(false)
   const existing = openOrderOf(draft, orders)
   const allLines = [...(existing?.lines ?? []), ...draft.lines]
-  const t = totals(allLines, draft.discountPct)
+  // The discount set on this cart, or else the one already on the open order it adds to.
+  const disc = draft.coupon || draft.discountPct || !existing ? draft : existing
+  const t = totals(allLines, disc.discountPct)
+  const menu = usePos((s) => s.menu)
+  // A coupon's rupees off follow the bill: worked out again as items change, and dropped if the bill falls below its minimum.
+  useEffect(() => {
+    const c = disc.coupon
+    if (!c || !allLines.length) return
+    if (t.subtotal < (c.minBill ?? 0)) {
+      usePos.getState().setDiscount(0)
+      usePos.getState().toast({ title: `Coupon ${c.code} removed`, body: `The bill is below ₹${c.minBill}`, tone: 'warn' })
+      return
+    }
+    const p = couponPct(c, t.subtotal)
+    if (Math.abs(p - disc.discountPct) > 0.00005) usePos.getState().setDiscount(p, c)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t.subtotal, disc.coupon?.id])
   const nothing = !draft.lines.length && !existing
   const canKot = useShow('pos.kot')
   const canPay = useShow('pos.pay')
@@ -394,7 +546,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
     usePos.getState().print({
       kind: 'bill',
       orderId: existing?.id ?? 'draft',
-      order: { id: existing?.id ?? 'draft', no: existing?.no ?? 0, channel: existing?.channel ?? draft.channel, tableId: draft.tableId, guests: draft.guests, lines: allLines, status: 'open', discountPct: draft.discountPct, createdAt: Date.now(), staff: existing?.staff ?? '', customer: draft.customer ?? existing?.customer, phone: draft.phone ?? existing?.phone, buyer: draft.buyer ?? existing?.buyer }
+      order: { id: existing?.id ?? 'draft', no: existing?.no ?? 0, channel: existing?.channel ?? draft.channel, tableId: draft.tableId, guests: draft.guests, lines: allLines, status: 'open', discountPct: disc.discountPct, coupon: disc.coupon, createdAt: Date.now(), staff: existing?.staff ?? '', customer: draft.customer ?? existing?.customer, phone: draft.phone ?? existing?.phone, buyer: draft.buyer ?? existing?.buyer }
     })
   const applyOffer = async (p: number) => {
     setOffer(false)
@@ -402,7 +554,16 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
       const by = await usePos.getState().requestApproval('discount.large', `${p}% discount on ${draft.tableId ? 'Table ' + draft.tableId : 'this order'} (₹${Math.round(t.subtotal * p / 100)} off)`)
       if (!by) return
     }
-    setDraft({ discountPct: p })
+    usePos.getState().setDiscount(p)
+  }
+  const applyCoupon = (c: Coupon) => {
+    const chk = couponCheck(c, t.subtotal)
+    if (!chk.ok) return usePos.getState().toast({ title: `${c.code} can't be used`, body: chk.why, tone: 'warn' })
+    const bc: BillCoupon = { id: c.id, code: c.code, kind: c.kind, value: c.value, maxOff: c.maxOff, minBill: c.minBill }
+    usePos.getState().setDiscount(couponPct(bc, t.subtotal), bc)
+    usePos.getState().log('Coupon applied', `${c.code} · ₹${Math.round(couponOff(c, t.subtotal))} off on ${draft.tableId ? 'Table ' + draft.tableId : existing ? orderLabel(existing) : 'this order'}`)
+    usePos.getState().toast({ title: `${c.code} applied`, body: `${inr(Math.round(couponOff(c, t.subtotal)))} off this bill`, tone: 'success' })
+    setOffer(false)
   }
 
   useEffect(() => {
@@ -461,7 +622,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13.5px] font-semibold">{l.name}</div>
                       <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
-                        <span className="truncate text-ink-400">{[l.variant, ...l.addOns].filter(Boolean).join(' · ') || inr(l.unitPrice) + ' each'}</span>
+                        <span className="truncate text-ink-400">{l.weight ? `${l.variant} · ${inr(Math.round(l.unitPrice / l.weight))}/${menu.find((m) => m.id === l.itemId)?.soldBy ?? 'kg'}` : [l.variant, ...l.addOns].filter(Boolean).join(' · ') || inr(l.unitPrice) + ' each'}</span>
                         {l.note ? (
                           <button onClick={() => setNoteFor(l.key)} className="truncate font-medium text-saffron-600">“{l.note}”</button>
                         ) : (
@@ -476,7 +637,7 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
                       </AnimatePresence>
                       <motion.button whileTap={{ scale: 0.8 }} onClick={() => setQty(l.key, l.qty + 1)} className="grid size-7 place-items-center rounded-md text-brand-600 hover:bg-brand-50"><Plus size={14} /></motion.button>
                     </div>
-                    <div className="w-16 text-right text-[13.5px] font-bold tabular">{inr(l.unitPrice * l.qty)}</div>
+                    <div className="w-16 text-right text-[13.5px] font-bold tabular">{inr(Math.round(l.unitPrice * l.qty * 100) / 100, Number.isInteger(l.unitPrice * l.qty) ? 0 : 2)}</div>
                   </div>
                 </motion.div>
               ))}
@@ -495,15 +656,15 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
             ['Pre-bill', FileText, printPreBill, 'pos.prebill'],
             ['Customer', UserRound, () => setCust(true), 'pos.customer']
           ] as const).filter((x) => showNow(x[3])).map(([label, Icon, fn]) => (
-            <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing && label !== 'Customer'} onClick={fn} title={label} className={cn('flex h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ring-1 ring-ink-100 transition disabled:opacity-40', (label === 'Offer' && draft.discountPct) || (label === 'Customer' && (draft.phone || existing?.phone)) ? 'bg-saffron-50 text-saffron-600 ring-saffron-200' : 'text-ink-600 hover:bg-ink-50')}>
+            <motion.button key={label} whileTap={{ scale: 0.92 }} disabled={nothing && label !== 'Customer'} onClick={fn} title={label} className={cn('flex h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ring-1 ring-ink-100 transition disabled:opacity-40', (label === 'Offer' && disc.discountPct) || (label === 'Customer' && (draft.phone || existing?.phone)) ? 'bg-saffron-50 text-saffron-600 ring-saffron-200' : 'text-ink-600 hover:bg-ink-50')}>
               <Icon size={15} />
-              <span className="truncate">{label === 'Offer' && draft.discountPct ? `${draft.discountPct}% off` : label === 'Customer' && (draft.customer || existing?.customer) ? (draft.customer ?? existing?.customer)!.split(' ')[0] : label}</span>
+              <span className="truncate">{label === 'Offer' && disc.coupon ? disc.coupon.code : label === 'Offer' && disc.discountPct ? `${Math.round(disc.discountPct)}% off` : label === 'Customer' && (draft.customer || existing?.customer) ? (draft.customer ?? existing?.customer)!.split(' ')[0] : label}</span>
             </motion.button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-0.5 text-[11.5px] text-ink-500">
           <span>{t.count} items <AnimatedNumber value={t.subtotal} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></span>
-          {t.discount > 0 && <span className="text-saffron-600">Disc <span className="font-semibold tabular">-{inr(t.discount, 2)}</span></span>}
+          {t.discount > 0 && <span className="flex items-center gap-1 text-saffron-600">{disc.coupon ? <><Ticket size={12} /> {disc.coupon.code}</> : 'Disc'} <span className="font-semibold tabular">-{inr(t.discount, 2)}</span>{disc.coupon && <button onClick={() => usePos.getState().setDiscount(0)} className="grid size-4 place-items-center rounded-full bg-saffron-100 hover:bg-saffron-200" aria-label="Remove coupon"><X size={10} /></button>}</span>}
           <span>GST <AnimatedNumber value={t.gst} format={(n) => inr(n, 2)} className="font-semibold text-ink-700" /></span>
         </div>
         <div className={cn('mt-2 grid gap-2', canKot && canPay ? 'grid-cols-[auto_1fr]' : 'grid-cols-1')}>
@@ -534,11 +695,13 @@ function CartPanel({ onClose }: { onClose?: () => void }) {
         <CustomerForm name={draft.customer ?? existing?.customer ?? ''} phone={draft.phone ?? existing?.phone ?? ''} buyer={draft.buyer ?? existing?.buyer} onSave={(n, p, b) => (usePos.getState().setCustomer(n, p), usePos.getState().setBuyer(b), setCust(false))} />
       </Modal>
 
-      <Modal open={offer} onClose={() => setOffer(false)} title="Apply offer">
+      <Modal open={offer} onClose={() => setOffer(false)} title="Offers & coupons">
+        <CouponPicker subtotal={t.subtotal} applied={disc.coupon} onApply={applyCoupon} onRemove={() => (usePos.getState().setDiscount(0), setOffer(false))} />
+        <div className="mt-4 mb-2 text-xs font-bold tracking-wide text-ink-400 uppercase">Or a manual discount</div>
         <div className="grid grid-cols-3 gap-2">
           {[0, 5, 10, 15, 20, 25].map((p) => (
-            <button key={p} onClick={() => applyOffer(p)} className={cn('rounded-2xl p-4 text-center ring-1 transition', draft.discountPct === p ? 'bg-saffron-50 ring-2 ring-saffron-400' : 'ring-ink-200 hover:ring-ink-300')}>
-              <div className="text-xl font-extrabold">{p ? `${p}%` : 'None'}</div>
+            <button key={p} onClick={() => applyOffer(p)} className={cn('rounded-2xl p-3 text-center ring-1 transition', !disc.coupon && disc.discountPct === p ? 'bg-saffron-50 ring-2 ring-saffron-400' : 'ring-ink-200 hover:ring-ink-300')}>
+              <div className="text-lg font-extrabold">{p ? `${p}%` : 'None'}</div>
               <div className="text-[11px] text-ink-400">{p > 10 ? 'Needs manager' : p ? 'Discount' : 'Remove'}</div>
             </button>
           ))}
@@ -696,7 +859,21 @@ export default function Pos() {
     return m
   }, [draft.lines])
 
-  const onAdd = (m: MenuItem) => (m.variants || m.addOns ? setCustom(m) : addItem(m))
+  const [weighing, setWeighing] = useState<MenuItem | null>(null)
+  // Inventory › Alerts can make dishes sold out when an ingredient can't make one more plate.
+  const ops = useOps()
+  const blockOut = ops.outlet.inventory?.blockWhenOut ?? inventoryDefaults.blockWhenOut
+  const noStock = useMemo(() => {
+    if (!blockOut) return new Set<string>()
+    return new Set(menu.filter((m) => portionsLeft(m.id, ops) < (m.soldBy ? 0.05 : 1)).map((m) => m.id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blockOut, menu, ops.rawMaterials, ops.recipes, ops.recipeMeta])
+  const onAdd = (m: MenuItem) => {
+    if (noStock.has(m.id)) return usePos.getState().toast({ title: `${m.name} is sold out`, body: 'An ingredient ran out. Restock it in Inventory.', tone: 'warn' })
+    if (m.soldBy) setWeighing(m)
+    else if (m.variants || m.addOns) setCustom(m)
+    else addItem(m)
+  }
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -815,7 +992,7 @@ export default function Pos() {
           <motion.div layout className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(165px,1fr))]">
             <AnimatePresence mode="popLayout">
               {items.map((m, i) => (
-                <ItemCard key={m.id} index={i} item={m} fav={favourites.includes(m.id)} onFav={() => toggleFav(m.id)} onAdd={() => onAdd(m)} qtyInCart={inCart.get(m.id) ?? 0} />
+                <ItemCard key={m.id} index={i} item={m} fav={favourites.includes(m.id)} onFav={() => toggleFav(m.id)} onAdd={() => onAdd(m)} qtyInCart={inCart.get(m.id) ?? 0} noStock={noStock.has(m.id)} />
               ))}
             </AnimatePresence>
           </motion.div>
@@ -866,6 +1043,7 @@ export default function Pos() {
       </AnimatePresence>, document.body)}
 
       <CustomiseModal item={custom} onClose={() => setCustom(null)} />
+      <WeightModal item={weighing} onClose={() => setWeighing(null)} />
       <TablePicker open={tablePick} onClose={() => setTablePick(false)} />
       <Modal open={heldOpen} onClose={() => setHeldOpen(false)} title="Held orders">
         {held.length === 0 ? (

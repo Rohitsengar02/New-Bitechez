@@ -1,3 +1,4 @@
+import { withWeightSizes } from '@/lib/weight'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { createPortal } from 'react-dom'
@@ -64,7 +65,7 @@ function useView(x: Incoming | undefined): View | null {
     }
     const lines = e.lines.map((q) => {
       const m = menu.find((i) => i.id === q.itemId)
-      const v = m?.variants?.find((vv) => vv.name === q.variant)
+      const v = (m ? withWeightSizes(m) : m)?.variants?.find((vv) => vv.name === q.variant)
       return { name: (m?.name ?? 'Item no longer on the menu') + (q.variant ? ` (${q.variant})` : ''), qty: q.qty, price: v?.price ?? m?.price ?? 0, note: q.note, veg: m?.veg }
     })
     const open = orders.find((o) => o.status === 'open' && o.tableId === e.table)

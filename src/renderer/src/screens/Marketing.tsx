@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { MessageCircle, Zap, Send, Gift, Ticket, Plus, Clock, CheckCheck, Megaphone, Wallet, Pencil, PlugZap, BarChart3 } from 'lucide-react'
+import { MessageCircle, Zap, Send, Gift, Ticket, Plus, Clock, CheckCheck, Megaphone, Wallet, Pencil, PlugZap, BarChart3, Trash2 } from 'lucide-react'
 import { usePos } from '@/store/pos'
-import { useOps, fillTemplate, type Automation, type Coupon } from '@/store/ops'
+import { useOps, fillTemplate, couponCheck, type Automation, type Coupon } from '@/store/ops'
 import { Page, Segmented, StatCard, Badge, Button, Modal, Field, Toggle, inputCls, Empty, SectionTitle } from '@/components/ui'
 import { inr, ago, cn } from '@/lib/format'
 import { useTab } from '@/lib/useTab'
@@ -152,14 +152,16 @@ export default function Marketing() {
 
           {tab === 'coupons' && (
             <>
-              <div className="mb-3 flex justify-end"><Button tone="primary" onClick={() => setCp({ id: `cp_${Date.now()}`, code: '', kind: 'percent', value: 10, minBill: 0, validTill: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10), uses: 0, active: true })}><Plus size={16} /> Coupon</Button></div>
+              <div className="mb-3 flex flex-wrap items-center gap-2"><p className="mr-auto text-xs text-ink-500">Active coupons show in the POS under Offer, on every counter. Each paid bill with one counts as a use.</p><Button tone="primary" onClick={() => setCp({ id: `cp_${Date.now()}`, code: '', kind: 'percent', value: 10, minBill: 0, validTill: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10), uses: 0, active: true })}><Plus size={16} /> Coupon</Button></div>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {ops.coupons.map((c, i) => (
                   <motion.div key={c.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} className={cn('card relative overflow-hidden p-4', !c.active && 'opacity-60')}>
                     <div className="absolute top-1/2 -left-3 size-6 -translate-y-1/2 rounded-full bg-ink-50" /><div className="absolute top-1/2 -right-3 size-6 -translate-y-1/2 rounded-full bg-ink-50" />
                     <div className="flex items-center justify-between"><span className="rounded-lg border-2 border-dashed border-saffron-400 px-2 py-0.5 font-mono text-sm font-extrabold text-saffron-600">{c.code}</span><Toggle on={c.active} onChange={(v) => ops.upsertCoupon({ ...c, active: v })} label={c.code} /></div>
                     <div className="mt-3 text-2xl font-extrabold">{c.kind === 'percent' ? `${c.value}% off` : `${inr(c.value)} off`}</div>
-                    <div className="text-xs text-ink-400">{c.minBill ? `On bills over ${inr(c.minBill)}` : 'No minimum'}{c.happyHour ? ` · ${c.happyHour}` : ''}</div>
+                    <div className="text-xs text-ink-400">{c.minBill ? `On bills over ${inr(c.minBill)}` : 'No minimum'}{c.kind === 'percent' && c.maxOff ? ` · up to ${inr(c.maxOff)}` : ''}{c.happyHour ? ` · ${c.happyHour}` : ''}{c.maxUses ? ` · ${Math.max(0, c.maxUses - c.uses)} uses left` : ''}</div>
+                    {c.note && <div className="mt-1 truncate text-xs font-semibold text-ink-600">{c.note}</div>}
+                    {(() => { const chk = couponCheck(c, Math.max(c.minBill, 1)); return c.active && !chk.ok ? <div className="mt-1 text-xs font-semibold text-rose-500">{chk.why}</div> : null })()}
                     <div className="mt-3 flex justify-between border-t border-dashed border-ink-200 pt-2 text-xs"><span className="text-ink-400">Valid till {c.validTill}</span><button onClick={() => setCp(c)} className="font-semibold text-brand-600">Edit · {c.uses} uses</button></div>
                   </motion.div>
                 ))}
@@ -212,10 +214,25 @@ export default function Marketing() {
               <Field label="Min bill ₹"><input className={inputCls} inputMode="numeric" value={cp.minBill} onChange={(e) => setCp({ ...cp, minBill: Number(e.target.value.replace(/\D/g, '')) })} /></Field>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Valid till"><input type="date" className={inputCls} value={cp.validTill} onChange={(e) => setCp({ ...cp, validTill: e.target.value })} /></Field>
-              <Field label="Happy hour (optional)"><input className={inputCls} placeholder="16:00-19:00" value={cp.happyHour ?? ''} onChange={(e) => setCp({ ...cp, happyHour: e.target.value || undefined })} /></Field>
+              {cp.kind === 'percent' ? (
+                <Field label="Max off ₹ (optional)"><input className={inputCls} inputMode="numeric" placeholder="No cap" value={cp.maxOff ?? ''} onChange={(e) => setCp({ ...cp, maxOff: Number(e.target.value.replace(/\D/g, '')) || undefined })} /></Field>
+              ) : <div />}
+              <Field label="Use limit (optional)"><input className={inputCls} inputMode="numeric" placeholder="Unlimited" value={cp.maxUses ?? ''} onChange={(e) => setCp({ ...cp, maxUses: Number(e.target.value.replace(/\D/g, '')) || undefined })} /></Field>
             </div>
-            <Button tone="primary" className="w-full" disabled={!cp.code || !cp.value} onClick={() => (ops.upsertCoupon(cp), setCp(null))}>Save</Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Starts (optional)"><input type="date" className={inputCls} value={cp.validFrom ?? ''} onChange={(e) => setCp({ ...cp, validFrom: e.target.value || undefined })} /></Field>
+              <Field label="Valid till"><input type="date" className={inputCls} value={cp.validTill} onChange={(e) => setCp({ ...cp, validTill: e.target.value })} /></Field>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Happy hour from"><input type="time" className={inputCls} value={cp.happyHour?.split('-')[0] ?? ''} onChange={(e) => { const to = cp.happyHour?.split('-')[1] ?? ''; setCp({ ...cp, happyHour: e.target.value ? `${e.target.value}-${to || '23:59'}` : undefined }) }} /></Field>
+              <Field label="to"><input type="time" className={inputCls} disabled={!cp.happyHour} value={cp.happyHour?.split('-')[1] ?? ''} onChange={(e) => setCp({ ...cp, happyHour: `${cp.happyHour?.split('-')[0] ?? '00:00'}-${e.target.value || '23:59'}` })} /></Field>
+            </div>
+            <Field label="Note for the cashier (optional)"><input className={inputCls} placeholder="Weekday lunch offer" value={cp.note ?? ''} onChange={(e) => setCp({ ...cp, note: e.target.value.slice(0, 60) || undefined })} /></Field>
+            {ops.coupons.some((x) => x.id !== cp.id && x.code === cp.code) && <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600">Another coupon already uses {cp.code}.</div>}
+            <div className="flex gap-2">
+              {ops.coupons.some((x) => x.id === cp.id) && <Button onClick={() => (ops.removeCoupon(cp.id), setCp(null), toast({ title: `${cp.code} deleted`, tone: 'info' }))} aria-label="Delete coupon"><Trash2 size={15} /></Button>}
+              <Button tone="primary" className="flex-1" disabled={cp.code.length < 3 || !cp.value || (cp.kind === 'percent' && cp.value > 100) || ops.coupons.some((x) => x.id !== cp.id && x.code === cp.code)} onClick={() => (ops.upsertCoupon(cp), setCp(null), toast({ title: 'Coupon saved', body: 'It shows in the POS under Offer', tone: 'success' }))}>Save</Button>
+            </div>
           </div>
         )}
       </Modal>

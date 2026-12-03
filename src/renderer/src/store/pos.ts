@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { appStorage, queueSync, chainHash, bridge, pendingSync } from '@/lib/platform'
 import { can, canSee, type Perm } from '@/lib/roles'
 import { taxCfg, rateOf } from '@/lib/taxRates'
+import { fmtWeight, priceFor, parseWeight, withWeightSizes } from '@/lib/weight'
 import {
   menu as seedMenu,
   tables as seedTables,
@@ -77,6 +78,25 @@ export interface Line {
   sentQty: number
   /** GST rate (%) saved on the line when the bill is paid. Before that the item's current rate applies. */
   gst?: number
+  /** Items sold by weight: kg (or L) in each unit of this line. The price is already for this weight. */
+  weight?: number
+}
+
+/** A coupon on a bill (a copy of the Marketing coupon, so the bill keeps its terms). */
+export interface BillCoupon { id: string; code: string; kind: 'percent' | 'flat'; value: number; maxOff?: number; minBill?: number }
+
+/** Discount % that gives a coupon's rupees off for this subtotal (flat coupons and capped percent ones). */
+export function couponPct(c: BillCoupon, subtotal: number) {
+  if (subtotal <= 0) return 0
+  const off = c.kind === 'flat' ? c.value : (subtotal * c.value) / 100
+  const capped = Math.min(subtotal, c.kind === 'percent' && c.maxOff ? Math.min(off, c.maxOff) : off)
+  return Math.round((capped / subtotal) * 100 * 10000) / 10000
+}
+
+/** "Coupon WELCOME10" or "Discount 10%" for bills and printers. */
+export function discountLabel(o: { discountPct: number; coupon?: BillCoupon }) {
+  if (o.coupon) return `Coupon ${o.coupon.code}`
+  return o.discountPct ? `Discount ${Math.round(o.discountPct * 100) / 100}%` : 'Discount'
 }
 
 export interface Draft {
@@ -89,6 +109,8 @@ export interface Draft {
   lines: Line[]
   note?: string
   discountPct: number
+  /** Coupon applied from Marketing › Coupons. discountPct is worked out from it. */
+  coupon?: BillCoupon
   customer?: string
   phone?: string
   buyer?: { gstin: string; name: string }
@@ -105,6 +127,7 @@ export interface Order {
   lines: Line[]
   status: 'open' | 'paid' | 'cancelled'
   discountPct: number
+  coupon?: BillCoupon
   customer?: string
   /** Guest's mobile number: their bill appears on their QR page and earns loyalty points. */
   phone?: string
@@ -400,7 +423,9 @@ export interface PosState {
   dismissToast: (id: number) => void
 
   // billing
-  addItem: (item: MenuItem, opts?: { variant?: { name: string; price: number }; addOns?: { name: string; price: number }[]; qty?: number }) => void
+  addItem: (item: MenuItem, opts?: { variant?: { name: string; price: number }; addOns?: { name: string; price: number }[]; qty?: number; weight?: number }) => void
+  /** Sets the bill discount (a % or a coupon) on the cart and on the open order it adds to. */
+  setDiscount: (pct: number, coupon?: BillCoupon) => void
   setQty: (key: string, qty: number) => void
   setLineNote: (key: string, note: string) => void
   setDraft: (p: Partial<Draft>) => void
@@ -618,7 +643,9 @@ export const usePos = create<PosState>()(
 
   addItem: (item, opts = {}) =>
     set((s) => {
-      const variant = opts.variant
+      // Sold by weight: the weight becomes the line's size, priced from the per-kg (or per-L) rate.
+      const w = item.soldBy && opts.weight && opts.weight > 0 ? opts.weight : undefined
+      const variant = w ? { name: fmtWeight(w, item.soldBy!), price: priceFor(item.price, w) } : opts.variant
       const addOns = opts.addOns ?? []
       const unitPrice = (variant?.price ?? item.price) + addOns.reduce((a, b) => a + b.price, 0)
       const name = item.name
@@ -626,8 +653,14 @@ export const usePos = create<PosState>()(
       const existing = s.draft.lines.find((l) => l.itemId === item.id && l.variant === variant?.name && l.addOns.join() === addNames.join())
       const lines = existing
         ? s.draft.lines.map((l) => (l === existing ? { ...l, qty: l.qty + (opts.qty ?? 1) } : l))
-        : [...s.draft.lines, { key: newId('l'), itemId: item.id, name, variant: variant?.name, addOns: addNames, unitPrice, qty: opts.qty ?? 1, veg: item.veg, sentQty: 0 }]
+        : [...s.draft.lines, { key: newId('l'), itemId: item.id, name, variant: variant?.name, addOns: addNames, unitPrice, qty: opts.qty ?? 1, veg: item.veg, sentQty: 0, ...(w ? { weight: w } : {}) }]
       return { draft: { ...s.draft, lines } }
+    }),
+  setDiscount: (discountPct, coupon) =>
+    set((s) => {
+      const open = openOrderOf(s.draft, s.orders)
+      const p = { discountPct, coupon }
+      return { draft: { ...s.draft, ...p }, orders: open ? s.orders.map((o) => (o.id === open.id ? { ...o, ...p } : o)) : s.orders }
     }),
   setQty: (key, qty) =>
     set((s) => ({ draft: { ...s.draft, lines: qty <= 0 ? s.draft.lines.filter((l) => l.key !== key) : s.draft.lines.map((l) => (l.key === key ? { ...l, qty } : l)) } })),
@@ -696,10 +729,10 @@ export const usePos = create<PosState>()(
         if (ex) merged[merged.indexOf(ex)] = { ...ex, qty: ex.qty + l.qty, sentQty: ex.sentQty + l.qty }
         else merged.push({ ...l, sentQty: l.qty })
       }
-      order = { ...order, lines: merged, guests: d.guests, customer: d.customer ?? order.customer, phone: d.phone ?? order.phone, buyer: d.buyer ?? order.buyer }
+      order = { ...order, lines: merged, guests: d.guests, customer: d.customer ?? order.customer, phone: d.phone ?? order.phone, buyer: d.buyer ?? order.buyer, ...(d.discountPct || d.coupon ? { discountPct: d.discountPct, coupon: d.coupon } : {}) }
       orders = orders.map((o) => (o.id === order!.id ? order! : o))
     } else {
-      order = { id: newId('o'), no: nextNo++, channel: d.channel, tableId: d.tableId, guests: d.guests, lines: d.lines.map((l) => ({ ...l, sentQty: l.qty })), status: 'open', discountPct: d.discountPct, customer: d.customer, phone: d.phone, buyer: d.buyer, createdAt: Date.now(), staff: staff.find((x) => x.id === s.staffId)!.name }
+      order = { id: newId('o'), no: nextNo++, channel: d.channel, tableId: d.tableId, guests: d.guests, lines: d.lines.map((l) => ({ ...l, sentQty: l.qty })), status: 'open', discountPct: d.discountPct, coupon: d.coupon, customer: d.customer, phone: d.phone, buyer: d.buyer, createdAt: Date.now(), staff: staff.find((x) => x.id === s.staffId)!.name }
       orders = [...orders, order]
     }
     // split KOT per kitchen station
@@ -718,7 +751,7 @@ export const usePos = create<PosState>()(
     if (addOn && d.orderId) get().toast({ title: `Added to ${orderLabel(order)}`, body: `KOT #${newKots.map((k) => k.no).join(', #')} sent to the kitchen`, tone: 'success' })
     queueSync('order.kot', { orderId: order.id, kots: newKots })
     get().refreshSync()
-    if (d.discountPct) get().log('Discount', `${d.discountPct}% on ${d.tableId ? 'Table ' + d.tableId : '#' + order.no}`)
+    if (d.discountPct) get().log('Discount', `${d.coupon ? `Coupon ${d.coupon.code}` : `${d.discountPct}%`} on ${d.tableId ? 'Table ' + d.tableId : '#' + order.no}`)
     // The live alert in the corner announces this (components/LiveAlerts.tsx).
   },
 
@@ -745,9 +778,18 @@ export const usePos = create<PosState>()(
   },
 
   settleOrder: (orderId, mode) => {
+    const s0 = get()
+    const o0 = s0.orders.find((x) => x.id === orderId)
+    if (!o0) return
+    // A coupon's discount is worked out again from the final bill (items may have changed since it was applied).
+    if (o0.coupon) {
+      const sub = o0.lines.reduce((a, l) => a + lineTotal(l), 0)
+      const ok = sub >= (o0.coupon.minBill ?? 0)
+      const pct = ok ? couponPct(o0.coupon, sub) : 0
+      if (pct !== o0.discountPct || !ok) set({ orders: s0.orders.map((x) => (x.id === orderId ? { ...x, discountPct: pct, coupon: ok ? x.coupon : undefined } : x)) })
+    }
     const s = get()
-    const o = s.orders.find((x) => x.id === orderId)
-    if (!o) return
+    const o = s.orders.find((x) => x.id === orderId)!
     const billNo = `${s.terminalId}/${finYear()}/${String(s.billSeq).padStart(6, '0')}`
     set({
       billSeq: s.billSeq + 1,
@@ -982,7 +1024,7 @@ export const usePos = create<PosState>()(
       const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '')
       const lines: Line[] = e.lines.slice(0, 100).map((q) => {
         const m = s.menu.find((x) => (q.itemId && x.id === q.itemId) || norm(x.name) === norm(q.name))
-        return { key: newId('l'), itemId: m?.id ?? `ext_${norm(q.name).slice(0, 30)}`, name: m?.name ?? q.name, variant: m && q.variant ? q.variant : undefined, addOns: [], unitPrice: Math.max(0, Math.round(q.price)), qty: Math.max(1, Math.floor(q.qty)), veg: m?.veg ?? true, note: q.note?.slice(0, 120), sentQty: Math.max(1, Math.floor(q.qty)) }
+        return { key: newId('l'), itemId: m?.id ?? `ext_${norm(q.name).slice(0, 30)}`, name: m?.name ?? q.name, variant: m && q.variant ? q.variant : undefined, addOns: [], unitPrice: Math.max(0, Math.round(q.price)), qty: Math.max(1, Math.floor(q.qty)), veg: m?.veg ?? true, note: q.note?.slice(0, 120), sentQty: Math.max(1, Math.floor(q.qty)), ...(m?.soldBy && parseWeight(q.variant) ? { weight: parseWeight(q.variant) } : {}) }
       })
       if (!lines.length) return undefined
       const channel: Channel = e.channel === 'Swiggy' || e.channel === 'Zomato' || e.channel === 'Takeaway' ? e.channel : 'Delivery'
@@ -1013,8 +1055,9 @@ export const usePos = create<PosState>()(
     const lines: Line[] = e.lines.flatMap((q) => {
       const m = s.menu.find((x) => x.id === q.itemId && x.available)
       if (!m || q.qty < 1 || q.qty > 50) return []
-      const v = m.variants?.find((x) => x.name === q.variant)
-      return [{ key: newId('l'), itemId: m.id, name: m.name, variant: v?.name, addOns: [], unitPrice: v?.price ?? m.price, qty: Math.floor(q.qty), veg: m.veg, note: q.note?.slice(0, 120), sentQty: Math.floor(q.qty) }]
+      const v = withWeightSizes(m).variants?.find((x) => x.name === q.variant)
+      const w = m.soldBy && v ? parseWeight(v.name) : undefined
+      return [{ key: newId('l'), itemId: m.id, name: m.name, variant: v?.name, addOns: [], unitPrice: v?.price ?? m.price, qty: Math.floor(q.qty), veg: m.veg, note: q.note?.slice(0, 120), sentQty: Math.floor(q.qty), ...(w ? { weight: w } : {}) }]
     })
     if (!lines.length) return undefined
     let orders = s.orders
