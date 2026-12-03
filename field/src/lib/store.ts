@@ -42,6 +42,9 @@ export type Route =
   | { name: 'whatsapp' }
   | { name: 'settings' }
   | { name: 'broadcast' }
+  | { name: 'nearby' }
+  | { name: 'leaderboard' }
+  | { name: 'widgets' }
 
 export const TABS = ['home', 'visits', 'map', 'team', 'more'] as const
 

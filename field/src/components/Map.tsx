@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
-import { STATUS, type MapVisit, type TeamPin } from '../lib/api'
+import { STATUS, colorFor, type MapVisit, type TeamPin } from '../lib/api'
 import { cn, initials, ago } from './ui'
 
 // Free map: Leaflet with Google Maps tiles (no key). No API key, no billing. Pinch to zoom.
@@ -12,18 +12,20 @@ const INDIA: L.LatLngTuple = [22.5, 79]
 
 const esc = (s: string | null | undefined) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const pin = (color: string) => L.divIcon({ className: 'bz-pin', html: `<span style="background:${color}"></span><i></i>`, iconSize: [26, 26], iconAnchor: [13, 30], popupAnchor: [0, -28] })
-const COLORS = ['#0fb866', '#f99307', '#2563eb', '#db2777', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626']
-const colorFor = (id: string) => COLORS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]
 const person = (p: TeamPin) => {
-  const stale = Date.now() - new Date(p.at).getTime() > 30 * 60_000
-  return L.divIcon({ className: '', html: `<div class="bz-person ${stale ? 'stale' : ''}" style="background:${colorFor(p.id)}">${esc(initials(p.name))}</div>`, iconSize: [38, 38], iconAnchor: [19, 19], popupAnchor: [0, -18] })
+  const stale = Date.now() - new Date(p.at).getTime() > 10 * 60_000
+  return L.divIcon({ className: '', html: `<div class="bz-person ${stale ? 'stale' : 'live'}" style="background:${colorFor(p.id)};--c:${colorFor(p.id)}">${esc(initials(p.name))}</div>`, iconSize: [38, 38], iconAnchor: [19, 19], popupAnchor: [0, -18] })
 }
+
+/** A route outline: a white casing under the coloured line, so it reads on both the road map and satellite. */
+export type RouteLine = { id: string; points: [number, number][]; color?: string; label?: string }
 
 export type MapProps = {
   visits?: (Pick<MapVisit, 'id' | 'restoName' | 'lat' | 'lng' | 'status'> & Partial<MapVisit>)[]
   team?: TeamPin[]
   me?: { lat: number; lng: number; accuracy?: number } | null
   trail?: { lat: number; lng: number }[]
+  routes?: RouteLine[]
   onVisit?: (id: string) => void
   onPerson?: (p: TeamPin) => void
   className?: string
@@ -32,7 +34,7 @@ export type MapProps = {
   zoom?: number
 }
 
-export default function MapView({ visits = [], team = [], me, trail, onVisit, onPerson, className, fitKey, zoom }: MapProps) {
+export default function MapView({ visits = [], team = [], me, trail, routes = [], onVisit, onPerson, className, fitKey, zoom }: MapProps) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
@@ -68,6 +70,14 @@ export default function MapView({ visits = [], team = [], me, trail, onVisit, on
       L.polyline(trail.map((p) => [p.lat, p.lng] as L.LatLngTuple), { color: '#0fb866', weight: 4, opacity: 0.75, dashArray: '1 8', lineCap: 'round' }).addTo(g)
       trail.forEach((p) => pts.push([p.lat, p.lng]))
     }
+    for (const r of routes) {
+      if (r.points.length < 2) continue
+      const c = r.color ?? colorFor(r.id)
+      L.polyline(r.points, { color: '#ffffff', weight: 10, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g)
+      L.polyline(r.points, { color: c, weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).bindTooltip(esc(r.label ?? ''), { sticky: true }).addTo(g)
+      L.circleMarker(r.points[0], { radius: 5, color: '#ffffff', weight: 2, fillColor: c, fillOpacity: 1, interactive: false }).addTo(g)
+      r.points.forEach((p) => pts.push(p))
+    }
     for (const v of visits) {
       if (v.lat == null || v.lng == null) continue
       const mk = L.marker([v.lat, v.lng], { icon: pin(STATUS[v.status]?.dot ?? '#0fb866') }).addTo(g)
@@ -94,7 +104,7 @@ export default function MapView({ visits = [], team = [], me, trail, onVisit, on
       else if (pts.length > 1) m.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: zoom ?? 16 })
       else if (me) m.setView([me.lat, me.lng], 15)
     }
-  }, [visits, team, trail, fitKey, zoom, me == null])
+  }, [visits, team, trail, routes, fitKey, zoom, me == null])
 
   useEffect(() => {
     const g = meLayer.current

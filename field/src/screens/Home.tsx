@@ -1,11 +1,95 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { Plus, Flame, CalendarClock, Trophy, MapPin, CloudOff, Users, ChevronRight, Navigation, LocateOff } from 'lucide-react'
-import { api, type Visit } from '../lib/api'
+import { Plus, Flame, CalendarClock, Trophy, MapPin, CloudOff, Users, ChevronRight, Navigation, LocateOff, Play, Square, Radar, Medal, Phone, MessageCircle, Zap, Route as RouteIcon } from 'lucide-react'
+import { api, errMsg, type Visit, type DayInfo } from '../lib/api'
 import { useApp } from '../lib/store'
-import { useGeo, startTracking } from '../lib/geo'
-import { Button, Spinner, cn, Logo } from '../components/ui'
+import { useGeo, useRoute, startTracking, freshFix } from '../lib/geo'
+import { Button, Spinner, cn, Logo, when } from '../components/ui'
 import { VisitCard } from './Visits'
+
+type Snap = { target: number; today: number; streak: number; due: number; followUps: { id: string; restoName: string; ownerName: string | null; mobile: string | null; followUpAt: string; interest: string | null }[] }
+
+/** Progress towards today's visit goal, as a ring. */
+function GoalRing({ value, target }: { value: number; target: number }) {
+  const r = 34, c = 2 * Math.PI * r
+  const p = Math.min(1, value / Math.max(1, target))
+  return (
+    <div className="relative size-[88px] shrink-0">
+      <svg viewBox="0 0 88 88" className="size-full -rotate-90">
+        <circle cx="44" cy="44" r={r} fill="none" stroke="rgb(255 255 255 / 0.25)" strokeWidth="9" />
+        <motion.circle cx="44" cy="44" r={r} fill="none" stroke="#fff" strokeWidth="9" strokeLinecap="round" strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - p) }} transition={{ type: 'spring', stiffness: 60, damping: 18 }} />
+      </svg>
+      <div className="absolute inset-0 grid place-items-center text-center text-white">
+        <div><div className="text-[24px] leading-none font-extrabold tabular">{value}</div><div className="text-[10px] font-bold text-white/75">of {target}</div></div>
+      </div>
+    </div>
+  )
+}
+
+const hm = (ms: number) => {
+  const m = Math.max(0, Math.round(ms / 60_000))
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+/** Start and end of the working day, with today's goal, distance and time in the field. */
+function DayCard({ snap }: { snap: Snap | null }) {
+  const { say, bump, refresh } = useApp()
+  const local = useRoute((s) => s.pts)
+  const [day, setDay] = useState<DayInfo | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [, tick] = useState(0)
+  useEffect(() => void api<DayInfo>('GET', '/day').then(setDay).catch(() => {}), [bump])
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  const act = async (action: 'start' | 'end') => {
+    setBusy(true)
+    try {
+      const f = await freshFix()
+      setDay(await api<DayInfo>('POST', '/day', { action, location: f ? { lat: f.lat, lng: f.lng, accuracy: f.accuracy, at: f.at } : null }))
+      say(action === 'start' ? 'Day started. Have a great day in the field!' : 'Day ended. Well done today 🙌')
+      refresh()
+    } catch (e) {
+      say(errMsg(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const started = day?.startedAt ? new Date(day.startedAt).getTime() : null
+  const ended = day?.endedAt ? new Date(day.endedAt).getTime() : null
+  const km = day?.km ?? 0
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative mx-5 mt-4 overflow-hidden rounded-[28px] bg-gradient-to-br from-brand-500 via-brand-600 to-[#0b6b45] p-4 text-white shadow-(--shadow-glow)">
+      <div className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-white/15 blur-2xl" />
+      <div className="pointer-events-none absolute -bottom-20 -left-10 size-44 rounded-full bg-saffron-400/30 blur-2xl" />
+      <div className="relative flex items-center gap-4">
+        <GoalRing value={snap?.today ?? 0} target={snap?.target ?? 8} />
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-bold text-white/75">Today's goal</div>
+          <div className="text-lg leading-tight font-extrabold">{snap ? (snap.today >= snap.target ? 'Goal done! 🎉' : `${snap.target - snap.today} more visit${snap.target - snap.today === 1 ? '' : 's'}`) : '…'}</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold">
+            <span className="rounded-full bg-white/18 px-2 py-0.5 backdrop-blur"><RouteIcon size={11} className="mr-0.5 inline" />{km} km</span>
+            {started && <span className="rounded-full bg-white/18 px-2 py-0.5 backdrop-blur">{hm((ended ?? Date.now()) - started)} in field</span>}
+            {!!snap?.streak && <span className="rounded-full bg-white/18 px-2 py-0.5 backdrop-blur"><Zap size={11} className="mr-0.5 inline" />{snap.streak}-day streak</span>}
+            {local.length > 1 && !started && <span className="rounded-full bg-white/18 px-2 py-0.5 backdrop-blur">{local.length} route points</span>}
+          </div>
+        </div>
+      </div>
+      <div className="relative mt-3">
+        {!started || ended ? (
+          <button disabled={busy} onClick={() => void act('start')} className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-extrabold text-brand-700 active:scale-[0.98] disabled:opacity-60">
+            <Play size={16} fill="currentColor" /> {ended ? `Day ended at ${when(day!.endedAt!).split(', ').pop()} · Start again` : 'Start my day'}
+          </button>
+        ) : (
+          <button disabled={busy} onClick={() => confirm('End your working day?') && void act('end')} className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-white/18 text-sm font-extrabold text-white ring-1 ring-white/40 backdrop-blur active:scale-[0.98] disabled:opacity-60">
+            <Square size={14} fill="currentColor" /> End day · started {when(day!.startedAt!).split(', ').pop()}
+          </button>
+        )}
+      </div>
+    </motion.div>
+  )
+}
 
 type Stats = { today: number; week: number; month: number; total: number; hot: number; won: number; due: number; days: { day: string; n: number }[]; team: { active: number; pending: number; live: number } | null }
 
@@ -30,6 +114,8 @@ export default function Home() {
   const [s, setS] = useState<Stats | null>(null)
   const [recent, setRecent] = useState<Visit[] | null>(null)
   const [syncing, setSyncing] = useState(false)
+  const [snap, setSnap] = useState<Snap | null>(null)
+  useEffect(() => void api<Snap>('GET', '/widget').then(setSnap).catch(() => {}), [bump])
   useEffect(() => {
     void api<Stats>('GET', '/stats?scope=mine').then(setS).catch(() => {})
     void api<{ rows: Visit[] }>('GET', '/visits?scope=mine&pageSize=5').then((r) => setRecent(r.rows)).catch(() => setRecent([]))
@@ -58,7 +144,22 @@ export default function Home() {
         <div className="text-2xl font-extrabold tracking-tight">{first} 👋</div>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 px-5">
+      <DayCard snap={snap} />
+
+      <div className="mt-3 grid grid-cols-3 gap-2 px-5">
+        {[
+          { icon: Radar, label: 'Near me', on: () => go({ name: 'nearby' }), cls: 'text-brand-600 bg-brand-50' },
+          { icon: Medal, label: 'Leaderboard', on: () => go({ name: 'leaderboard' }), cls: 'text-saffron-600 bg-saffron-50' },
+          { icon: Navigation, label: 'My route', on: () => tab({ name: 'map' }), cls: 'text-blue-600 bg-blue-50' }
+        ].map((a) => (
+          <button key={a.label} onClick={a.on} className="card flex flex-col items-center gap-1.5 py-3 active:scale-[0.97]">
+            <span className={cn('grid size-9 place-items-center rounded-xl', a.cls)}><a.icon size={18} /></span>
+            <span className="text-[11px] font-extrabold text-ink-700">{a.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-3 px-5">
         {tiles.map((t, i) => (
           <motion.button key={t.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} onClick={t.onClick} className={cn('rounded-2xl p-4 text-left shadow-(--shadow-card) ring-1 ring-ink-100 active:scale-[0.98]', i === 0 ? `bg-gradient-to-br ${t.cls} ring-0 shadow-(--shadow-glow)` : t.cls)}>
             <t.icon size={18} className={i === 0 ? 'text-white/80' : i === 1 ? 'text-rose-500' : i === 2 ? 'text-saffron-500' : 'text-brand-500'} />
@@ -91,6 +192,30 @@ export default function Home() {
             <div className="truncate text-xs text-saffron-700">{outbox.find((o) => o.error)?.error ?? 'They go up as soon as you are online.'}</div>
           </div>
           <Button size="sm" busy={syncing} onClick={async () => (setSyncing(true), await flush().finally(() => setSyncing(false)))}>Upload</Button>
+        </div>
+      )}
+
+      {!!snap?.followUps.length && (
+        <div className="card mx-5 mt-3 p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-sm font-extrabold"><CalendarClock size={16} className="text-saffron-500" /> Next follow-ups</div>
+            <button onClick={() => go({ name: 'visits', filter: 'due' })} className="text-xs font-bold text-brand-600">All due</button>
+          </div>
+          <div className="mt-2 divide-y divide-ink-100">
+            {snap.followUps.slice(0, 3).map((f) => {
+              const late = f.followUpAt < new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
+              return (
+                <div key={f.id} className="flex items-center gap-3 py-2.5">
+                  <button onClick={() => go({ name: 'visit', id: f.id })} className="min-w-0 flex-1 text-left">
+                    <div className="truncate text-sm font-extrabold">{f.restoName}</div>
+                    <div className={cn('text-[11px] font-bold', late ? 'text-rose-600' : 'text-ink-400')}>{late ? 'Overdue · ' : ''}{when(f.followUpAt, false)}{f.ownerName ? ` · ${f.ownerName}` : ''}</div>
+                  </button>
+                  {f.mobile && <a href={`tel:+91${f.mobile}`} className="grid size-9 place-items-center rounded-xl bg-ink-50 text-ink-700" aria-label="Call"><Phone size={15} /></a>}
+                  {f.mobile && <a href={`https://wa.me/91${f.mobile}`} target="_blank" rel="noreferrer" className="grid size-9 place-items-center rounded-xl bg-[#e7ffdb] text-[#128c4a]" aria-label="WhatsApp"><MessageCircle size={15} /></a>}
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
 

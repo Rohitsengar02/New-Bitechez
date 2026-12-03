@@ -19,13 +19,51 @@ const metres = (a: { lat: number; lng: number }, b: { lat: number; lng: number }
   return 2 * 6371000 * Math.asin(Math.sqrt(x))
 }
 
+// Today's own route, kept on the phone (one day only) so the map can draw it even with no internet.
+const ROUTE_KEY = 'bitechez-field-route'
+const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
+type LocalRoute = { day: string; pts: [number, number, number][] }
+function readRoute(): LocalRoute {
+  try {
+    const r = JSON.parse(localStorage.getItem(ROUTE_KEY) ?? 'null') as LocalRoute | null
+    return r && r.day === today() ? r : { day: today(), pts: [] }
+  } catch {
+    return { day: today(), pts: [] }
+  }
+}
+export const useRoute = create<{ pts: [number, number, number][] }>(() => ({ pts: readRoute().pts }))
+function addRoutePoint(fix: Fix) {
+  const r = readRoute()
+  const last = r.pts.at(-1)
+  if (last && metres({ lat: last[0], lng: last[1] }, fix) < 20 && fix.at - last[2] < 120_000) return
+  r.pts.push([Math.round(fix.lat * 1e6) / 1e6, Math.round(fix.lng * 1e6) / 1e6, fix.at])
+  if (r.pts.length > 2000) r.pts.splice(0, r.pts.length - 2000)
+  try {
+    localStorage.setItem(ROUTE_KEY, JSON.stringify(r))
+  } catch {
+    /* storage full */
+  }
+  useRoute.setState({ pts: r.pts })
+}
+
+/** Battery level (0 to 100) where the phone shares it, so an admin can see who is about to go offline. */
+let battery: number | null = null
+const nav = navigator as Navigator & { getBattery?: () => Promise<{ level: number; addEventListener: (e: string, f: () => void) => void }> }
+void nav.getBattery?.().then((b) => {
+  battery = Math.round(b.level * 100)
+  b.addEventListener('levelchange', () => (battery = Math.round(b.level * 100)))
+}).catch(() => {})
+
 function onFix(p: Position) {
   const fix = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy ?? 0), at: p.timestamp || Date.now() }
   useGeo.setState({ fix, status: 'on', error: '' })
-  const due = !lastPing || Date.now() - lastPing.at > 60_000 || metres(lastPing, fix) > 40
+  if (fix.accuracy < 100) addRoutePoint(fix)
+  // Every 30 seconds, or sooner after walking 30 m: enough for a smooth route outline on the admin map.
+  const due = !lastPing || Date.now() - lastPing.at > 30_000 || metres(lastPing, fix) > 30
   if (due && fix.accuracy < 1000) {
     lastPing = { at: Date.now(), lat: fix.lat, lng: fix.lng }
-    void api('POST', '/ping', { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy }).catch(() => {
+    const speed = p.coords.speed != null && p.coords.speed >= 0 ? Math.round(p.coords.speed * 3.6) : null
+    void api('POST', '/ping', { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, speed, battery }).catch(() => {
       lastPing = null
     })
   }

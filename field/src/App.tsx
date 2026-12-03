@@ -6,6 +6,7 @@ import { App as CapApp } from '@capacitor/app'
 import { api, type Agent } from './lib/api'
 import { useApp, type Route } from './lib/store'
 import { startTracking } from './lib/geo'
+import { listenWidgetTaps, syncWidgets } from './lib/widgets'
 import { Toast, cn, spring } from './components/ui'
 import { AuthScreen, PendingScreen } from './screens/Auth'
 import Home from './screens/Home'
@@ -13,7 +14,8 @@ import { VisitsScreen, VisitDetail } from './screens/Visits'
 import VisitForm from './screens/VisitForm'
 import MapScreen, { MemberMap } from './screens/MapScreen'
 import Team from './screens/Team'
-import More, { WhatsAppScreen, SettingsScreen, BroadcastScreen } from './screens/More'
+import More, { WhatsAppScreen, SettingsScreen, BroadcastScreen, WidgetsScreen } from './screens/More'
+import { NearbyScreen, LeaderboardScreen } from './screens/Insights'
 
 export default function App() {
   const session = useApp((s) => s.session)
@@ -40,9 +42,17 @@ export default function App() {
     const online = () => void useApp.getState().flush()
     window.addEventListener('online', online)
     const sub = CapApp.addListener('resume', () => (void startTracking(), void useApp.getState().flush(), useApp.getState().refresh()))
+    // Home-screen widgets: open the screen a widget asked for, and keep their numbers fresh.
+    const stopTaps = listenWidgetTaps()
+    void syncWidgets(true)
+    const unsub = useApp.subscribe((s, p) => void (s.bump !== p.bump && syncWidgets(true)))
+    const tick = setInterval(() => void syncWidgets(), 5 * 60_000)
     return () => {
       window.removeEventListener('online', online)
       void sub.then((s) => s.remove())
+      stopTaps()
+      unsub()
+      clearInterval(tick)
     }
   }, [active])
 
@@ -82,6 +92,9 @@ function screen(r: Route) {
     case 'whatsapp': return <WhatsAppScreen />
     case 'settings': return <SettingsScreen />
     case 'broadcast': return <BroadcastScreen />
+    case 'nearby': return <NearbyScreen />
+    case 'leaderboard': return <LeaderboardScreen />
+    case 'widgets': return <WidgetsScreen />
   }
 }
 
