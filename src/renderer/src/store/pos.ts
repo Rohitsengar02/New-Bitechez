@@ -83,6 +83,8 @@ export interface Draft {
   id: string
   channel: Channel
   tableId?: string
+  /** An open order without a table (takeaway, delivery) that this cart adds items to. */
+  orderId?: string
   guests: number
   lines: Line[]
   note?: string
@@ -163,6 +165,11 @@ export interface Kot {
   readyAt?: number
   note?: string
   qrRef?: string
+  /** Guest on the order, printed on the KOT for takeaway and delivery. */
+  customer?: string
+  phone?: string
+  /** Items added to an order that already went to the kitchen. */
+  addOn?: boolean
 }
 
 export interface Toast {
@@ -233,6 +240,17 @@ export function floorNames(floors: Floor[], tables: { floor: string }[]) {
   for (const t of tables) if (t.floor && !names.includes(t.floor)) names.push(t.floor)
   return names
 }
+
+/** The open order a cart adds to: the table's bill, or the takeaway/delivery order picked from Orders. */
+export function openOrderOf(d: Pick<Draft, 'tableId' | 'orderId'>, orders: Order[]) {
+  if (d.tableId) return orders.find((o) => o.status === 'open' && o.tableId === d.tableId)
+  if (d.orderId) return orders.find((o) => o.status === 'open' && o.id === d.orderId)
+  return undefined
+}
+/** Takeaway, delivery and counter orders without a table can take more items until they are settled. App orders cannot. */
+export const canAddItems = (o: Order) => o.status === 'open' && !o.tableId && !o.online && !['Swiggy', 'Zomato', 'QR'].includes(o.channel)
+/** Short name for an order on screens, KOTs and bills. */
+export const orderLabel = (o: Pick<Order, 'tableId' | 'channel' | 'no'>) => (o.tableId ? `Table ${o.tableId}` : `${o.channel} #${o.no}`)
 
 const emptyDraft = (channel: Channel = 'Dine In'): Draft => ({
   id: newId('d'),
@@ -394,6 +412,8 @@ export interface PosState {
   holdDraft: () => void
   resumeHeld: (id: string) => void
   openTable: (tableId: string) => void
+  /** Opens a takeaway or delivery order in the POS so more items can be added before it is settled. */
+  openOrder: (orderId: string) => void
   placeOrder: () => void
   pay: (mode: PayMode) => Order | undefined
   /** Sends anything unsent and returns the order to bill (for online payment, which settles later). */
@@ -615,7 +635,7 @@ export const usePos = create<PosState>()(
   setDraft: (p) => set((s) => ({ draft: { ...s.draft, ...p } })),
   setCustomer: (name, phone) =>
     set((s) => {
-      const open = s.draft.tableId ? s.orders.find((o) => o.status === 'open' && o.tableId === s.draft.tableId) : undefined
+      const open = openOrderOf(s.draft, s.orders)
       const c = { customer: name || undefined, phone: phone || undefined }
       // A guest with a valid mobile number is saved to Customers (or their name updated) straight from the counter.
       let customers = s.customers
@@ -628,7 +648,7 @@ export const usePos = create<PosState>()(
     }),
   setBuyer: (buyer) =>
     set((s) => {
-      const open = s.draft.tableId ? s.orders.find((o) => o.status === 'open' && o.tableId === s.draft.tableId) : undefined
+      const open = openOrderOf(s.draft, s.orders)
       return { draft: { ...s.draft, buyer }, orders: open ? s.orders.map((o) => (o.id === open.id ? { ...o, buyer } : o)) : s.orders }
     }),
   clearDraft: () => set((s) => ({ draft: emptyDraft(s.draft.channel) })),
@@ -650,13 +670,23 @@ export const usePos = create<PosState>()(
     const open = s.orders.find((o) => o.status === 'open' && o.tableId === tableId)
     set({ draft: { ...emptyDraft('Dine In'), tableId, guests: open?.guests ?? 2, customer: open?.customer }, screen: 'pos' })
   },
+  openOrder: (orderId) => {
+    const s = get()
+    const o = s.orders.find((x) => x.id === orderId)
+    if (!o || !canAddItems(o)) return
+    // Anything already in the cart is parked so it is not lost.
+    const held = s.draft.lines.length ? [...s.held, s.draft] : s.held
+    if (s.draft.lines.length) get().toast({ title: 'Cart parked in Held', body: 'The items you had in the cart are safe under Held', tone: 'info' })
+    set({ held, draft: { ...emptyDraft(o.channel), orderId: o.id, guests: o.guests, customer: o.customer, phone: o.phone, buyer: o.buyer }, screen: 'pos', tab: undefined })
+  },
 
   placeOrder: () => {
     const s = get()
     const d = s.draft
     if (!d.lines.length) return
     const toSend = d.lines.filter((l) => l.qty > l.sentQty)
-    let order = d.tableId ? s.orders.find((o) => o.status === 'open' && o.tableId === d.tableId) : undefined
+    let order = openOrderOf(d, s.orders)
+    const addOn = !!order
     let orders = s.orders
     let nextNo = s.nextNo
     if (order) {
@@ -680,10 +710,12 @@ export const usePos = create<PosState>()(
     }
     let nextKot = s.nextKot
     const newKots: Kot[] = [...oneKot(byStation, toSend)].map(([station, ls]) => ({
-      id: newId('k'), no: nextKot++, orderId: order!.id, label: d.tableId ? `Table ${d.tableId}` : `${d.channel} #${order!.no}`, channel: d.channel, station,
-      items: ls.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : ''), qty: l.qty - l.sentQty, note: l.note, veg: l.veg , station: stOf(l) })), status: 'new' as KotStatus, createdAt: Date.now(), note: d.note
+      id: newId('k'), no: nextKot++, orderId: order!.id, label: orderLabel(order!), channel: order!.channel, station,
+      items: ls.map((l) => ({ name: l.name + (l.variant ? ` (${l.variant})` : ''), qty: l.qty - l.sentQty, note: l.note, veg: l.veg , station: stOf(l) })), status: 'new' as KotStatus, createdAt: Date.now(), note: d.note,
+      customer: order!.customer, phone: order!.tableId ? undefined : order!.phone, addOn: addOn || undefined
     }))
     set({ orders, kots: [...s.kots, ...newKots], nextNo, nextKot, draft: emptyDraft(d.channel) })
+    if (addOn && d.orderId) get().toast({ title: `Added to ${orderLabel(order)}`, body: `KOT #${newKots.map((k) => k.no).join(', #')} sent to the kitchen`, tone: 'success' })
     queueSync('order.kot', { orderId: order.id, kots: newKots })
     get().refreshSync()
     if (d.discountPct) get().log('Discount', `${d.discountPct}% on ${d.tableId ? 'Table ' + d.tableId : '#' + order.no}`)
@@ -697,9 +729,9 @@ export const usePos = create<PosState>()(
     if (d.lines.length) {
       get().placeOrder()
       const st = get()
-      orderId = d.tableId ? st.orders.find((o) => o.status === 'open' && o.tableId === d.tableId)?.id : st.orders[st.orders.length - 1]?.id
-    } else if (d.tableId) {
-      orderId = s.orders.find((o) => o.status === 'open' && o.tableId === d.tableId)?.id
+      orderId = openOrderOf(d, st.orders)?.id ?? (d.tableId ? undefined : st.orders[st.orders.length - 1]?.id)
+    } else {
+      orderId = openOrderOf(d, s.orders)?.id
     }
     return orderId ? get().orders.find((o) => o.id === orderId) : undefined
   },
@@ -722,7 +754,7 @@ export const usePos = create<PosState>()(
       orders: s.orders.map((x) => (x.id === orderId ? { ...x, lines: x.lines.map((l) => ({ ...l, gst: rateOf(l) })), status: 'paid', paidAt: Date.now(), payMode: mode, billNo, bill: (({ subtotal, discount, gst, total }) => ({ subtotal, discount, gst, total }))(totals(x.lines, x.discountPct)) } : x)),
       tables: o.tableId ? s.tables.map((t) => (t.id === o.tableId ? { ...t, status: 'cleaning' } : t)) : s.tables,
       kots: s.kots.map((k) => (k.orderId === orderId && k.status === 'ready' ? { ...k, status: 'served' } : k)),
-      draft: s.draft.tableId === o.tableId ? emptyDraft(s.draft.channel) : s.draft
+      draft: (o.tableId ? s.draft.tableId === o.tableId : s.draft.orderId === o.id) ? emptyDraft(s.draft.channel) : s.draft
     })
     queueSync('bill.settled', { orderId, billNo, mode, total: totals(o.lines, o.discountPct).total })
     get().refreshSync()

@@ -589,7 +589,7 @@ export function billOf(o: Order, draft = false): ReceiptBill {
   }
 }
 
-const kotOf = (k: Kot, reprint: boolean) => ({ no: k.no, station: k.station, label: k.label, channel: k.channel, at: k.createdAt, items: k.items, note: k.note, reprint })
+const kotOf = (k: Kot, reprint: boolean) => ({ no: k.no, station: k.station, label: k.label, channel: k.channel, at: k.createdAt, items: k.items, note: k.note, reprint, customer: k.customer, phone: k.phone, addOn: k.addOn })
 
 export const billPrinters = () => usePrinters.getState().printers.filter((p) => p.bills)
 

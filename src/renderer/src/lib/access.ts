@@ -53,6 +53,7 @@ export const buttonGroups: BtnGroup[] = [
     label: 'Orders',
     buttons: [
       { id: 'orders.pay', label: 'Settle & pay', perm: 'pay' },
+      { id: 'orders.addItems', label: 'Add items to takeaway / delivery' },
       { id: 'orders.reprint', label: 'Reprint bill', perm: 'reprint' },
       { id: 'orders.reprintKot', label: 'Reprint KOT', perm: 'reprint' },
       { id: 'orders.share', label: 'WhatsApp / copy bill' },

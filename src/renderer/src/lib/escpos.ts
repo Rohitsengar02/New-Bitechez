@@ -486,7 +486,7 @@ export interface ReceiptBill {
   /** Business guest on a B2B tax invoice. */
   buyer?: { gstin: string; name: string }
 }
-export interface ReceiptKot { no: number | string; station: string; /** Several stations on one ticket: items listed under each station. */ groups?: { station: string; items: ReceiptKot['items'] }[]; label: string; channel: string; at: number; items: { name: string; qty: number; note?: string; price?: number }[]; note?: string; reprint?: boolean }
+export interface ReceiptKot { no: number | string; station: string; /** Several stations on one ticket: items listed under each station. */ groups?: { station: string; items: ReceiptKot['items'] }[]; label: string; channel: string; at: number; items: { name: string; qty: number; note?: string; price?: number }[]; note?: string; reprint?: boolean; /** Guest on a takeaway or delivery order. */ customer?: string; phone?: string; /** More items for an order already in the kitchen. */ addOn?: boolean }
 
 const money = (n: number) => n.toFixed(2)
 
@@ -632,6 +632,8 @@ export function kotDoc(k: ReceiptKot, t: ReceiptTemplate, fullCols: number) {
   d.center(k.station.toUpperCase(), { bold: true })
   if (k.reprint) d.center('** REPRINT **', { bold: true })
   d.center(k.label, { bold: true, w: 2, h: 2 })
+  if (k.addOn) d.center('++ ADDED ITEMS ++', { bold: true })
+  if (k.customer || k.phone) d.center([k.customer, k.phone].filter(Boolean).join(' - '), { bold: true })
   d.center(`${new Date(k.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} - ${k.channel}`)
   d.rule()
   const line = (it: ReceiptKot['items'][number]) => {
