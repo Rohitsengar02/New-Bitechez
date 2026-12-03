@@ -2,7 +2,7 @@ import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
 import fastifyStatic from '@fastify/static'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { config } from './config.js'
 import { pool, migrate, q, one } from './db.js'
@@ -33,7 +33,7 @@ import supportRoutes from './routes/support.js'
 import fieldRoutes from './routes/field.js'
 import { seedFieldAdmin, startFieldJobs, stopFieldJobs } from './lib/field.js'
 import siteRoutes, { startSiteJobs, stopSiteJobs } from './routes/sites.js'
-import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, siteCsp, inlineScriptHashes, isAppHost, sitePage, sitePages } from './lib/sites.js'
+import { siteForHost, siteBySlug, siteBundle, renderSiteHtml, siteCsp, inlineScriptHashes, isAppHost, mainDomain, sitePage, sitePages } from './lib/sites.js'
 import { initR2, setCors } from './lib/r2.js'
 import { stopLive } from './lib/live.js'
 
@@ -111,6 +111,43 @@ export async function buildApp() {
     // Hashed files under /assets never change, so browsers keep them a year. index.html is always re-checked,
     // so a new deploy reaches every counter on its next load.
     const cache = (res: unknown, path: string) => (res as { header(k: string, v: string): void }).header('Cache-Control', /[\/]assets[\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache')
+    // BiteChez Field (the sales team's visit app) at field.<domain>. Its /api calls go to this same server.
+    const fieldWeb = config.fieldWebDir ? resolve(config.fieldWebDir) : ''
+    if (fieldWeb && existsSync(resolve(fieldWeb, 'index.html'))) {
+      const fieldCsp = [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob: https:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "manifest-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'",
+        'upgrade-insecure-requests'
+      ].join('; ')
+      app.addHook('onRequest', async (req, reply) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return
+        if (req.hostname.toLowerCase().replace(/:\d+$/, '') !== `field.${mainDomain()}`) return
+        const raw = req.url.split('?')[0]
+        if (raw.startsWith('/api/')) return
+        let path = raw
+        try {
+          path = decodeURIComponent(raw)
+        } catch {
+          /* keep it as sent */
+        }
+        reply.header('Content-Security-Policy', fieldCsp).header('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()')
+        if (path === '/robots.txt') return reply.type('text/plain').send('User-agent: *\nDisallow: /\n')
+        const rel = path.replace(/^\/+/, '')
+        const file = rel && !rel.includes('..') ? resolve(fieldWeb, rel) : ''
+        if (file && file.startsWith(fieldWeb + '/') && existsSync(file) && statSync(file).isFile()) {
+          return reply.header('Cache-Control', rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache').sendFile(rel, fieldWeb)
+        }
+        return reply.header('Cache-Control', 'no-cache').sendFile('index.html', fieldWeb)
+      })
+    }
     // Restaurant websites: <slug>.bitechez.com, a restaurant's own domain, or bitechez.com/s/<slug> (preview link).
     // Their pages come from site.html with the restaurant's title, social preview and data already inside.
     app.addHook('onRequest', async (req, reply) => {

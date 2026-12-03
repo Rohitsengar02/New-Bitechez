@@ -54,6 +54,7 @@ export const config = {
   },
   /** Folder with the built web app (landing, POS, guest QR, admin). Served on the same domain. */
   webDir: env.WEB_DIR ?? '',
+  fieldWebDir: env.FIELD_WEB_DIR ?? '',
   /** Only for local development: return OTP codes in the API response when no WhatsApp number is linked. */
   otpDevEcho: env.OTP_DEV_ECHO === 'true' && env.NODE_ENV !== 'production'
 }

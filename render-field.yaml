@@ -1,0 +1,25 @@
+# BiteChez Field on the web: the sales visit app as a Render static site (free plan).
+# It talks to the same API and database as the POS. /api/* is proxied to bitechez.com,
+# so the browser sees one origin and no CORS change is needed on the VPS.
+services:
+  - type: web
+    name: bitechez-field
+    runtime: static
+    rootDir: field
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeploy: true
+    envVars:
+      - key: VITE_API_URL
+        value: /
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://bitechez.com/api/*
+    headers:
+      - path: /*
+        name: Permissions-Policy
+        value: geolocation=(self)
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache

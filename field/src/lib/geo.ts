@@ -32,6 +32,8 @@ function onFix(p: Position) {
 }
 
 const denied = (m: string) => /denied|permission/i.test(m)
+// In a browser the fix is the site's location permission, not the phone's app settings.
+const DENIED = Capacitor.isNativePlatform() ? 'Location permission is off.' : 'Location is blocked for this site. Tap the lock icon by the address bar and allow Location.'
 
 export async function startTracking() {
   if (watchId) return
@@ -51,12 +53,12 @@ export async function startTracking() {
       if (pos) onFix(pos)
       else if (err) {
         const m = String((err as { message?: string }).message ?? err)
-        useGeo.setState({ status: denied(m) ? 'denied' : /disabled|location services/i.test(m) ? 'off' : 'error', error: denied(m) ? 'Location permission is off.' : 'Turn on location (GPS) on the phone.' })
+        useGeo.setState({ status: denied(m) ? 'denied' : /disabled|location services/i.test(m) ? 'off' : 'error', error: denied(m) ? DENIED : 'Turn on location (GPS) on the phone.' })
       }
     })
   } catch (e) {
     const m = (e as Error).message ?? ''
-    useGeo.setState({ status: denied(m) ? 'denied' : 'off', error: denied(m) ? 'Location permission is off.' : 'Turn on location (GPS) on the phone.' })
+    useGeo.setState({ status: denied(m) ? 'denied' : 'off', error: denied(m) ? DENIED : 'Turn on location (GPS) on the phone.' })
   }
 }
 
