@@ -366,12 +366,21 @@ export async function siteOutlet(restaurantId: string, outletId: string | null) 
   return o ?? (await one<{ id: string; name: string; area: string; address: string; phone: string; status: string }>('SELECT id, name, area, address, phone, status FROM outlets WHERE restaurant_id = $1 ORDER BY created_at LIMIT 1', [restaurantId]))
 }
 
-type MenuDoc = { id: string; name: string; category: string; price: number; veg?: boolean; emoji?: string; image?: string; description?: string; hue?: number; tag?: string; variants?: { id: string; name: string; price: number }[]; addOns?: { id: string; name: string; price: number }[]; available?: boolean; prepMins?: number }
+type MenuDoc = { id: string; name: string; category: string; price: number; veg?: boolean; emoji?: string; image?: string; description?: string; hue?: number; tag?: string; variants?: { id: string; name: string; price: number }[]; addOns?: { id: string; name: string; price: number }[]; available?: boolean; prepMins?: number; soldBy?: 'kg' | 'L' }
 export type PublicItem = { id: string; name: string; category: string; price: number; veg: boolean; emoji: string; image: string; description: string; hue: number; tag: string; variants: { id: string; name: string; price: number }[]; addOns: { id: string; name: string; price: number }[] }
 export type PublicCategory = { id: string; name: string; emoji: string; sort: number }
 
 const titleCase = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 const DEFAULT_CATS: Record<string, [string, string, number]> = { starters: ['Starters', '🍢', 1], mains: ['Main Course', '🍛', 2], breads: ['Tandoori Breads', '🫓', 3], rice: ['Rice & Biryani', '🍚', 4], beverages: ['Beverages', '🥤', 5], desserts: ['Desserts', '🍨', 6] }
+
+/** Items sold by weight (price per kg / L) are offered online in fixed weights, the same ones as the QR menu (src/renderer/src/lib/weight.ts). */
+function weightSizes(perUnit: number, u: 'kg' | 'L') {
+  const small = u === 'L' ? 'ml' : 'g'
+  return [0.1, 0.25, 0.5, 0.75, 1].map((w) => {
+    const name = w < 1 ? `${Math.round(w * 1000)} ${small}` : `${w} ${u}`
+    return { id: name, name, price: Math.round(perUnit * w) }
+  })
+}
 
 /** The outlet's live menu from the POS, without stock counts or anything internal. */
 export async function publicMenu(outletId: string) {
@@ -384,7 +393,7 @@ export async function publicMenu(outletId: string) {
       .map((m) => ({
         id: String(m.id), name: String(m.name).slice(0, 120), category: String(m.category ?? 'other'), price: Math.round(Number(m.price) || 0), veg: m.veg !== false, emoji: String(m.emoji ?? '🍽️').slice(0, 8),
         image: typeof m.image === 'string' && !m.image.startsWith('data:') ? m.image : '', description: String(m.description ?? '').slice(0, 300), hue: Number(m.hue) || 30, tag: String(m.tag ?? ''),
-        variants: (m.variants ?? []).filter((v) => v && v.name).map((v) => ({ id: String(v.id ?? v.name), name: String(v.name), price: Math.round(Number(v.price) || 0) })),
+        variants: (m.soldBy && !m.variants?.length ? weightSizes(Number(m.price) || 0, m.soldBy) : (m.variants ?? []).filter((v) => v && v.name).map((v) => ({ id: String(v.id ?? v.name), name: String(v.name), price: Math.round(Number(v.price) || 0) }))),
         addOns: (m.addOns ?? []).filter((a) => a && a.name).map((a) => ({ id: String(a.id ?? a.name), name: String(a.name), price: Math.round(Number(a.price) || 0) }))
       }))
     const byId = new Map<string, PublicCategory>(cats.map((c) => c.data).filter((c) => c && c.id).map((c) => [String(c.id), { id: String(c.id), name: String(c.name ?? c.id), emoji: String(c.emoji ?? ''), sort: Number(c.sort) || 0 }]))

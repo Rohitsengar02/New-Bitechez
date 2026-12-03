@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { ShieldCheck, Delete } from 'lucide-react'
 import { createPortal } from 'react-dom'
-import { usePos, totals, type Order, type Kot } from '@/store/pos'
+import { usePos, totals, discountLabel, type Order, type Kot } from '@/store/pos'
 import { staff } from '@/data/seed'
 import { permLabel } from '@/lib/roles'
 import { printNow } from '@/lib/platform'
@@ -94,7 +94,7 @@ function BillPrint({ o, terminal, outlet }: { o: Order; terminal: string; outlet
       ))}
       {hr}
       {row('Subtotal', t.subtotal.toFixed(2))}
-      {t.discount > 0 && row(`Discount ${o.discountPct}%`, `-${t.discount.toFixed(2)}`)}
+      {t.discount > 0 && row(discountLabel(o), `-${t.discount.toFixed(2)}`)}
       {t.gst > 0 && billTaxLines(o, outlet.gstin).lines.map((x) => <div key={x.label}>{row(x.label, x.amount.toFixed(2))}</div>)}
       {hr}
       {row('GRAND TOTAL', `Rs ${t.total.toFixed(2)}`, true)}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown, Images, Upload, Download } from 'lucide-react'
+import { UtensilsCrossed, Layers, Shapes, Award, PackageX, Plus, Search, X, Save, Globe, ImagePlus, Trash2, Pencil, Loader2, FolderPlus, ArrowUp, ArrowDown, Images, Upload, Download, Scale } from 'lucide-react'
 import { usePos, newId, sortedCategories } from '@/store/pos'
 import { Show } from '@/lib/access'
 import { GST_RATES } from '@/lib/taxRates'
@@ -111,6 +111,7 @@ function Editor({ item, onClose, onImport }: { item: MenuItem; onClose: () => vo
     if (menu.some((m) => m.id !== d.id && m.code && m.code === code)) return setErr(`Short code ${code} is used by another item. Pick another one.`)
     if (!(await usePos.getState().requestApproval('menu.edit', `${isNew ? 'Add' : 'Edit'} ${d.name || 'item'} at ${inr(d.price)}`))) return
     const adds = (d.addOns ?? []).filter((a) => a.name.trim())
+    if (d.soldBy && vs.length) return setErr('An item sold by weight cannot also have variations. Turn one of them off.')
     const next = { ...d, name: d.name.trim(), code, price: vs.length ? Math.min(...vs.map((v) => v.price)) : d.price, hue: d.image ? d.hue : d.hue || hueOf(d.name), variants: vs.length ? vs.map((v) => ({ ...v, name: v.name.trim() })) : undefined, addOns: adds.length ? adds.map((a) => ({ ...a, name: a.name.trim() })) : undefined }
     if (isNew) addMenuItem(next)
     else updateItem(d.id, next)
@@ -194,7 +195,7 @@ function Editor({ item, onClose, onImport }: { item: MenuItem; onClose: () => vo
           </div>
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Price (₹)" hint={d.variants?.length ? 'Set by the variations below' : undefined}><input className={cn(inputCls, !!d.variants?.length && 'bg-ink-50 text-ink-400')} disabled={!!d.variants?.length} inputMode="numeric" value={d.variants?.length ? Math.min(...d.variants.map((v) => v.price || 0)) || '' : d.price || ''} onChange={(e) => setD({ ...d, price: Number(e.target.value.replace(/\D/g, '')) })} placeholder="0" /></Field>
+          <Field label={d.soldBy ? `Price per ${d.soldBy} (₹)` : 'Price (₹)'} hint={d.variants?.length ? 'Set by the variations below' : d.soldBy ? `${inr(Math.round((d.price || 0) * 10) / 100, 2)} per 100 ${d.soldBy === 'L' ? 'ml' : 'g'}` : undefined}><input className={cn(inputCls, !!d.variants?.length && 'bg-ink-50 text-ink-400')} disabled={!!d.variants?.length} inputMode="numeric" value={d.variants?.length ? Math.min(...d.variants.map((v) => v.price || 0)) || '' : d.price || ''} onChange={(e) => setD({ ...d, price: Number(e.target.value.replace(/\D/g, '')) })} placeholder="0" /></Field>
           <Field label="Short code"><input className={cn(inputCls, 'uppercase')} value={d.code} onChange={(e) => setD({ ...d, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) })} placeholder="Auto" /></Field>
           <Field label="Stock"><input className={inputCls} inputMode="numeric" value={d.stock} onChange={(e) => setD({ ...d, stock: Number(e.target.value.replace(/\D/g, '')) })} /></Field>
           <Field label="Prep time (min)"><input className={inputCls} inputMode="numeric" value={d.prepMins} onChange={(e) => setD({ ...d, prepMins: Number(e.target.value.replace(/\D/g, '').slice(0, 3)) })} /></Field>
@@ -220,7 +221,8 @@ function Editor({ item, onClose, onImport }: { item: MenuItem; onClose: () => vo
           <div className="flex items-center justify-between text-sm font-semibold">Available for billing <Toggle on={d.available} onChange={(v) => setD({ ...d, available: v })} /></div>
           <div className="flex items-center justify-between text-sm font-semibold"><span className="flex items-center gap-1.5"><Globe size={14} className="text-ink-400" /> On the guest QR menu</span><Toggle on={d.available} onChange={(v) => setD({ ...d, available: v })} /></div>
         </div>
-        <Variations d={d} setD={setD} />
+        <SoldByWeight d={d} setD={setD} />
+        {!d.soldBy && <Variations d={d} setD={setD} />}
         <AddOns d={d} setD={setD} />
         {!isNew && (
           confirmDel ? (
@@ -236,6 +238,36 @@ function Editor({ item, onClose, onImport }: { item: MenuItem; onClose: () => vo
         <Button tone="primary" className="flex-1" disabled={uploading} onClick={save}><Save size={16} /> Save</Button>
       </div>
       <CategoryModal cat={newCat ? 'new' : null} onClose={() => setNewCat(false)} onSaved={(c) => setD((x) => ({ ...x, category: c.id }))} />
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ sold by weight
+
+function SoldByWeight({ d, setD }: { d: MenuItem; setD: (f: (x: MenuItem) => MenuItem) => void }) {
+  const on = !!d.soldBy
+  return (
+    <div className={cn('rounded-2xl p-3 ring-1 transition-colors', on ? 'bg-saffron-50/60 ring-saffron-200' : 'bg-white ring-ink-100')}>
+      <div className="flex items-center gap-3">
+        <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl', on ? 'bg-saffron-400 text-ink-900' : 'bg-ink-50 text-ink-400')}><Scale size={17} /></span>
+        <div className="flex-1">
+          <div className="text-sm font-bold">Sell by weight</div>
+          <div className="text-xs text-ink-400">Sweets, dry fruits, paneer. The cashier enters grams and the bill is priced for that weight.</div>
+        </div>
+        <Toggle on={on} onChange={(v) => setD((x) => ({ ...x, soldBy: v ? 'kg' : undefined, variants: v ? undefined : x.variants }))} label="Sell by weight" />
+      </div>
+      <AnimatePresence initial={false}>
+        {on && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+            <div className="mt-3">
+              <Segmented id="sold-by" value={d.soldBy ?? 'kg'} onChange={(v) => setD((x) => ({ ...x, soldBy: v }))} options={[{ value: 'kg', label: 'Per kg · grams' }, { value: 'L', label: 'Per litre · ml' }]} />
+            </div>
+            <p className="mt-2 text-[11px] text-ink-500">
+              Example: at {inr(d.price || 600)}/{d.soldBy}, 250 {d.soldBy === 'L' ? 'ml' : 'g'} bills {inr(Math.round((d.price || 600) * 0.25 * 100) / 100, 2)}. The weight prints on the KOT and the bill. Guests on the QR menu and website pick 100 {d.soldBy === 'L' ? 'ml' : 'g'} to 1 {d.soldBy}.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
@@ -420,12 +452,12 @@ export default function MenuScreen() {
                           <span className="flex gap-1.5 pt-0.5">
                             {m.tag && <Badge tone="green" className="!text-[10px]">{m.tag}</Badge>}
                             {m.variants && <Badge tone="violet" className="!text-[10px]">{m.variants.length} variants</Badge>}
-                            <span className="text-[11px] font-bold text-brand-700 md:hidden">{inr(m.price)}</span>
+                            <span className="text-[11px] font-bold text-brand-700 md:hidden">{inr(m.price)}{m.soldBy ? `/${m.soldBy}` : ''}</span>
                           </span>
                         </span>
                       </span>
                       <span className="hidden font-mono text-xs font-bold text-ink-500 md:block">{m.code}</span>
-                      <span className="hidden font-bold tabular md:block">{inr(m.price)}</span>
+                      <span className="hidden font-bold tabular md:block">{inr(m.price)}{m.soldBy && <span className="text-xs font-semibold text-ink-400">/{m.soldBy}</span>}</span>
                       <span className="hidden items-center gap-2 md:flex">
                         <span className="h-1.5 w-14 overflow-hidden rounded-full bg-ink-100"><span className={cn('block h-full rounded-full', m.stock <= 6 ? 'bg-rose-400' : m.stock < 30 ? 'bg-saffron-400' : 'bg-brand-500')} style={{ width: `${Math.min(100, m.stock)}%` }} /></span>
                         <span className={cn('text-xs font-bold tabular', m.stock <= 6 && 'text-rose-500')}>{m.stock}</span>

@@ -1,5 +1,5 @@
 import { usePos, totals, type Order } from './pos'
-import { useOps, fillTemplate } from './ops'
+import { useOps, fillTemplate, usesPerSale } from './ops'
 import { staff } from '@/data/seed'
 import { useAccount } from './account'
 
@@ -18,20 +18,17 @@ function onBillSettled(o: Order) {
   const pos = usePos.getState()
   const who = staff.find((s) => s.id === pos.staffId)?.name ?? 'System'
 
-  // 1. recipe-based raw material deduction (stock ledger, so two counters offline both deduct correctly)
-  const before = new Map(ops.rawMaterials.map((r) => [r.id, r.stock]))
+  // 1. recipe-based raw material deduction (stock ledger, so two counters offline both deduct correctly).
+  // Recipes include their prep wastage; an item sold by weight has its recipe for 1 kg, so it is scaled by the weight.
   for (const l of o.lines)
-    for (const r of ops.recipes[l.itemId] ?? []) ops.move(r.rmId, -Math.round(r.qty * l.qty * 1000) / 1000, 'sale', who, `${l.qty}× ${l.name}`, o.billNo)
-
-  // 2. low-stock alerts when a material crosses its minimum
-  const a5 = automation('Low-stock alert')
-  for (const r of useOps.getState().rawMaterials) {
-    const was = before.get(r.id) ?? r.stock
-    if (was >= r.min && r.stock < r.min) {
-      pos.toast({ title: `Low stock: ${r.name}`, body: `${r.stock} ${r.unit} left (min ${r.min})`, tone: 'warn' })
-      if (a5) ops.queueMessage({ to: ownerPhone(), name: 'Owner', automation: a5.name, text: fillTemplate(a5.template, { item: r.name, stock: `${r.stock} ${r.unit}`, min: `${r.min} ${r.unit}` }) })
+    for (const r of usesPerSale(l.itemId, ops)) {
+      const q = Math.round(r.qty * l.qty * (l.weight ?? 1) * 1000) / 1000
+      if (q) ops.move(r.rmId, -q, 'sale', who, `${l.qty}× ${l.name}${l.variant ? ` (${l.variant})` : ''}`, o.billNo)
     }
-  }
+  // (2. low-stock alerts: watchStock below, for every kind of stock change.)
+
+  // Coupon on the bill: one more use.
+  if (o.coupon) ops.useCoupon(o.coupon.id)
 
   // 3. cash sale into the drawer log
   if (o.payMode === 'Cash') ops.drawerEvent({ kind: 'cash sale', amount: totals(o.lines, o.discountPct).total, by: who, note: o.billNo })
@@ -47,7 +44,23 @@ function onBillSettled(o: Order) {
   }
 }
 
+/** Owner WhatsApp alert when a material drops below its minimum, from a sale, prep, wastage or a count. The on-screen card is in LiveAlerts. */
+function watchStock() {
+  return useOps.subscribe((s, prev) => {
+    if (s.rawMaterials === prev.rawMaterials) return
+    const a5 = automation('Low-stock alert')
+    if (!a5) return
+    const was = new Map(prev.rawMaterials.map((r) => [r.id, r.stock]))
+    for (const r of s.rawMaterials) {
+      const w = was.get(r.id)
+      if (w !== undefined && w >= r.min && r.stock < r.min)
+        useOps.getState().queueMessage({ to: ownerPhone(), name: 'Owner', automation: a5.name, text: fillTemplate(a5.template, { item: r.name, stock: `${r.stock} ${r.unit}`, min: `${r.min} ${r.unit}` }) })
+    }
+  })
+}
+
 export function startAutomations() {
+  const unStock = watchStock()
   const unsub = usePos.subscribe((s, prev) => {
     if (s.orders !== prev.orders) {
       const prevStatus = new Map(prev.orders.map((o) => [o.id, o.status]))
@@ -71,5 +84,5 @@ export function startAutomations() {
     const due = useOps.getState().messages.some((m) => m.status === 'scheduled' && (m.sendAt ?? 0) <= Date.now())
     if (due) useOps.setState((s) => ({ messages: s.messages.map((m) => (m.status === 'scheduled' && (m.sendAt ?? 0) <= Date.now() ? { ...m, status: 'queued' } : m)) }))
   }, 60000)
-  return () => (unsub(), clearInterval(t))
+  return () => (unsub(), unStock(), clearInterval(t))
 }

@@ -541,7 +541,8 @@ export function planMenuFile(f: MenuFile, categories: Category[], menu: MenuItem
       stock: Math.max(0, Math.round(num(it.stock, 100))),
       available: it.available !== false,
       ...(it.gstRate !== undefined && num(it.gstRate, -1) >= 0 ? { gstRate: num(it.gstRate, 0) } : {}),
-      ...(it.hsn ? { hsn: String(it.hsn).replace(/\D/g, '').slice(0, 8) } : {})
+      ...(it.hsn ? { hsn: String(it.hsn).replace(/\D/g, '').slice(0, 8) } : {}),
+      ...(it.soldBy === 'kg' || it.soldBy === 'L' ? { soldBy: it.soldBy as 'kg' | 'L' } : {})
     }
     if (match) {
       if (updateExisting) updates.push({ id: match.id, patch: fields })

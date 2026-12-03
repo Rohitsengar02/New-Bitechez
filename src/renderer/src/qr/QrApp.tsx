@@ -5,6 +5,7 @@ import {
   UtensilsCrossed as MenuIcon, ClipboardList, Gift, User, Phone, ArrowRight, ArrowLeft, Delete, LogOut, Pencil, KeyRound, RotateCcw, Ticket,
   Crown, Heart, ExternalLink, CreditCard, Loader2, AlertCircle, Cake, Coins, Stamp, ShieldCheck, MessageSquareText, ChevronRight, Utensils, SprayCan, Package, Baby, Check, Send, Gamepad2, Download, Share2
 } from 'lucide-react'
+import { withWeightSizes } from '@/lib/weight'
 import { menu as seedMenu, categories as seedCategories, GST_RATE, type MenuItem, type CategoryId, type Category } from '@/data/seed'
 import { mediaSrc } from '@/lib/media'
 import { sendQr, fetchStatus, onStatus, servedByCounter, fetchMenuFromCounter, cloudOutlet, fetchCloudMenu, type QrStage } from '@/lib/qr'
@@ -412,7 +413,8 @@ export default function QrApp({ table }: { table: string }) {
 
 function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: string; outlet: { name: string; googleReviewUrl?: string; address?: string }; guest: Guest; setGuest: (g: Guest | null) => void; initialMenu?: MenuItem[] }) {
   const [tab, setTab] = useState<Tab>('menu')
-  const [menu, setMenu] = useState<MenuItem[]>(() => initialMenu ?? loadMenu())
+  // Items sold by weight show fixed weights (100 g to 1 kg) as sizes for guests.
+  const [menu, setMenu] = useState<MenuItem[]>(() => (initialMenu ?? loadMenu()).map(withWeightSizes))
   const [cart, setCart] = useState<CartLine[]>([])
   const [sheet, setSheet] = useState(false)
   const [pick, setPick] = useState<MenuItem | null>(null)
@@ -439,7 +441,7 @@ function GuestApp({ table, outlet, guest, setGuest, initialMenu }: { table: stri
           const cats = new Map<string, Category>()
           for (const x of m) if (x._cat) cats.set(x._cat.id, x._cat)
           if (cats.size) setCategories([...cats.values()])
-          setMenu(m)
+          setMenu(m.map(withWeightSizes))
         })
         .catch(() => {})
   }, [])
