@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_glass"
+    android:orientation="vertical" android:padding="14dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView style="@style/W.Label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/w_week" />
+        <TextView android:id="@+id/total" style="@style/W.Title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="8dp" />
+        <ImageView android:id="@+id/refresh" style="@style/W.Icon" android:layout_width="24dp" android:layout_height="24dp" android:padding="5dp" />
+    </LinearLayout>
+    <ImageView android:id="@+id/bars" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp" android:scaleType="fitXY" />
+    <TextView android:id="@+id/sub" style="@style/W.Sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
+</LinearLayout>

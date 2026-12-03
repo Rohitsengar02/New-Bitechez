@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_glass"
+    android:orientation="horizontal" android:padding="8dp">
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:padding="6dp">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_w_route" />
+            <TextView style="@style/W.Label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="5dp" android:text="@string/w_route" />
+        </LinearLayout>
+        <TextView android:id="@+id/big" style="@style/W.Big" android:layout_width="wrap_content" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:textSize="30sp" />
+        <TextView android:id="@+id/sub" style="@style/W.Sub" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+        <TextView android:id="@+id/day" style="@style/W.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.15">
+        <ImageView android:id="@+id/map" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
+        <TextView android:id="@+id/empty" style="@style/W.Sub" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_tile"
+            android:gravity="center" android:maxLines="3" android:padding="10dp" android:text="@string/w_no_route" android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>
