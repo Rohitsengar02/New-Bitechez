@@ -4,6 +4,7 @@
 #   postgres  database (PostgreSQL 16)
 #   valkey    cache (Valkey 8, the free open-source Redis)
 #   openwa    WhatsApp gateway (github.com/rmyndharis/OpenWA)
+#   instagram Instagram agent dashboard + MCP server at mcp.<domain> (instagram/, see instagram/README.md)
 # Everything reads its secrets from .env next to this file. See DEPLOY.md.
 
 name: bitechez
@@ -139,9 +140,27 @@ services:
     volumes:
       - openwa-data:/app/data
 
+  instagram:
+    build: ./instagram
+    image: bitechez-instagram:latest
+    init: true
+    restart: unless-stopped
+    environment:
+      IG_DASH_PASSWORD: ${IG_DASH_PASSWORD:-}
+      IG_MCP_TOKEN: ${IG_MCP_TOKEN:-}
+      IG_SECRET: ${IG_SECRET:-}
+      IG_PUBLIC_URL: https://mcp.${DOMAIN}
+      IG_TZ: ${IG_TZ:-Asia/Kolkata}
+    volumes:
+      - instagram-data:/data
+    mem_limit: ${IG_MEM_LIMIT:-768m}
+    security_opt:
+      - 'no-new-privileges:true'
+
 volumes:
   caddy-data:
   caddy-config:
   pg-data:
   valkey-data:
   openwa-data:
+  instagram-data:

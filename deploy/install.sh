@@ -55,6 +55,19 @@ ENV
   echo "    Write this password down now. Change it in Admin > Settings after signing in."
 fi
 
+# Instagram agent (mcp.<domain>): add its secrets to an existing .env once.
+if ! grep -q '^IG_DASH_PASSWORD=' .env; then
+  umask 077
+  IG_DASH_PASSWORD="$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-16)"
+  cat >> .env <<ENV
+# Instagram agent at https://mcp.<domain>: dashboard password, MCP token, encryption key for the Instagram session.
+IG_DASH_PASSWORD=$IG_DASH_PASSWORD
+IG_MCP_TOKEN=$(openssl rand -hex 24)
+IG_SECRET=$(openssl rand -hex 32)
+ENV
+  NEW_IG=1
+fi
+
 set -a; . ./.env; set +a
 IP="$(curl -fsS https://api.ipify.org || true)"
 DNS="$(getent ahostsv4 "$DOMAIN" | awk '{print $1; exit}' || true)"
@@ -90,4 +103,6 @@ CRON
 say "BiteChez is live"
 echo "    Website and POS:  https://$DOMAIN"
 echo "    Admin panel:      https://$DOMAIN/#/admin"
+echo "    Instagram agent:  https://mcp.$DOMAIN   (password: IG_DASH_PASSWORD in $(pwd)/.env)"
+if [ -n "${NEW_IG:-}" ]; then echo "    Instagram dashboard password (new): $IG_DASH_PASSWORD   Write it down."; fi
 echo "    Next: sign in to the admin panel, open WhatsApp, and link the BiteChez number with the QR code."

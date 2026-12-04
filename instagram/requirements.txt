@@ -1,0 +1,7 @@
+instagrapi[video]==3.2.25
+mcp==1.30.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+cryptography==51.0.0
+pillow==13.0.0
