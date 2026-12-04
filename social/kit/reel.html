@@ -1,0 +1,68 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+  body { width: 1080px; height: 1920px; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #fff; }
+  #bg { position: absolute; inset: -80px; background-image: radial-gradient(#dfe7e2 2.4px, transparent 2.6px); background-size: 40px 40px; animation: drift 12s linear infinite; }
+  @keyframes drift { to { transform: translate(40px, 40px); } }
+  .scene { position: absolute; inset: 0; display: none; }
+  .scene.green { background: linear-gradient(160deg, #27c770, #0c8a45); color: #fff; }
+  .scene.dark { background: #0e1a14; color: #fff; }
+  .c { position: absolute; left: 80px; right: 80px; }
+  .mega { font-weight: 800; font-size: 210px; line-height: .95; letter-spacing: -8px; }
+  .big { font-weight: 800; font-size: 120px; line-height: 1.02; letter-spacing: -4px; }
+  .mid { font-weight: 800; font-size: 84px; line-height: 1.08; letter-spacing: -2.5px; }
+  .cap { position: absolute; left: 60px; right: 60px; bottom: 260px; text-align: center; z-index: 20; }
+  .cap span { display: inline; font-weight: 800; font-size: 62px; line-height: 1.4; padding: 6px 22px; background: #0e1a14; color: #fff; border-radius: 14px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .cap span b { color: #3ee08a; }
+  .green .cap span { background: #fff; color: #0e1a14; } .green .cap span b { color: #0f9a4f; }
+  .badge { display: inline-block; padding: 18px 34px; border-radius: 999px; font-weight: 800; font-size: 40px; letter-spacing: 2px; background: #ff4d3d; color: #fff; }
+  .badge.g { background: #e8f8ee; color: #0f9a4f; }
+  .bubble { position: absolute; background: #fff; color: #0e1a14; border: 4px solid #0e1a14; border-radius: 40px; padding: 26px 40px; font-weight: 800; font-size: 54px; box-shadow: 10px 10px 0 #0e1a14; }
+  .paper { position: absolute; background: #fffdf5; border-radius: 18px; padding: 44px 50px; box-shadow: 0 30px 60px rgba(0,0,0,.15); font-family: 'Comic Sans MS', 'Poppins'; font-size: 46px; color: #33415c; line-height: 1.7; transform: rotate(-4deg); }
+  .strike { position: absolute; left: -20px; right: -20px; top: 50%; height: 16px; background: #ff4d3d; border-radius: 10px; transform-origin: left; }
+  .bar { position: absolute; top: 0; left: 0; height: 12px; background: #22c36b; z-index: 30; }
+  .flash { position: absolute; inset: 0; background: #fff; z-index: 40; pointer-events: none; opacity: 0; }
+  @keyframes pop { 0% { opacity: 0; transform: scale(.6) translateY(40px); } 60% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: none; } }
+  @keyframes up { from { opacity: 0; transform: translateY(80px); } to { opacity: 1; transform: none; } }
+  @keyframes left { from { opacity: 0; transform: translateX(-140px); } to { opacity: 1; transform: none; } }
+  @keyframes right { from { opacity: 0; transform: translateX(160px); } to { opacity: 1; transform: none; } }
+  @keyframes slam { 0% { opacity: 0; transform: scale(2.4); } 70% { opacity: 1; transform: scale(.94); } 100% { opacity: 1; transform: none; } }
+  @keyframes shake { 0%,100% { transform: rotate(-4deg); } 25% { transform: rotate(3deg) translateX(10px); } 75% { transform: rotate(-7deg) translateX(-10px); } }
+  @keyframes draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-24px); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes zoom { from { transform: scale(1); } to { transform: scale(1.08); } }
+  @keyframes fl { 0% { opacity: .9; } 100% { opacity: 0; } }
+</style></head>
+<body><div id="stage"><div id="bg"></div><div class="bar" id="bar"></div><div class="flash" id="flash"></div></div>
+<script>
+// window.REEL = { dur, audio, segs: [{ start, end, cls, html, cap }] }; elements use data-a="name dur delay [iter]"
+function build(R) {
+  const st = document.getElementById('stage');
+  R.segs.forEach((s, k) => {
+    const el = document.createElement('div');
+    el.className = 'scene ' + (s.cls || ''); el.id = 'sc' + k;
+    el.innerHTML = s.html + (s.cap ? `<div class="cap"><span>${s.cap}</span></div>` : '');
+    st.appendChild(el);
+    el.querySelectorAll('[data-a]').forEach(n => {
+      const [name, d, dl = 0, it = '1'] = n.dataset.a.split(' ');
+      n.style.animation = `${name} ${d}s cubic-bezier(.2,.8,.2,1) ${s.start + +dl}s ${it} both`;
+    });
+    const cap = el.querySelector('.cap'); if (cap) cap.style.animation = `up .35s ease-out ${s.start + .05}s both`;
+  });
+  document.getAnimations().forEach(a => a.pause());
+}
+window.render = (t) => {
+  const R = window.REEL;
+  R.segs.forEach((s, k) => { document.getElementById('sc' + k).style.display = (t >= s.start && t < s.end) || (k === R.segs.length - 1 && t >= s.start) ? 'block' : 'none'; });
+  document.getAnimations().forEach(a => { a.currentTime = t * 1000; });
+  document.getElementById('bar').style.width = (100 * t / R.dur) + '%';
+  const near = R.segs.some(s => s.start > 0 && t >= s.start && t < s.start + .12);
+  document.getElementById('flash').style.opacity = near ? .5 : 0;
+  return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+};
+const id = new URLSearchParams(location.search).get('r');
+const sc = document.createElement('script'); sc.src = '../reels/' + id + '.js';
+sc.onload = () => { build(window.REEL); document.fonts.ready.then(() => Promise.all([...document.images].map(i => i.decode().catch(() => {})))).then(() => { document.body.dataset.ready = 1; }); };
+document.head.appendChild(sc);
+</script></body></html>
