@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const path = require('path'); const fs = require('fs');
 (async () => {
-  const id = process.argv[2]; const out = path.resolve(process.argv[3] || path.join(__dirname, '../out'));
+  const id = process.argv[2]; const out = path.resolve(process.argv[3] || path.join(__dirname, '../media'));
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
   await pg.goto('file://' + path.join(__dirname, 'post.html') + '?p=' + id);
