@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>body{width:1080px;height:1920px} .slide{width:1080px;height:1920px} .win{position:absolute;left:0;top:660px;width:1080px;height:608px;background:#000;border-top:6px solid #13a557;border-bottom:6px solid #13a557;box-sizing:content-box;margin-top:-6px}</style></head>
+<body><div id="root"></div><script>
+const q=new URLSearchParams(location.search);
+document.getElementById('root').innerHTML=`<div class="slide dots">${header(0,0)}
+<div class="body" style="top:200px"><span class="tag">${q.get('tag')}</span><div class="h2" style="margin-top:30px;font-size:84px">${q.get('h')}</div></div>
+<div class="win"></div>
+<div style="position:absolute;left:72px;right:72px;top:1340px"><p class="sub" style="font-size:40px">${q.get('s')}</p></div>
+<div class="ft" style="bottom:200px"><span class="pill dark">5 din free trial</span><span class="url" style="font-size:34px;font-weight:700">bitechez.com</span></div></div>`;
+document.fonts.ready.then(()=>document.body.dataset.ready=1);
+</script></body></html>
