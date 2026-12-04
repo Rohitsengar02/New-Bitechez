@@ -8,3 +8,6 @@ server/dist
 .env
 *.env
 dump.rdb
+__pycache__/
+*.pyc
+.pytest_cache/

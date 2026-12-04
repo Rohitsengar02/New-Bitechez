@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>BiteChez Instagram</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form class="login-card" id="loginForm">
+    <img src="/static/icon.svg" alt="" width="56" height="56">
+    <h1>BiteChez Instagram</h1>
+    <p class="muted">Sign in with the dashboard password from the server's .env (IG_DASH_PASSWORD).</p>
+    <input type="password" id="loginPass" placeholder="Dashboard password" autocomplete="current-password" required>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p class="err" id="loginErr"></p>
+  </form>
+</div>
+
+<div id="app" class="shell" hidden>
+  <nav class="side">
+    <div class="brand"><img src="/static/icon.svg" alt="" width="34" height="34"><div><b>BiteChez</b><span>Instagram agent</span></div></div>
+    <a data-tab="home" class="on"><i>◎</i><span>Home</span></a>
+    <a data-tab="post"><i>＋</i><span>Post</span></a>
+    <a data-tab="inbox"><i>✉</i><span>Inbox</span></a>
+    <a data-tab="comments"><i>❝</i><span>Comments</span></a>
+    <a data-tab="auto"><i>⚡</i><span>Auto-reply</span></a>
+    <a data-tab="settings"><i>⚙</i><span>Settings</span></a>
+    <div class="side-foot"><button class="btn ghost sm" id="logoutBtn">Sign out</button></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

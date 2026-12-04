@@ -12,6 +12,17 @@
 	reverse_proxy api:8080
 }
 
+# Instagram agent dashboard + MCP server (instagram/ in this repo). Behind its own password and token.
+mcp.{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 120MB
+	}
+	reverse_proxy instagram:8090 {
+		flush_interval -1
+	}
+}
+
 # One address for Google: www sends visitors to the main domain.
 www.{$DOMAIN} {
 	redir https://{$DOMAIN}{uri} permanent

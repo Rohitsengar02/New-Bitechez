@@ -99,6 +99,14 @@ The same app also runs in a browser at `https://field.<your domain>` (for exampl
 3. Admin panel › Growth › **Field sales** › WhatsApp & Sheet: link the sales WhatsApp number with the QR code, edit the intro text, and connect the Google Sheet (service account key + sheet shared as Editor with the service account email).
 4. Team members create an account in the app; approve them in the app's Team tab or in the admin panel.
 
+## Step 8. Instagram agent (mcp.<your domain>)
+
+A dashboard + MCP server for the BiteChez Instagram account, at `https://mcp.<your domain>`. The installer adds
+`IG_DASH_PASSWORD`, `IG_MCP_TOKEN` and `IG_SECRET` to `.env` the first time it runs after this update and prints the
+dashboard password. DNS: the wildcard `*` record from step 6 already covers `mcp`; without it, add an A record `mcp`.
+Sign in with the dashboard password, open Settings, connect Instagram there (never in `.env`). Read the risk note in
+`instagram/README.md` first: it uses the unofficial login, which can get an account locked.
+
 ## Updating to a new version
 
 ```bash
