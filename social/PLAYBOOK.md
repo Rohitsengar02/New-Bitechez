@@ -42,3 +42,8 @@ Goal: grow @bitechez with 1 Hindi reel + 3 grid posts a day for Indian restauran
 | Dec 24 | Recap: 20 din, 20 tips | Best-of carousel, Thank-you single, CTA post |
 
 Adapt using Buffer analytics: repeat formats with higher reach/saves, drop the weakest.
+
+## Reels cut from the 6-min story demo video (Rohit, Dec 4)
+Rohit wants the story demo (/mnt/project-files/bitechez/video/demo-story/BiteChez-Story-Demo-1920x1080-HQ.mp4, scene times in source/data.js `TIMES`) cut into reels, keeping its animation, SFX, music and voice. Alternate days: new ElevenLabs reel / demo cut.
+Method: `node social/kit/frame.cjs bg.png "<tag>" '<headline with <span class="hl">>' '<sub>'` makes a 1080x1920 frame with a 1080x608 window at y=660; overlay the scaled clip there with ffmpeg, join 2 clips with xfade/acrossfade 0.4 s (see d001: scenes 2 + 4, 11.5-27.5 s and 43.9-69.6 s).
+Used so far: d001 = rush hour + QR ordering. Do not use the plans scene (it says yearly prices ₹7k/11k/29k).
