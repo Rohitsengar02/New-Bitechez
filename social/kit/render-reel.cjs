@@ -1,11 +1,12 @@
-// node social/kit/render-reel.cjs <reelId> [--stills t1,t2,...]  -> media/<id>-silent.mp4 (1080x1920, 30fps) or stills
+// node social/kit/render-reel.cjs <reelId> [--h 1350] [--k N] [--stills t1,t2,...]  -> media/<id>-silent.mp4 (1080x1920, 30fps) or stills
 const { chromium } = require('playwright'); const { spawn } = require('child_process');
 const path = require('path'); const fs = require('fs');
 (async () => {
-  const id = process.argv[2]; const si = process.argv.indexOf('--stills');
+  const A = process.argv, arg = f => (A.indexOf(f) > 0 ? A[A.indexOf(f) + 1] : null);
+  const H = +(arg('--h') || 1920), K = arg('--k'); const id = A[2] + (K ? '-' + K : ''); const si = A.indexOf('--stills');
   const out = path.join(__dirname, '../media'); fs.mkdirSync(out, { recursive: true });
-  const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1080, height: 1920 } });
-  await pg.goto('file://' + path.join(__dirname, 'reel.html') + '?r=' + id);
+  const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1080, height: H } });
+  await pg.goto('file://' + path.join(__dirname, 'reel.html') + '?r=' + A[2] + (H !== 1920 ? '&h=' + H : '') + (K ? '&k=' + K : ''));
   await pg.waitForSelector('body[data-ready]', { timeout: 30000 });
   if (si > 0) {
     for (const t of process.argv[si + 1].split(',').map(Number)) { await pg.evaluate(t => window.render(t), t); await pg.screenshot({ path: path.join(out, `${id}-still-${t}.jpg`), type: 'jpeg', quality: 80 }); }
